@@ -31,49 +31,19 @@ object MachineQueuesLiveTests extends TestSuite {
 
   private def ok[A](e: Either[String, A]): A = e.fold(sys.error, identity)
 
-  private val gritRepo = ok(Repository.of("grit"))
-  private val laptop = ok(MachineName.of("laptop"))
+  import LiveEngine.{ingested, queued}
 
-  /** grit on the laptop, three runs at once there; everything else on the engine's, `local`. */
-  private val pinned: Machines =
-    ok(Machines.of(MachineName.Local, Vector(gritRepo -> laptop), Map(laptop -> 3)))
+  private val laptop = LiveEngine.Laptop
 
-  private val work = Origin.Work(gritRepo, ok(WorkName.of("w1")))
+  private val pinned: Machines = LiveEngine.Pinned
+
+  private val work = LiveEngine.PinnedWork
 
   private val nothing = (id: WorkflowId) => (_: Durable^) ?=> WorkflowId.value(id)
 
   private def launched(engine: Engine^): Unit =
     engine.launch(nothing, nothing, nothing, nothing, nothing, LiveEngine.Unplaced, Vector.empty)
 
-  private def ingested(inbox: Inbox, origin: Origin, text: String): TurnRef =
-    inbox
-      .ingest(origin, SourceId(text), Message.User(text), Account.Local, None)
-      .flatMap(t => inbox.startTurn(t).map(_ => t))
-      .fold(e => sys.error(s"inbox: $e"), identity)
-
-  /** The workflow `id`'s queue, status and executor, as DBOS records them. */
-  private def queued(config: DbConfig, id: WorkflowId): Option[(String, String, Option[String])] =
-    LiveDb
-      .transaction(config) { (tx: Tx^) ?=>
-        val conn: java.sql.Connection^{tx} = Tx.connection(tx)
-        Using.resource(
-          conn.prepareStatement(
-            "SELECT queue_name, status, executor_id FROM dbos.workflow_status WHERE workflow_uuid = ?"
-          )
-        ) { ps =>
-          ps.setString(1, WorkflowId.value(id))
-          Using.resource(ps.executeQuery()) { rs =>
-            Right(
-              Option.when(rs.next())(
-                (rs.getString(1), rs.getString(2), Option(rs.getString(3)))
-              )
-            )
-          }
-        }
-      }
-      .fold(e => sys.error(s"$e"), identity)
-
-  /** The concurrency DBOS stores for the queue `name`; `None` for none. */
   private def concurrency(config: DbConfig, name: String): Option[Int] =
     LiveDb
       .transaction(config) { (tx: Tx^) ?=>
@@ -194,7 +164,9 @@ object MachineQueuesLiveTests extends TestSuite {
           before.stranded() ==> Right(Vector(Stranded("turns-gone", 1)))
           t
         } finally before.close()
-      val declared = ok(Machines.of(MachineName.Local, Vector(gritRepo -> gone), Map(gone -> 1)))
+      val declared = ok(
+        Machines.of(MachineName.Local, Vector(ok(Repository.of("grit")) -> gone), Map(gone -> 1))
+      )
       val after = LiveEngine.open(config, "test", machines = declared)
       try {
         launched(after)

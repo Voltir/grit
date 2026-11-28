@@ -6,9 +6,13 @@ import scala.util.control.NonFatal
 import grit.core.clock.Clock
 import grit.core.durable.{Durable, StepRecord}
 import grit.core.host.{MachineName, Machines, ProcessIdentity}
-import grit.core.id.WorkflowId
+import grit.core.id.{SourceId, TurnRef, WorkflowId}
+import grit.core.identity.Account
+import grit.core.inbox.Inbox
+import grit.core.message.Message
+import grit.core.place.{Repository, WorkName}
 import grit.core.spend.Budget
-import grit.core.store.StoreError
+import grit.core.store.{Origin, StoreError, Tx}
 import grit.core.visibility.Visibility
 import grit.dbos.internal.{EngineStarts, Reader}
 import grit.dbos.sql.{DbConfig, LiveDb}
@@ -31,9 +35,59 @@ object LiveEngine {
   /** Everything on the engine's machine, `local`: what a test engine runs under unless it says. */
   val Local: Machines = Machines.on(MachineName.Local)
 
+  private def ok[A](e: Either[String, A]): A = e.fold(sys.error, identity)
+
+  /** The machine a test pins a repository to. */
+  val Laptop: MachineName = ok(MachineName.of("laptop"))
+
+  /** The repository `grit` on [[Laptop]], three runs at once there; everything else on the
+    * engine's, `local`.
+    */
+  val Pinned: Machines =
+    ok(
+      Machines.of(MachineName.Local, Vector(ok(Repository.of("grit")) -> Laptop), Map(Laptop -> 3))
+    )
+
+  /** A run of work in the repository [[Pinned]] puts on [[Laptop]]. */
+  val PinnedWork: Origin = Origin.Work(ok(Repository.of("grit")), ok(WorkName.of("w1")))
+
+  /** The build a test's engine and a machine's executor both run: known and clean, so an
+    * executor opens against it whatever the checkout's state.
+    */
+  val Clean: Build = Build.Known("test", dirty = false)
+
+  /** `text` heard from the local account at `origin` through `inbox`, and its turn started. */
+  def ingested(inbox: Inbox, origin: Origin, text: String): TurnRef =
+    inbox
+      .ingest(origin, SourceId(text), Message.User(text), Account.Local, None)
+      .flatMap(t => inbox.startTurn(t).map(_ => t))
+      .fold(e => sys.error(s"inbox: $e"), identity)
+
+  /** The workflow `id`'s queue, status and executor, as DBOS records them. */
+  def queued(config: DbConfig, id: WorkflowId): Option[(String, String, Option[String])] =
+    LiveDb
+      .transaction(config) { (tx: Tx^) ?=>
+        val conn: java.sql.Connection^{tx} = Tx.connection(tx)
+        Using.resource(
+          conn.prepareStatement(
+            "SELECT queue_name, status, executor_id FROM dbos.workflow_status WHERE workflow_uuid = ?"
+          )
+        ) { ps =>
+          ps.setString(1, WorkflowId.value(id))
+          Using.resource(ps.executeQuery()) { rs =>
+            Right(
+              Option.when(rs.next())(
+                (rs.getString(1), rs.getString(2), Option(rs.getString(3)))
+              )
+            )
+          }
+        }
+      }
+      .fold(e => sys.error(s"$e"), identity)
+
   /** The engine of `config`'s database under application version `version` (a deployment's
     * `runsUnder` when the test launches one), running under
-    * `visibility` and `machines`, its inbox dated by `clock`; throws, naming the holder, when another engine holds its lock (a test that
+    * `visibility` and `machines`, its inbox dated by `clock`, its start recorded at `build`; throws, naming the holder, when another engine holds its lock (a test that
     * opens two at once has a bug), or naming the compartment `visibility` drops.
     */
   def open(
@@ -42,16 +96,17 @@ object LiveEngine {
       budget: Budget = Uncapped,
       visibility: Visibility = Visibility.Shipped,
       clock: Clock^ = Clock.system(),
-      machines: Machines = Local
+      machines: Machines = Local,
+      build: Build = Build.current
   ): Engine^ =
-    opened(config, version, budget, visibility, machines, clock, 1)
+    opened(config, version, budget, visibility, machines, clock, 1, build)
 
   /** As [[open]], after a process that held its lock was halted: the lock is free only once
     * the server notices the halted process's connection gone, which can take a moment under
     * load. Tries every half second for up to 30 seconds; throws, naming the holder, after.
     */
   def reopen(config: DbConfig, version: String): Engine^ =
-    opened(config, version, Uncapped, Visibility.Shipped, Local, Clock.system(), 60)
+    opened(config, version, Uncapped, Visibility.Shipped, Local, Clock.system(), 60, Build.current)
 
   /** The engine, trying `tries` times, half a second apart, while its lock is held. */
   private def opened(
@@ -61,13 +116,14 @@ object LiveEngine {
       visibility: Visibility,
       machines: Machines,
       clock: Clock^,
-      tries: Int
+      tries: Int,
+      build: Build
   ): Engine^ =
-    Engine.open(config, version, Identity, budget, visibility, machines, clock) match {
+    Engine.open(config, version, Identity, budget, visibility, machines, clock, build) match {
       case Right(engine) => engine
       case Left(Unopened.Lock(_)) if tries > 1 =>
         Thread.sleep(500)
-        opened(config, version, budget, visibility, machines, clock, tries - 1)
+        opened(config, version, budget, visibility, machines, clock, tries - 1, build)
       case Left(refused) =>
         sys.error(s"the engine could not open: ${refused.message(clock.now())}")
     }

@@ -1,7 +1,6 @@
 package grit.dbos.engine
 
 import java.time.Instant
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 
 import scala.concurrent.duration.*
@@ -12,66 +11,46 @@ import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
 import grit.core.durable.Durable
-import grit.core.edge.{Desk, DeskError, Holder}
+import grit.core.edge.{Desk, DeskError}
 import grit.core.host.{Machines, ProcessIdentity}
-import grit.core.id.{AgentType, PluginName, PrincipalId, TurnRef, WorkflowId}
+import grit.core.id.{PluginName, PrincipalId, WorkflowId}
 import grit.core.identity.{Domain, Identities, Realm}
-import grit.core.inbox.{Inbox, InboxError, SpawnReply, TurnEnding}
-import grit.core.message.{Cost, SpendCap}
-import grit.core.occasion.Occasion
 import grit.core.place.Place
 import grit.core.plugin.Plugin
 import grit.core.spend.Budget
-import grit.core.store.{Db, Jot, Linking, Origin, StoreError, Tx, Voucher}
+import grit.core.store.{Linking, StoreError, Voucher}
 import grit.core.triage.Shadowing
-import grit.core.visibility.{Compartment, Integrity, Label, Visibility}
-import grit.dbos.sql.{DbConfig, Opener, Pool, SqlDb, SqlJot, SqlLabels, SqlVoucher}
-import grit.dbos.workflow.{
-  Closes,
-  DurableWorkflow,
-  Posts,
-  Running,
-  Runs,
-  Settles,
-  Shadows,
-  Stitches,
-  Triages,
-  Turns
-}
+import grit.core.visibility.{Compartment, Visibility}
+import grit.dbos.sql.{DbConfig, Opener, Pool, SqlLabels, SqlVoucher}
+import grit.dbos.workflow.{DurableWorkflow, Posts, Shadows, Stitches, Turns}
 
+import dev.dbos.transact.DBOS
 import dev.dbos.transact.config.DBOSConfig
 import dev.dbos.transact.migrations.MigrationManager
-import dev.dbos.transact.txstep.JdbcStepFactory
 import dev.dbos.transact.workflow.{ListWorkflowsInput, WorkflowState}
-import dev.dbos.transact.{DBOS, DBOSClient}
 import com.zaxxer.hikari.HikariDataSource
 import org.slf4j.LoggerFactory
 
 /** grit over one Postgres: the stores, the turn, close, settle, posting, triage, placement, shadow and job run workflows, the
-  * sweep that closes periods, and an edge's [[Inbox]], all in this process, under the
+  * sweep that closes periods, and an edge's [[grit.core.inbox.Inbox]], all in this process, under the
   * database's [[EngineLock]]. Open it, [[launch]] it with the workflows' bodies, start its
   * [[sweepEvery]], and close it when done; its threads keep the JVM alive until then.
   */
 final class Engine private (
     dbos: DBOS,
-    private[engine] val dataSource: HikariDataSource,
+    pool: HikariDataSource,
     lock: EngineLock^,
     config: DbConfig,
     epoch: String,
     identity: ProcessIdentity,
-    val budget: Budget,
+    metering: Budget,
     /** What it was opened under: the compartments its database runs under, and its rooms'
       * labels.
       */
     val visibility: Visibility,
     machines: Machines,
-    /** What it was opened with to tell the time by: the clock its inbox, sweep and desks date
-      * by.
-      */
-    val clock: Clock^
-) extends Stores(visibility),
-      Link,
-      Runtime {
+    dating: Clock^
+) extends Executing(dbos, config, pool, identity, metering, visibility, machines, dating) {
 
   /** The voucher for `realms` ([[Voucher]]), keeping an attested email only in one of
     * `domains`: what a deployment records its trusted attesters' answers with, for the realms it
@@ -94,90 +73,6 @@ final class Engine private (
     Link.transaction(dataSource, opener)(
       new SqlVoucher(identities.realms, identities.domains).untrust
     )
-
-  /** Short read transactions, for code outside a step. */
-  val db: Db = new SqlDb(dataSource, opener)
-
-  /** Short write transactions, for a step that records what it did as it goes. */
-  val jot: Jot = new SqlJot(dataSource, opener)
-
-  val administration: grit.core.admin.Administration =
-    new grit.dbos.sql.SqlAdministration(jot, opener)
-
-  val joins: grit.core.edge.Joins = new grit.dbos.sql.SqlJoins(jot)
-
-  val sessions: grit.core.edge.EdgeSessions =
-    new grit.dbos.sql.SqlEdgeSessions(jot, dataSource, opener)
-
-  private[dbos] val watching: SqlWatch = new SqlWatch(config, dataSource, opener)
-
-  val watch: grit.core.edge.EdgeWatch = watching
-
-  // An edge's side: it reaches the engine only through Postgres (ADR 0002). Built with no
-  // application name, so what it enqueues is unclaimed (application_name NULL), which DBOS
-  // dequeues for this executor's application by `application_name = 'grit' OR IS NULL`.
-  private[engine] val client = new DBOSClient(dataSource)
-
-  private val sqlInbox =
-    new SqlInbox(
-      dataSource,
-      client,
-      conversations,
-      entries,
-      periods,
-      speech,
-      spending,
-      budget,
-      sqlSchedules,
-      visibility,
-      machines,
-      clock
-    )
-
-  val inbox: Inbox = sqlInbox
-
-  /** [[grit.core.inbox.SpawnInbox.spawned]], through this engine's inbox. */
-  def spawned(
-      origin: Origin.Spawned,
-      agent: AgentType,
-      brief: String,
-      spendCap: SpendCap,
-      believed: Integrity,
-      classification: Label
-  ): Either[InboxError, TurnRef] =
-    sqlInbox.spawned(origin, agent, brief, spendCap, believed, classification)
-
-  /** [[grit.core.inbox.SpawnInbox.ended]], through this engine's inbox. */
-  def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] = sqlInbox.ended(child)
-
-  /** [[grit.core.inbox.SpawnInbox.reply]], through this engine's inbox. */
-  def reply(child: TurnRef)(using Tx^): Either[StoreError, SpawnReply] = sqlInbox.reply(child)
-
-  /** [[grit.core.inbox.SpawnInbox.spent]], through this engine's inbox. */
-  def spent(turn: TurnRef)(using Tx^): Either[StoreError, Cost] = sqlInbox.spent(turn)
-
-  /** [[grit.core.inbox.SpawnInbox.granted]], through this engine's inbox. */
-  def granted(parent: TurnRef)(using Tx^): Either[StoreError, Vector[SpendCap]] =
-    sqlInbox.granted(parent)
-
-  /** [[grit.core.inbox.SpawnInbox.returned]], through this engine's inbox. */
-  def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
-    sqlInbox.returned(child, ending)
-
-  /** Where each opening is placed, by the `stitch` workflow [[launch]] registers. */
-  val placements: grit.core.stitch.Placements = new DbosPlacements(client)
-
-  /** [[Inbox.startTurn]], through this engine's [[inbox]]. */
-  def startTurn(turn: TurnRef): Either[InboxError, Unit] = inbox.startTurn(turn)
-
-  /** [[Inbox.occasion]], through this engine's [[inbox]]. */
-  def occasion(
-      origin: Origin,
-      plugin: PluginName,
-      occasion: Occasion,
-      at: Instant,
-      believed: Integrity
-  ): Either[InboxError, TurnRef] = inbox.occasion(origin, plugin, occasion, at, believed)
 
   /** Registers `turn` as the body of every turn, `close` of every attempt to close a period,
     * `settle` of every question whether anyone is waiting on a quiet period, `post` of every
@@ -206,15 +101,7 @@ final class Engine private (
       shadowing: Vector[Shadowing],
       run: WorkflowId => Durable^ ?=> String
   ): Unit = {
-    val steps = new JdbcStepFactory(dbos, dataSource)
-    DurableWorkflow.register(dbos, steps, opener, Turns.WorkflowName, turn, running)
-    DurableWorkflow.register(dbos, steps, opener, Closes.WorkflowName, close, running)
-    DurableWorkflow.register(dbos, steps, opener, Settles.WorkflowName, settle, running)
-    DurableWorkflow.register(dbos, steps, opener, Posts.WorkflowName, post, running)
-    DurableWorkflow.register(dbos, steps, opener, Triages.WorkflowName, triage, running)
-    DurableWorkflow.register(dbos, steps, opener, Stitches.WorkflowName, stitch, running)
-    DurableWorkflow.register(dbos, steps, opener, Shadows.WorkflowName, shadow, running)
-    DurableWorkflow.register(dbos, steps, opener, Runs.WorkflowName, run, running)
+    registered(turn, close, settle, post, triage, stitch, shadow, run)
     enabled.set(plugins.map(p => (p.name, p.version)))
     posting.set(plugins.filter(_.posts).map(p => (p.name, p.version)))
     declared.set(shadowing)
@@ -363,56 +250,13 @@ final class Engine private (
     * reached.
     */
   def register(principal: PrincipalId, places: Set[Place]): Either[DeskError, Desk^] =
-    SqlDesk.open(
-      config,
-      dataSource,
-      client,
-      principal,
-      places,
-      identity,
-      opener
-    ) match {
-      case Left(e) => Left(e)
-      case Right(desk) =>
-        // The desk's only capability is its own connection, which close() closes: nothing it
-        // holds outlives the engine that keeps it here.
-        val _ = desks.add(caps.unsafe.unsafeAssumePure(desk))
-        Right(desk)
-    }
-
-  /** The workflow bodies running in this process: [[close]] waits for them. */
-  private val running = new Running
-
-  /** Set once, by the first [[stop]]. */
-  private val stopping = new AtomicReference[Option[StoppedBy]](None)
-
-  /** Counted down when the first [[stop]] has released the lock. */
-  private val stopped = new CountDownLatch(1)
-
-  /** Why this engine stopped, from the moment it begins to stop; `None` while it runs. */
-  def stoppedBy: Option[StoppedBy] = stopping.get()
+    opened(principal, places)
 
   /** Writes the lock's heartbeat every beat, on a daemon thread, until the engine closes; a
     * heartbeat the lock refuses closes the engine. Once, from [[Engine.start]].
     */
-  private def beating(): Unit = {
-    val log = LoggerFactory.getLogger("grit.engine")
-    val thread = new Thread(() => {
-      var alive = true
-      while (alive && stoppedBy.isEmpty) {
-        try Thread.sleep(lock.beat.toMillis)
-        catch { case _: InterruptedException => () }
-        if (stoppedBy.isEmpty && !lock.beatOnce()) {
-          alive = false
-          log.warn("lost the engine lock: stopping, so no workflow runs beside its new holder")
-          stop(StoppedBy.LockLost)
-        }
-      }
-    })
-    thread.setName("grit-heartbeat")
-    thread.setDaemon(true)
-    thread.start()
-  }
+  private def beat(): Unit =
+    beating(lock.beat, "the engine lock")(() => Option.when(!lock.beatOnce())(StoppedBy.LockLost))
 
   /** Runs `pass` every `period` on a daemon thread of its own, named `name`, until the engine
     * closes: one pass at a time, the next `period` after the last returned, so no two passes
@@ -471,9 +315,6 @@ final class Engine private (
       }
     }
 
-  /** The engine holding this database's lock: this one, while it holds it. */
-  def holder(): Option[Holder] = EngineLock.holder(dataSource)
-
   /** Stops every pass ([[every]]) and the sweep, lapses every watch ([[watch]]), stops DBOS, waits up to [[Engine.BodiesWithin]] for every workflow body
     * still running (interrupted by the stop) to return, closes its pool, then releases the lock: no body this
     * engine ran outlives its lock, unless one ignores its interrupt past the wait, which is
@@ -482,26 +323,12 @@ final class Engine private (
     */
   def close(): Unit = stop(StoppedBy.Close)
 
-  /** [[close]], saying why. */
-  private def stop(by: StoppedBy): Unit =
-    if (stopping.compareAndSet(None, Some(by))) {
-      try {
-        passes.forEach(_.interrupt())
-        passes.forEach(_.join(Engine.BodiesWithin.toMillis))
-        watching.close()
-        desks.forEach(_.close())
-        try client.close()
-        finally dbos.shutdown()
-        if (!running.awaitNone(Engine.BodiesWithin))
-          LoggerFactory
-            .getLogger("grit.engine")
-            .warn(s"workflow bodies still running after ${Engine.BodiesWithin}: releasing the lock")
-      } finally
-        try dataSource.close()
-        finally
-          try lock.close()
-          finally stopped.countDown()
-    } else stopped.await()
+  override protected def quiesce(): Unit = {
+    passes.forEach(_.interrupt())
+    passes.forEach(_.join(Engine.BodiesWithin.toMillis))
+  }
+
+  protected def release(): Unit = lock.close()
 }
 
 object Engine {
@@ -517,17 +344,18 @@ object Engine {
       budget: Budget,
       visibility: Visibility,
       machines: Machines,
-      clock: Clock^
+      clock: Clock^,
+      build: Build = Build.current
   ): Either[Unopened, Engine^] =
     EngineLock.take(config) match {
       case Left(refused) => Left(Unopened.Lock(refused))
       case Right(lock) =>
-        start(config, lock, version, identity, budget, visibility, machines, clock)
+        start(config, lock, version, identity, budget, visibility, machines, clock, build)
     }
 
   /** The engine of the database `config` names, which `lock` is held on: its schema and
     * DBOS's applied (DBOS's migrations run here, under `lock`), `lock`'s row written, naming this process as `identity` says,
-    * and this start, with [[Build.current]], appended to `grit.engine_starts` in the same
+    * and this start, as grit at `build` (this process's own unless a test names another), appended to `grit.engine_starts` in the same
     * statement, and its heartbeat begun,
     * recovering and dequeuing only workflows of
     * application version `version` (ADR 0004: a compatibility epoch, and the deployment's own
@@ -551,7 +379,8 @@ object Engine {
       budget: Budget,
       visibility: Visibility,
       machines: Machines,
-      clock: Clock^
+      clock: Clock^,
+      build: Build = Build.current
   ): Either[Unopened, Engine^] =
     try {
       schemaSetup(config)
@@ -564,12 +393,12 @@ object Engine {
           Left(Unopened.Dropped(dropped))
         case None =>
           lock
-            .claim(version, identity, Build.current)
+            .claim(version, identity, build)
             .left
             .foreach(why => sys.error(s"the engine's row could not be written: $why"))
           val engine =
-            build(config, dbosConfig, lock, version, identity, budget, visibility, machines, clock)
-          engine.beating()
+            built(config, dbosConfig, lock, version, identity, budget, visibility, machines, clock)
+          engine.beat()
           Right(engine)
       }
     } catch {
@@ -598,11 +427,18 @@ object Engine {
       }
     }
 
-  /** DBOS's configuration for the database `config` names, recovering and dequeuing only
-    * workflows of epoch `epoch`, and dequeuing only from the engine's own queues: another
-    * machine's turns queue is that machine's to run (ADR 0070).
+  /** DBOS's configuration for the engine of the database `config` names, recovering and
+    * dequeuing only workflows of epoch `epoch`, and dequeuing only from the engine's own
+    * queues: another machine's turns queue is that machine's to run (ADR 0070).
     */
   private def dbosConfigOf(config: DbConfig, epoch: String): DBOSConfig =
+    executing(config, epoch)
+      .withListenQueues(Turns.Queue, Posts.Queue, Shadows.Queue, Stitches.Queue)
+
+  /** DBOS's configuration for an executor on the database `config` names, recovering and
+    * dequeuing only workflows of epoch `epoch`, from every queue until told which.
+    */
+  private[engine] def executing(config: DbConfig, epoch: String): DBOSConfig =
     DBOSConfig
       .defaults(DurableWorkflow.ApplicationName)
       .withDatabaseUrl(config.jdbcUrl)
@@ -612,9 +448,8 @@ object Engine {
       // that enabling patching sets (DBOSExecutor's constructor).
       .withEnablePatching()
       .withAppVersion(epoch)
-      .withListenQueues(Turns.Queue, Posts.Queue, Shadows.Queue, Stitches.Queue)
 
-  private def build(
+  private def built(
       config: DbConfig,
       dbosConfig: DBOSConfig,
       lock: EngineLock^,
@@ -669,7 +504,7 @@ enum Unopened {
   }
 }
 
-/** Why an engine stopped. */
+/** Why an engine, or a machine's executor, stopped. */
 enum StoppedBy {
 
   /** [[Engine.close]] was called. */
@@ -679,6 +514,9 @@ enum StoppedBy {
     * taken.
     */
   case LockLost
+
+  /** The engine started again after this executor opened: its build may differ. */
+  case NewEngine
 }
 
 /** `workflows` live workflows on the turns queue `queue`, which no declared machine has. */

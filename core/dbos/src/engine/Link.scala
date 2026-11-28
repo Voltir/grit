@@ -142,7 +142,6 @@ object Link {
       new Attached(
         config,
         pool,
-        new DBOSClient(pool),
         version,
         identity,
         budget,
@@ -199,22 +198,27 @@ object Link {
     } catch { case NonFatal(e) => Left(SqlEntryStore.databaseError(e)) }
 }
 
-/** A [[Link]] to an engine another process runs. */
-private[engine] final class Attached(
+/** What every [[Link]] holds over its own pool, `dataSource`: its short transactions, its
+  * edges' stores, an inbox enqueueing each turn on the queue
+  * [[grit.dbos.workflow.Turns.queueOf]] gives under `machines`, dating by `clock`, and the
+  * desks it opens; whatever runs the workflows, this process or another.
+  */
+private[engine] abstract class Linked(
     config: DbConfig,
     private[engine] val dataSource: HikariDataSource,
-    private[engine] val client: DBOSClient,
-    epoch: String,
     identity: ProcessIdentity,
     val budget: Budget,
     visibility: Visibility,
     machines: Machines,
-    clock: Clock^
+    /** What it was opened with to tell the time by: the clock its inbox and desks date by. */
+    val clock: Clock^
 ) extends Stores(visibility),
       Link {
 
+  /** Short read transactions, for code outside a step. */
   val db: Db = new SqlDb(dataSource, opener)
 
+  /** Short write transactions, for a step that records what it did as it goes. */
   val jot: Jot = new SqlJot(dataSource, opener)
 
   val administration: grit.core.admin.Administration =
@@ -229,7 +233,12 @@ private[engine] final class Attached(
 
   val watch: grit.core.edge.EdgeWatch = watching
 
-  val inbox: Inbox =
+  // An edge's side: it reaches the engine only through Postgres (ADR 0002). Built with no
+  // application name, so what it enqueues is unclaimed (application_name NULL), which DBOS
+  // dequeues for an executor's application by `application_name = 'grit' OR IS NULL`.
+  private[engine] val client = new DBOSClient(dataSource)
+
+  private[engine] val sqlInbox: SqlInbox^ =
     new SqlInbox(
       dataSource,
       client,
@@ -245,9 +254,53 @@ private[engine] final class Attached(
       clock
     )
 
+  val inbox: Inbox = sqlInbox
+
+  /** The desks opened through this link: [[closeLinked]] closes them. */
   private val desks = new java.util.concurrent.ConcurrentLinkedQueue[AutoCloseable]()
 
+  /** The engine holding the database's lock. */
   def holder(): Option[Holder] = EngineLock.holder(dataSource)
+
+  /** `principal`'s desk, hosting `places` (ADR 0017), kept until [[closeLinked]]; `Left` when
+    * the database cannot be reached.
+    */
+  protected final def opened(principal: PrincipalId, places: Set[Place]): Either[DeskError, Desk^] =
+    SqlDesk.open(
+      config,
+      dataSource,
+      client,
+      principal,
+      places,
+      identity,
+      opener
+    ) match {
+      case Left(e) => Left(e)
+      case Right(desk) =>
+        // The desk's only capability is its own connection, which close() closes: nothing it
+        // holds outlives the link that keeps it here.
+        val _ = desks.add(caps.unsafe.unsafeAssumePure(desk))
+        Right(desk)
+    }
+
+  /** Lapses every watch and closes every desk; the pool and the client stay open. */
+  protected final def closeLinked(): Unit = {
+    watching.close()
+    desks.forEach(_.close())
+  }
+}
+
+/** A [[Link]] to an engine another process runs. */
+private[engine] final class Attached(
+    config: DbConfig,
+    pool: HikariDataSource,
+    epoch: String,
+    identity: ProcessIdentity,
+    metering: Budget,
+    visibility: Visibility,
+    machines: Machines,
+    dating: Clock^
+) extends Linked(config, pool, identity, metering, visibility, machines, dating) {
 
   def register(principal: PrincipalId, places: Set[Place]): Either[DeskError, Desk^] =
     holder() match {
@@ -258,30 +311,12 @@ private[engine] final class Attached(
               "it cannot serve that engine's turns"
           )
         )
-      case _ =>
-        SqlDesk.open(
-          config,
-          dataSource,
-          client,
-          principal,
-          places,
-          identity,
-          opener
-        ) match {
-          case Left(e) => Left(e)
-          case Right(desk) =>
-            // The desk's only capability is its own connection, which close() closes:
-            // nothing it holds outlives the link that keeps it here.
-            val _ = desks.add(caps.unsafe.unsafeAssumePure(desk))
-            Right(desk)
-        }
+      case _ => opened(principal, places)
     }
 
   def close(): Unit =
-    try {
-      watching.close()
-      desks.forEach(_.close())
-    } finally
+    try closeLinked()
+    finally
       try client.close()
       finally dataSource.close()
 }

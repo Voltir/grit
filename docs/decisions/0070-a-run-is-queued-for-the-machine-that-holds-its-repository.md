@@ -30,10 +30,16 @@ Decision:
   workflows on a turns queue no declared machine has (a machine dropped, a repository moved),
   and `grit serve` logs them at WARN. They run again once the declaration gives that queue.
 - **One executor per machine.** A machine other than the engine's runs one DBOS executor over
-  the deployment's database, under a session advisory lock keyed by its name and taken before
-  DBOS is built; the lock's connection is its liveness, and on losing it the executor stops.
-  It opens only on the version and build of the engine's newest start, and stops when the
-  engine starts again: two builds of one deployment version look alike, the guarantee's limit.
+  the deployment's database (`Executor`), under a session advisory lock keyed by its name
+  (`MachineLock`) and taken before DBOS is built; the lock's connection is its liveness, and
+  on losing it the executor stops. Its DBOS executor id is the machine's name, so it dequeues
+  only its own queue and recovers at launch only the runs it began; the next open after a
+  stop recovers what was `PENDING`. It applies no schema and writes no engine row, start,
+  compartments or queue: the engine is their one writer.
+- **Builds.** An executor opens only on the version and build of the engine's newest start,
+  both a known, clean commit, and under the compartments the database last recorded; each
+  beat it reads the newest start again, and stops when the engine has started since. Two
+  builds of one deployment version look alike: that is the guarantee's limit.
 - **Trust.** A machine's executor is inside the engine's trust boundary: the store cannot tell
   its writes apart. It logs in as the deployment does, over a forward bound to loopback, and
   its secrets sit outside every clone and copy.
@@ -46,6 +52,7 @@ Consequences:
   cannot see; coding runs take no files from edges.
 - Moving a repository to another machine strands what was queued for the old one until it is
   moved back or drained.
-- Enforced by `MachinesTests` (the rule and its refusals) and `MachineQueuesLiveTests` (each
+- Enforced by `MachinesTests` (the rule and its refusals), `MachineQueuesLiveTests` (each
   enqueuer's queue, the engine leaving a machine's queue alone, the stored run limit, and
-  stranded work reported).
+  stranded work reported) and `MachineExecutorLiveTests` (a machine's run, its crash and
+  recovery in a second JVM, its lock, each refusal, and both stops).

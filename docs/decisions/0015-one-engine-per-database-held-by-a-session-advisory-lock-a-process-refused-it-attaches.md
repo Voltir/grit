@@ -23,8 +23,10 @@ Decision:
 - **The executor id stays `local`**, so a new holder recovers a dead one's turns as its own;
   recovery puts them back on their queue, and the holder's poll runs them.
 - **A machine's executor may run beside the one engine** (ADR 0070): it runs the queue of the
-  machine holding a repository, holds a lock of its own keyed by that machine's name, never
-  `EngineLock`, and the engine's listen set leaves machines' queues alone.
+  machine holding a repository, under that machine's name as its executor id, so it never
+  recovers the engine's `local` runs nor the engine its; it holds a lock of its own keyed by
+  that machine's name (`MachineLock`), never `EngineLock`, and both are one advisory lock
+  (`AdvisoryLock`) under different keys. The engine's listen set leaves machines' queues alone.
 - **The holder is the database's latest application version** (`Engine.launch`): DBOS
   dequeues a workflow enqueued with no version, as every grit enqueue is, only on the latest,
   so the one engine runs them whatever versions the database has seen (ADR 0004).

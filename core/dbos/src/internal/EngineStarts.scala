@@ -21,19 +21,7 @@ private[dbos] object EngineStarts {
       ) { ps =>
         Using.resource(ps.executeQuery()) { rs =>
           val rows = Vector.newBuilder[Build.Started]
-          while (rs.next()) {
-            val build = Option(rs.getString("commit")) match {
-              case Some(commit) => Build.Known(commit, rs.getBoolean("dirty"))
-              case None => Build.Unknown
-            }
-            rows += Build.Started(
-              rs.getTimestamp("started_at").toInstant,
-              rs.getString("machine"),
-              rs.getLong("pid"),
-              rs.getString("epoch"),
-              build
-            )
-          }
+          while (rs.next()) rows += Build.started(rs)
           rows.result()
         }
       }

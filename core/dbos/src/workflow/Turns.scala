@@ -33,7 +33,7 @@ object Turns {
     queueOn(machines, machines.of(origin.room))
 
   /** `machine`'s queue under `machines`, as [[queueOf]] names it. */
-  private def queueOn(machines: Machines, machine: MachineName): QueueName =
+  private[dbos] def queueOn(machines: Machines, machine: MachineName): QueueName =
     if (machine == machines.engine) Queue else QueueName.of(s"turns-${MachineName.value(machine)}")
 
   /** Whether `queue` is named as a turns queue, the engine's or a machine's. */

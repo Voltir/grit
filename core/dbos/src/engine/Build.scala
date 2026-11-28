@@ -50,4 +50,21 @@ object Build {
 
   /** One engine start, as `grit.engine_starts` keeps it. */
   final case class Started(at: Instant, machine: String, pid: Long, epoch: String, build: Build)
+
+  /** The start on `rs`'s current row, which selects `started_at, machine, pid, epoch, commit,
+    * dirty` from `grit.engine_starts`.
+    */
+  private[dbos] def started(rs: java.sql.ResultSet): Started = {
+    val build = Option(rs.getString("commit")) match {
+      case Some(commit) => Known(commit, rs.getBoolean("dirty"))
+      case None => Unknown
+    }
+    Started(
+      rs.getTimestamp("started_at").toInstant,
+      rs.getString("machine"),
+      rs.getLong("pid"),
+      rs.getString("epoch"),
+      build
+    )
+  }
 }

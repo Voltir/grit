@@ -40,7 +40,11 @@ this file holds the package order and the rules the code's signatures cannot sta
   engine lock (ADR 0015), refused when the lock is held or its deployment drops a compartment
   the database ran under; closing it, or losing the lock, stops the sweep, then DBOS, waits for
   running bodies, and releases the lock last. Each engine start is recorded with the build it
-  ran. `SqlInbox` records a message and enqueues its turn in one transaction, opening the
+  ran. `Executor` is a machine's executor beside it (ADR 0070), under that machine's own lock:
+  it runs its machine's queue and writes none of what the engine alone writes (schema, its
+  row and starts, compartments, queues, the sweep). The engine, an executor and an attached
+  link share one `Linked` base of stores, inbox and desks, and the two executors one
+  `Executing` base of bodies and stopping. `SqlInbox` records a message and enqueues its turn in one transaction, opening the
   conversation's next period when none is open. The sweep:
   - enqueues each open period's close attempt under an id naming its deadline, so a moved
     deadline is a new attempt and no workflow is ever deleted to run again, and each quiet
