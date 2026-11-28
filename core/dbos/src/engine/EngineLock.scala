@@ -17,9 +17,12 @@ import grit.dbos.sql.DbConfig
   * [[close]], and a row in `grit.engines` saying whose it is (ADR 0015). The lock is the
   * truth; the row describes it.
   */
-final class EngineLock private (conn: Connection, val beat: FiniteDuration)
-    extends caps.SharedCapability,
-      AutoCloseable {
+final class EngineLock private (lock: AdvisoryLock^) extends caps.SharedCapability, AutoCloseable {
+
+  private val conn: Connection = lock.connection
+
+  /** How often its holder writes its heartbeat. */
+  val beat: FiniteDuration = lock.beat
 
   /** Writes this holder's row: its `identity`, epoch and start, over any row a dead holder
     * left, and appends the start, running `build`, to `grit.engine_starts`, in one statement.
@@ -77,20 +80,7 @@ final class EngineLock private (conn: Connection, val beat: FiniteDuration)
   /** Releases the lock, then closes its connection; its row stays, naming no holder once the
     * lock is free.
     */
-  def close(): Unit =
-    try {
-      // Closing the connection alone frees the lock only when the server has ended the session,
-      // which it does after the client has gone: an engine opened straight after could find
-      // it still held. Unlocking first frees it before close returns. On a connection already
-      // dead the unlock fails, and the session's end has freed the lock anyway.
-      try
-        Using.resource(conn.prepareStatement("SELECT pg_advisory_unlock(?)")) { ps =>
-          ps.setLong(1, EngineLock.Key)
-          Using.resource(ps.executeQuery())(_ => ())
-        }
-      catch { case NonFatal(_) => () }
-      conn.close()
-    } catch { case NonFatal(_) => () }
+  def close(): Unit = lock.close()
 }
 
 object EngineLock {
@@ -113,26 +103,14 @@ object EngineLock {
 
   /** [[take]], beating every `beat`: tests use a shorter one. */
   private[engine] def take(config: DbConfig, beat: FiniteDuration): Either[NotTaken, EngineLock^] =
-    try {
-      val conn = config.connect("grit-lock")
-      try {
-        val got = Using.resource(conn.prepareStatement("SELECT pg_try_advisory_lock(?)")) { ps =>
-          ps.setLong(1, Key)
-          Using.resource(ps.executeQuery())(rs => rs.next() && rs.getBoolean(1))
-        }
-        if (got) Right(new EngineLock(conn, beat))
-        else {
-          val holder = heldBy(conn)
-          conn.close()
-          Left(NotTaken.Held(holder))
-        }
-      } catch {
-        case NonFatal(e) =>
-          conn.close()
-          throw e
-      }
-    } catch {
-      case NonFatal(e) => Left(NotTaken.Unreachable(Option(e.getMessage).getOrElse(e.toString)))
+    AdvisoryLock.take(config, Key, "grit-lock", beat) match {
+      case Right(lock) => Right(new EngineLock(lock))
+      case Left(NotTaken.Held(_)) =>
+        val holder =
+          try Using.resource(config.connect("grit-lock"))(heldBy)
+          catch { case NonFatal(_) => None }
+        Left(NotTaken.Held(holder))
+      case Left(unreachable) => Left(unreachable)
     }
 
   /** The engine holding the lock on `dataSource`'s database; `None` when none holds it, it has
