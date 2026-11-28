@@ -76,7 +76,10 @@ object Deployments {
       version: DeploymentVersion = DeploymentVersion.First,
       policy: Policy = Policy.one(assigned, assigned, assigned, assigned),
       subagents: grit.core.agent.Subagents = grit.core.agent.Subagents.empty,
-      repositories: Vector[RepositoryClone] = Vector.empty
+      repositories: Vector[RepositoryClone] = Vector.empty,
+      machine: grit.core.host.MachineName = grit.core.host.MachineName.Local,
+      holding: Vector[(grit.core.place.Repository, grit.core.host.MachineName)] = Vector.empty,
+      runs: Map[grit.core.host.MachineName, Int] = Map.empty
   ): Either[DeploymentRefusal, Deployment] =
     Deployment.of(
       edges = edges,
@@ -103,7 +106,10 @@ object Deployments {
       version = version,
       formats = PagedText.formats,
       subagents = subagents,
-      repositories = repositories
+      repositories = repositories,
+      machine = machine,
+      holding = holding,
+      runs = runs
     )
 
   /** [[of]], which the test expects to be accepted. */

@@ -9,7 +9,7 @@ import grit.core.allot.EffortRouting
 import grit.core.document.{DocRef, Document, DocumentSearch, DocumentShelf, DocumentVersion}
 import grit.core.edge.ServedEdge
 import grit.core.files.{FileArea, Formats}
-import grit.core.host.{Allowlist, Argv, Sources}
+import grit.core.host.{Allowlist, Argv, MachineName, Machines, Sources}
 import grit.core.id.{
   AgentType,
   AttesterName,
@@ -398,6 +398,11 @@ enum DeploymentRefusal {
     */
   case CompileUnlisted(repository: Repository, compile: Argv)
 
+  /** Its engine's machine, the machines holding its repositories and their run limits are
+    * refused by [[Machines.of]], saying `why`.
+    */
+  case MachinesMisdeclared(why: String)
+
   def message: String = this match {
     case AsksUnanswered(edges) =>
       s"${edges.map(EdgeName.value).mkString(", ")} cannot answer a tool call that asks first, so the tools offered must be read's or an allowlist's"
@@ -472,6 +477,7 @@ enum DeploymentRefusal {
       s"an edge is named ${EdgeName.value(name)}, as grit names the edge serving a repository"
     case CompileUnlisted(repository, compile) =>
       s"the repository ${repository.name} declares the compile `${compile.written}`, which the allowlist its coding subagents run under does not permit"
+    case MachinesMisdeclared(why) => why
   }
 }
 
@@ -492,7 +498,8 @@ enum DeploymentRefusal {
   * 0032); `files`, how long its file area keeps a file and how much (ADR 0045); `formats`,
   * what every file kept there is read with, by an edge that puts it and by `file_read` alike
   * (ADR 0044); `repositories`, the clones its coding subagents work in, and `hosted`, those
-  * [[grit.kit.run.Kit.serve]] hosts. The database and the model's keys come from the environment
+  * a coding type works in, each on its machine; `machines`, which machine runs each
+  * conversation's workflows. The database and the model's keys come from the environment
   * ([[grit.kit.environment.Secrets]]), and each edge's credentials from its own
   * [[ServedEdge.needs]].
   */
@@ -525,7 +532,8 @@ final case class Deployment private (
     formats: Formats,
     subagents: Subagents,
     repositories: Vector[RepositoryClone],
-    hosted: Vector[Deployment.Hosted]
+    hosted: Vector[Deployment.Hosted],
+    machines: Machines
 ) {
 
   /** The application version this deployment's engines open under: grit's epoch and its
@@ -540,6 +548,9 @@ final case class Deployment private (
     * persona.
     */
   def triage: TriageQuestions = TriageQuestions.shipped(persona)
+
+  /** The repositories hosted on `machine`. */
+  def hostedOn(machine: MachineName): Vector[Deployment.Hosted] = hosted.filter(_.on == machine)
 }
 
 object Deployment {
@@ -547,8 +558,10 @@ object Deployment {
   /** The deployment of these; call it with named arguments. `lifecycle` is written over the
     * database's settings on every start, so a change made while grit runs (`/set`, SQL) holds
     * until the next start. What `speaking` spends is counted in `budget` as well as against its
-    * own cap ([[grit.core.speech.Limits.spend]]). Refused with the first [[DeploymentRefusal]]
-    * that holds.
+    * own cap ([[grit.core.speech.Limits.spend]]). `machine` names the engine's machine, `holding`
+    * the machine holding each repository it names (the engine's for the rest), and `runs` how many
+    * runs each other machine takes at once ([[Machines.of]]). Refused with the first
+    * [[DeploymentRefusal]] that holds.
     */
   def of(
       edges: Vector[ServedEdge] = Vector.empty,
@@ -577,7 +590,10 @@ object Deployment {
       files: FileArea.Bounds = FileArea.Bounds.Default,
       formats: Formats,
       subagents: Subagents = Subagents.empty,
-      repositories: Vector[RepositoryClone] = Vector.empty
+      repositories: Vector[RepositoryClone] = Vector.empty,
+      machine: MachineName = MachineName.Local,
+      holding: Vector[(Repository, MachineName)] = Vector.empty,
+      runs: Map[MachineName, Int] = Map.empty
   ): Either[DeploymentRefusal, Deployment] = {
     val names = edges.map(_.name)
     val unanswered = edges.filter(_.asks == ServedEdge.Asks.Unanswered).map(_.name)
@@ -759,7 +775,11 @@ object Deployment {
       _ <- linked(knowledge, worksIn, reaches)
       assembled = window(assembly)
       _ <- recipe.widens(assembled).map(DeploymentRefusal.Widens(_, assembled)).toLeft(())
-      hosted <- hosting(edges, subagents, repositories)
+      machines <- Machines
+        .of(machine, holding, runs)
+        .left
+        .map(DeploymentRefusal.MachinesMisdeclared(_))
+      hosted <- hosting(edges, subagents, repositories, machines)
     } yield Deployment(
       edges,
       worksIn,
@@ -789,20 +809,25 @@ object Deployment {
       formats,
       subagents,
       repositories,
-      hosted
+      hosted,
+      machines
     )
   }
 
-  /** A repository a coding subagent works in, its clone, and the allowlist its tools run under:
-    * served at the repository's place by [[grit.kit.run.Kit.serve]], pushing nothing.
+  /** A repository a coding subagent works in, its clone on the machine `on`, and the allowlist
+    * its tools run under: served by that machine's process alone, pushing nothing.
     */
-  final case class Hosted private[deployment] (cloned: RepositoryClone, allowlist: Allowlist)
-      extends caps.Pure
+  final case class Hosted private[deployment] (
+      cloned: RepositoryClone,
+      allowlist: Allowlist,
+      on: MachineName
+  ) extends caps.Pure
 
   /** The name of the edge the kit serves `repository` through. */
   def edgeOf(repository: Repository): EdgeName = EdgeName(s"repository:${repository.name}")
 
-  /** What `repositories` hosts for `subagents`' coding types, by repository name; refused when an
+  /** What `repositories` hosts for `subagents`' coding types, by repository name, each on the
+    * machine `machines` gives its place; refused when an
     * edge takes a hosted edge's name, a repository is declared twice, a coding type's has no clone,
     * two types at one differ in allowlist, or a hosted repository's compile is not on its
     * allowlist.
@@ -810,7 +835,8 @@ object Deployment {
   private def hosting(
       edges: Vector[ServedEdge],
       subagents: Subagents,
-      repositories: Vector[RepositoryClone]
+      repositories: Vector[RepositoryClone],
+      machines: Machines
   ): Either[DeploymentRefusal, Vector[Hosted]] = {
     val coding = subagents.byType.toVector
       .sortBy((t, _) => AgentType.value(t))
@@ -846,7 +872,10 @@ object Deployment {
       hosted = repositories
         .sortBy(_.repository.name)
         .flatMap(c =>
-          byRepository.get(c.repository).flatMap(_.headOption).map(h => Hosted(c, h._3))
+          byRepository
+            .get(c.repository)
+            .flatMap(_.headOption)
+            .map(h => Hosted(c, h._3, machines.of(c.repository.place)))
         )
       _ <- hosted
         .flatMap(h =>

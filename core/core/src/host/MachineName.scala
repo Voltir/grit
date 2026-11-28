@@ -10,6 +10,9 @@ opaque type MachineName = String
 
 object MachineName {
 
+  /** `local`: the engine's machine where a deployment names none, as DBOS names its executor. */
+  val Local: MachineName = "local"
+
   /** 32. */
   val Longest: Int = 32
 

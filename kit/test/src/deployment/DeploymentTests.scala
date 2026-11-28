@@ -91,6 +91,9 @@ object DeploymentTests extends TestSuite {
     grit.core.recipe.TurnRecipe.Shipped.addressed
   )
 
+  private val desktop = grit.core.either.Got.got(grit.core.host.MachineName.of("desktop"))
+  private val laptop = grit.core.either.Got.got(grit.core.host.MachineName.of("laptop"))
+  private val sandbox = grit.core.either.Got.got(grit.core.host.MachineName.of("sandbox"))
   private val other = SubagentFixtures.ok(grit.core.place.Repository.of("other"))
 
   private def clone(
@@ -1238,6 +1241,57 @@ object DeploymentTests extends TestSuite {
         .of(subagents = subagents, repositories = Vector(clone(other), clone(scratch)))
         .map(_.hosted.map(h => (h.cloned, h.allowlist))) ==>
         Right(Vector((clone(scratch), coding.allowlist)))
+    }
+
+    test("a repository held on two machines is refused, naming both") {
+      import SubagentFixtures.scratch
+      Deployments
+        .of(
+          repositories = Vector(clone(scratch)),
+          holding = Vector(scratch -> laptop, scratch -> sandbox),
+          runs = Map(laptop -> 1, sandbox -> 1)
+        )
+        .map(_ => ()) ==> Left(
+        DeploymentRefusal.MachinesMisdeclared(
+          "the repository scratch is held on two machines, laptop and sandbox"
+        )
+      )
+    }
+
+    test("a machine other than the engine's holding a repository with no run limit is refused") {
+      import SubagentFixtures.scratch
+      Deployments
+        .of(repositories = Vector(clone(scratch)), holding = Vector(scratch -> laptop))
+        .map(_ => ()) ==> Left(
+        DeploymentRefusal.MachinesMisdeclared(
+          "the machine laptop holds a repository and has no run limit"
+        )
+      )
+    }
+
+    test("each hosted repository is on the machine it is held on, the engine's when none") {
+      import SubagentFixtures.{coder, coding, ok, scholar, scratch}
+      val subagents = ok(
+        Subagents.of(
+          Vector(
+            ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)),
+            ok(
+              SubagentFixtures.subagent(scholar, coding.copy(repository = other), Integrity.Member)
+            )
+          )
+        )
+      )
+      Deployments
+        .of(
+          subagents = subagents,
+          repositories = Vector(clone(other), clone(scratch)),
+          machine = desktop,
+          holding = Vector(scratch -> laptop),
+          runs = Map(laptop -> 2)
+        )
+        .map(d =>
+          Vector(desktop, laptop, sandbox).map(m => d.hostedOn(m).map(_.cloned.repository))
+        ) ==> Right(Vector(Vector(other), Vector(scratch), Vector.empty))
     }
   }
 }
