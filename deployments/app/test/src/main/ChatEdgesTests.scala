@@ -64,14 +64,15 @@ object ChatEdgesTests extends TestSuite {
         ChatEdges.scout(Map("GRIT_SCOUT" -> "/opt/scout")).map(_.map(_.allow)),
         ChatEdges.ScoutInstructions
       ) ==> (
-        Right(Some(Set("find", "show", "uses", "file", "family"))),
+        Right(Some(Set("find", "show", "uses", "file", "family", "tests"))),
         "scout reads this checkout's compiled Scala, not its source files: each answer is as " +
           "current as the last compile of the module it reads. After you edit a Scala file, " +
           "compile its module with the build's own command (through run) before you ask scout " +
           "about it. Ask scout_find for a name you don't know, scout_show for a signature or a " +
           "body, scout_uses for every caller before you change a signature, scout_file for " +
-          "where a file's imports end and its definitions begin, and scout_family for a trait " +
-          "and every implementation of it; use read for files that are not Scala."
+          "where a file's imports end and its definitions begin, scout_family for a trait and " +
+          "every implementation of it, and scout_tests for a test suite, one test by the start of " +
+          "its name, or a test helper; use read for files that are not Scala."
       )
     }
 
@@ -81,7 +82,7 @@ object ChatEdgesTests extends TestSuite {
       val sources = Offered.ReferenceSources
       val tools = named.findAllMatchIn(sources.reading + sources.searching).map(_.group(1)).toVector
       (tools, tools.filterNot(offered)) ==>
-        (Vector("scout_show", "scout_file", "scout_uses", "scout_find"), Vector())
+        (Vector("scout_show", "scout_tests", "scout_file", "scout_uses", "scout_find"), Vector())
     }
   }
 }

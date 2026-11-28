@@ -103,15 +103,16 @@ private[main] object ChatEdges {
   private val ScoutServer = "scout"
 
   /** The tools of scout's a directory's conversations are offered, by scout's own names, in
-    * order, each with what [[ScoutInstructions]] tells the model to ask it for. Its others
-    * (`area`, `tests`) are not offered.
+    * order, each with what [[ScoutInstructions]] tells the model to ask it for. Its other,
+    * `area`, is not offered.
     */
   private[main] val ScoutTools: Vector[(String, String)] = Vector(
     "find" -> "for a name you don't know",
     "show" -> "for a signature or a body",
     "uses" -> "for every caller before you change a signature",
     "file" -> "for where a file's imports end and its definitions begin",
-    "family" -> "for a trait and every implementation of it"
+    "family" -> "for a trait and every implementation of it",
+    "tests" -> "for a test suite, one test by the start of its name, or a test helper"
   )
 
   /** The Place layer advertised at `service:scout`, telling the model what scout reads and what

@@ -92,16 +92,17 @@ object Offered {
   val ReferenceLongest: FiniteDuration = 30.minutes
 
   /** Scala's sources as scout reads them, where the reference deployment serves scout:
-    * `scout_show` and `scout_file` for a read of a file, `scout_uses` and `scout_find` for a
-    * search.
+    * `scout_show`, `scout_tests` and `scout_file` for a read of a file, `scout_uses` and
+    * `scout_find` for a search.
     */
   val ReferenceSources: SourceTools =
     // Neither tool list is blank.
     Proven.right(
       SourceTools.of(
         Sources.Scala,
-        "`scout_show` for a definition by name (its body with `body`), or `scout_file` for a " +
-          "file's imports and layout",
+        "`scout_show` for a definition by name (its body with `body`), `scout_tests` for a test " +
+          "suite or one test by the start of its name, or `scout_file` for a file's imports and " +
+          "layout",
         "`scout_uses` for every use of a definition, or `scout_find` for a definition by part " +
           "of its name"
       )
