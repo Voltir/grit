@@ -5,7 +5,7 @@ import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
 import grit.core.durable.{Durable, StepRecord}
-import grit.core.host.ProcessIdentity
+import grit.core.host.{MachineName, Machines, ProcessIdentity}
 import grit.core.id.WorkflowId
 import grit.core.spend.Budget
 import grit.core.store.StoreError
@@ -28,9 +28,12 @@ object LiveEngine {
   val Unplaced: WorkflowId -> Durable^ ?-> String =
     id => (_: Durable^) ?=> s"unplaced: ${WorkflowId.value(id)}"
 
+  /** Everything on the engine's machine, `local`: what a test engine runs under unless it says. */
+  val Local: Machines = Machines.on(MachineName.Local)
+
   /** The engine of `config`'s database under application version `version` (a deployment's
     * `runsUnder` when the test launches one), running under
-    * `visibility`, its inbox dated by `clock`; throws, naming the holder, when another engine holds its lock (a test that
+    * `visibility` and `machines`, its inbox dated by `clock`; throws, naming the holder, when another engine holds its lock (a test that
     * opens two at once has a bug), or naming the compartment `visibility` drops.
     */
   def open(
@@ -38,16 +41,17 @@ object LiveEngine {
       version: String,
       budget: Budget = Uncapped,
       visibility: Visibility = Visibility.Shipped,
-      clock: Clock^ = Clock.system()
+      clock: Clock^ = Clock.system(),
+      machines: Machines = Local
   ): Engine^ =
-    opened(config, version, budget, visibility, clock, 1)
+    opened(config, version, budget, visibility, machines, clock, 1)
 
   /** As [[open]], after a process that held its lock was halted: the lock is free only once
     * the server notices the halted process's connection gone, which can take a moment under
     * load. Tries every half second for up to 30 seconds; throws, naming the holder, after.
     */
   def reopen(config: DbConfig, version: String): Engine^ =
-    opened(config, version, Uncapped, Visibility.Shipped, Clock.system(), 60)
+    opened(config, version, Uncapped, Visibility.Shipped, Local, Clock.system(), 60)
 
   /** The engine, trying `tries` times, half a second apart, while its lock is held. */
   private def opened(
@@ -55,14 +59,15 @@ object LiveEngine {
       version: String,
       budget: Budget,
       visibility: Visibility,
+      machines: Machines,
       clock: Clock^,
       tries: Int
   ): Engine^ =
-    Engine.open(config, version, Identity, budget, visibility, clock) match {
+    Engine.open(config, version, Identity, budget, visibility, machines, clock) match {
       case Right(engine) => engine
       case Left(Unopened.Lock(_)) if tries > 1 =>
         Thread.sleep(500)
-        opened(config, version, budget, visibility, clock, tries - 1)
+        opened(config, version, budget, visibility, machines, clock, tries - 1)
       case Left(refused) =>
         sys.error(s"the engine could not open: ${refused.message(clock.now())}")
     }

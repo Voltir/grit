@@ -55,6 +55,7 @@ object EngineLockTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         ) match {
           case Right(e) => e
@@ -283,6 +284,7 @@ object EngineLockTests extends TestSuite {
                 LiveEngine.Uncapped,
                 new grit.dbos.sql.SqlSchedules(new grit.dbos.sql.SqlTombstones),
                 Visibility.Shipped,
+                LiveEngine.Local,
                 grit.core.clock.Clock.system()
               ),
               "after"

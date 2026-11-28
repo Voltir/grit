@@ -15,7 +15,7 @@ object Stitches {
 
   private[dbos] val WorkflowName = "stitch"
 
-  private val Queue: QueueName = QueueName.of("stitches")
+  private[dbos] val Queue: QueueName = QueueName.of("stitches")
 
   /** Writes the `stitches` queue to DBOS's database as application
     * [[DurableWorkflow.ApplicationName]]'s, replacing the configuration stored there: within

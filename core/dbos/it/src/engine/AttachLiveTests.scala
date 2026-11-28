@@ -41,6 +41,7 @@ object AttachLiveTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         )
       try {
@@ -80,6 +81,7 @@ object AttachLiveTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         )
       try {
@@ -104,6 +106,7 @@ object AttachLiveTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         )
       try {
@@ -134,6 +137,7 @@ object AttachLiveTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         )
       try {

@@ -15,7 +15,7 @@ object Shadows {
   /** The shadow workflow's name, as DBOS records it. */
   val WorkflowName = "shadow"
 
-  private val Queue: QueueName = QueueName.of("shadows")
+  private[dbos] val Queue: QueueName = QueueName.of("shadows")
 
   /** Writes the `shadows` queue to DBOS's database as application
     * [[DurableWorkflow.ApplicationName]]'s, replacing the configuration stored there: one

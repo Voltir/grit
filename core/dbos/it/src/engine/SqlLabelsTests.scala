@@ -84,6 +84,7 @@ object SqlLabelsTests extends TestSuite {
         LiveEngine.Identity,
         LiveEngine.Uncapped,
         declaring("acme", "ops"),
+        LiveEngine.Local,
         Clock.system()
       ) match {
         case Left(why) => Some(why)

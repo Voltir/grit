@@ -8,6 +8,7 @@ import scala.util.control.NonFatal
 
 import grit.core.approval.Approval
 import grit.core.clock.Clock
+import grit.core.host.Machines
 import grit.core.id.{
   AgentType,
   CallSlot,
@@ -65,7 +66,8 @@ import dev.dbos.transact.{DBOSClient, EnqueueOptions}
   * short transaction, which refuses a new message once `spending` says today's spend has
   * reached `budget`'s cap (today by `clock`, in `budget`'s zone), an ingested message dated by
   * `clock`, and a turn is started by enqueueing it through `client`. A conversation it creates for an edge's origin is
-  * labelled as `visibility` labels its room.
+  * labelled as `visibility` labels its room, and its workflows enqueued on the queue
+  * [[Turns.queueOf]] gives under `machines`.
   */
 final class SqlInbox(
     dataSource: DataSource,
@@ -78,6 +80,7 @@ final class SqlInbox(
     budget: Budget,
     schedules: SqlSchedules,
     visibility: Visibility,
+    machines: Machines,
     clock: Clock^
 ) extends Inbox,
       SpawnInbox {
@@ -179,7 +182,7 @@ final class SqlInbox(
         enqueue(Stitches.enqueueOptions(o))
       )
       val triaged = heard.triage.fold[Either[InboxError, Unit]](Right(()))(t =>
-        enqueue(Triages.enqueueOptions(t))
+        enqueue(Triages.enqueueOptions(t, Turns.queueOf(machines, origin)))
       )
       placed.flatMap(_ => triaged)
     }
@@ -375,9 +378,14 @@ final class SqlInbox(
 
   def startTurn(turn: TurnRef): Either[InboxError, Unit] =
     inTransaction(conversations.get(turn.conversationId)).flatMap { found =>
-      found.flatMap(c => Slot.of(c.origin)) match {
-        case Some(slot) => Left(InboxError.SlotRun(slot))
-        case None => enqueue(Turns.enqueueOptions(turn))
+      found.map(_.origin) match {
+        // No conversation holds it, so no repository's machine does: the engine's queue.
+        case None => enqueue(Turns.enqueueOptions(turn, Turns.Queue))
+        case Some(origin) =>
+          Slot.of(origin) match {
+            case Some(slot) => Left(InboxError.SlotRun(slot))
+            case None => enqueue(Turns.enqueueOptions(turn, Turns.queueOf(machines, origin)))
+          }
       }
     }
 
@@ -414,12 +422,14 @@ final class SqlInbox(
                   _ <- schedules.started(slot, v, following)
                 } yield Begun(
                   if (superseding) Slotted.Superseding(turn, slot) else Slotted.Started(turn, slot),
-                  Some(turn),
+                  Some((turn, slot.origin(waiting.job))),
                   opening
                 )
               case Starting.Restart =>
-                flight match {
-                  case Some((turn, _)) => Right(Begun(Slotted.Restarted(turn), Some(turn), None))
+                flight.zip(waiting.last) match {
+                  case Some(((turn, _), (slot, _))) =>
+                    val origin = Slot(schedule, slot).origin(waiting.job)
+                    Right(Begun(Slotted.Restarted(turn), Some((turn, origin)), None))
                   case None => Left(StoreError.Invalid("a run restarted, with none in flight"))
                 }
               case Starting.Fail =>
@@ -454,7 +464,9 @@ final class SqlInbox(
       )
       placed
         .flatMap(_ =>
-          begun.run.fold[Either[InboxError, Unit]](Right(()))(t => enqueue(Runs.enqueueOptions(t)))
+          begun.run.fold[Either[InboxError, Unit]](Right(())) { (t, origin) =>
+            enqueue(Runs.enqueueOptions(t, Turns.queueOf(machines, origin)))
+          }
         )
         .map(_ => begun.slotted)
     }
@@ -613,12 +625,12 @@ final class SqlInbox(
 
 private[dbos] object SqlInbox {
 
-  /** What starting a slot did (`slotted`), and what it queues: the run `run`, enqueued, and its
-    * opening, placed.
+  /** What starting a slot did (`slotted`), and what it queues: the run `run`, enqueued by its
+    * conversation's origin, and its opening, placed.
     */
   private final case class Begun(
       slotted: Slotted,
-      run: Option[TurnRef],
+      run: Option[(TurnRef, Origin)],
       opening: Option[Opening]
   )
 

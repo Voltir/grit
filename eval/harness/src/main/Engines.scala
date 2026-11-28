@@ -5,7 +5,7 @@ import java.time.ZoneOffset
 import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
-import grit.core.host.ProcessIdentity
+import grit.core.host.{MachineName, Machines, ProcessIdentity}
 import grit.core.visibility.Visibility
 import grit.dbos.engine.Engine
 import grit.dbos.sql.DbConfig
@@ -21,7 +21,15 @@ private[main] object Engines {
       f: Engine^ => Either[String, A]
   ): Either[String, A] =
     try {
-      Engine.open(config, version, Builder, Uncapped, Visibility.Shipped, clock) match {
+      Engine.open(
+        config,
+        version,
+        Builder,
+        Uncapped,
+        Visibility.Shipped,
+        Machines.on(MachineName.Local),
+        clock
+      ) match {
         case Left(refused) => Left(s"the engine could not open: ${refused.message(clock.now())}")
         case Right(engine) =>
           try f(engine)

@@ -10,7 +10,7 @@ import grit.core.durable.Durable
 import grit.core.id.{ConversationId, TurnRef, TurnSeq, WorkflowId}
 import grit.core.store.{Origin, Tx}
 import grit.dbos.sql.{LiveDb, TestPostgres}
-import grit.dbos.workflow.Runs
+import grit.dbos.workflow.{Runs, Turns}
 
 import dev.dbos.transact.DBOSClient
 import org.postgresql.ds.PGSimpleDataSource
@@ -49,8 +49,8 @@ object RunsLiveTests extends TestSuite {
       val engine = LiveEngine.open(config, "test")
       try {
         engine.launch(nothing, nothing, nothing, nothing, nothing, nothing, Vector.empty, run = run)
-        val conversation =
-          LiveDb.conversation(config, Origin.Task("remind", "s@2026-10-07T09:00:00Z")).id
+        val origin = Origin.Task("remind", "s@2026-10-07T09:00:00Z")
+        val conversation = LiveDb.conversation(config, origin).id
         val turn = TurnRef(conversation, TurnSeq.First)
         val ds = new PGSimpleDataSource()
         ds.setURL(config.jdbcUrl)
@@ -58,7 +58,7 @@ object RunsLiveTests extends TestSuite {
         ds.setPassword(config.password)
         Using.resource(new DBOSClient(ds)) { client =>
           val _ = client.enqueueWorkflow[String, Exception](
-            Runs.enqueueOptions(turn),
+            Runs.enqueueOptions(turn, Turns.queueOf(LiveEngine.Local, origin)),
             // As the inbox's: the array is empty and DBOS only reads it.
             caps.unsafe.unsafeAssumePure(Array.empty[AnyRef])
           )

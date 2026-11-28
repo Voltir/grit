@@ -14,7 +14,7 @@ object Posts {
 
   private[dbos] val WorkflowName = "post"
 
-  private val Queue: QueueName = QueueName.of("posts")
+  private[dbos] val Queue: QueueName = QueueName.of("posts")
 
   /** Writes the `posts` queue to DBOS's database as application
     * [[DurableWorkflow.ApplicationName]]'s, replacing the configuration stored there: within

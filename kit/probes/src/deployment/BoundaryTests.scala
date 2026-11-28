@@ -17,7 +17,7 @@ object BoundaryTests extends TestSuite {
       |import grit.core.edge.Console
       |import grit.core.spend.Budget
       |import grit.core.visibility.Visibility
-      |import grit.core.host.ProcessIdentity
+      |import grit.core.host.{Machines, ProcessIdentity}
       |import grit.dbos.engine.{Engine, EngineLock, Link}
       |import grit.dbos.sql.DbConfig
       |import grit.kit.deployment.*
@@ -27,18 +27,18 @@ object BoundaryTests extends TestSuite {
   private val inside = outside.replace("package slim.probe", "package grit.probe")
 
   private val engineOpen =
-    """def f(c: DbConfig, i: ProcessIdentity, b: Budget, v: Visibility, k: Clock^): Boolean =
-      |  Engine.open(c, "e", i, b, v, k).isRight
+    """def f(c: DbConfig, i: ProcessIdentity, b: Budget, v: Visibility, m: Machines, k: Clock^): Boolean =
+      |  Engine.open(c, "e", i, b, v, m, k).isRight
       |""".stripMargin
 
   private val engineStart =
-    """def f(c: DbConfig, l: EngineLock^, i: ProcessIdentity, b: Budget, v: Visibility, k: Clock^): Boolean =
-      |  Engine.start(c, l, "e", i, b, v, k).isRight
+    """def f(c: DbConfig, l: EngineLock^, i: ProcessIdentity, b: Budget, v: Visibility, m: Machines, k: Clock^): Boolean =
+      |  Engine.start(c, l, "e", i, b, v, m, k).isRight
       |""".stripMargin
 
   private val linkAttach =
-    """def f(c: DbConfig, i: ProcessIdentity, b: Budget, v: Visibility, k: Clock^): String =
-      |  Link.attach(c, "e", i, b, v, k).toString
+    """def f(c: DbConfig, i: ProcessIdentity, b: Budget, v: Visibility, m: Machines, k: Clock^): String =
+      |  Link.attach(c, "e", i, b, v, m, k).toString
       |""".stripMargin
 
   private val lockTake =

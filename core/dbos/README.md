@@ -31,8 +31,9 @@ this file holds the package order and the rules the code's signatures cannot sta
   Imports nothing else in dbos.
 - **`workflow`**: DBOS behind `Durable`. `DurableWorkflow` registers every body under the fixed
   class name `grit.workflow`, so moving one strands no workflow row. The close, settle and
-  triage workflows and a job's run share the turns' queue under the conversation's partition,
-  so none runs beside one of its turns; posting is partitioned by plugin, shadows run one at a
+  triage workflows and a job's run share their conversation's turns queue, the one of the
+  machine holding its repository (`Turns.queueOf`, ADR 0070), under the conversation's
+  partition, so none runs beside one of its turns; posting is partitioned by plugin, shadows run one at a
   time on a queue of their own, never the turns', and stitch placements one at a time per room
   in the order queued (ADR 0060). Imports nothing else in dbos.
 - **`engine`**: both, composed. `Engine` is what `grit.app` starts under the database's one

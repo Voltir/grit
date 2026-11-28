@@ -9,7 +9,7 @@ import scala.util.control.NonFatal
 import grit.core.clock.Clock
 import grit.core.durable.StepRecord
 import grit.core.edge.{Console, Desk, DeskError, Desks, Holder, RecordedStep, TurnStatus}
-import grit.core.host.ProcessIdentity
+import grit.core.host.{Machines, ProcessIdentity}
 import grit.core.id.{ConversationId, PrincipalId, TurnRef, WorkflowId}
 import grit.core.identity.Account
 import grit.core.inbox.Inbox
@@ -123,7 +123,8 @@ object Link {
     * names: no DBOS executor here,
     * only its client, the stores and the inbox, which takes new messages as `budget` allows,
     * dating each, and reading the day its cap counts, by `clock`, and labels the conversations
-    * it creates as `visibility` labels their rooms.
+    * it creates as `visibility` labels their rooms, its turns enqueued on the queue
+    * [[grit.dbos.workflow.Turns.queueOf]] gives under `machines`, which must be the engine's.
     * Throws when the database cannot be reached, or when no engine has migrated DBOS's
     * schema there yet (none, or DBOS 1.0's): the next engine to start migrates it.
     */
@@ -133,11 +134,22 @@ object Link {
       identity: ProcessIdentity,
       budget: Budget,
       visibility: Visibility,
+      machines: Machines,
       clock: Clock^
   ): Link^ = {
     val pool = Pool.open(config, readOnly = false)
     try
-      new Attached(config, pool, new DBOSClient(pool), version, identity, budget, visibility, clock)
+      new Attached(
+        config,
+        pool,
+        new DBOSClient(pool),
+        version,
+        identity,
+        budget,
+        visibility,
+        machines,
+        clock
+      )
     catch {
       case e: Throwable =>
         pool.close()
@@ -196,6 +208,7 @@ private[engine] final class Attached(
     identity: ProcessIdentity,
     val budget: Budget,
     visibility: Visibility,
+    machines: Machines,
     clock: Clock^
 ) extends Stores(visibility),
       Link {
@@ -228,6 +241,7 @@ private[engine] final class Attached(
       budget,
       sqlSchedules,
       visibility,
+      machines,
       clock
     )
 

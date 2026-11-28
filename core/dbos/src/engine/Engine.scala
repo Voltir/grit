@@ -6,13 +6,14 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 
 import scala.concurrent.duration.*
 import scala.io.Source
+import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
 import grit.core.durable.Durable
 import grit.core.edge.{Desk, DeskError, Holder}
-import grit.core.host.ProcessIdentity
+import grit.core.host.{Machines, ProcessIdentity}
 import grit.core.id.{AgentType, PluginName, PrincipalId, TurnRef, WorkflowId}
 import grit.core.identity.{Domain, Identities, Realm}
 import grit.core.inbox.{Inbox, InboxError, SpawnReply, TurnEnding}
@@ -63,6 +64,7 @@ final class Engine private (
       * labels.
       */
     val visibility: Visibility,
+    machines: Machines,
     /** What it was opened with to tell the time by: the clock its inbox, sweep and desks date
       * by.
       */
@@ -128,6 +130,7 @@ final class Engine private (
       budget,
       sqlSchedules,
       visibility,
+      machines,
       clock
     )
 
@@ -228,8 +231,9 @@ final class Engine private (
       )
       .left
       .foreach(e => throw new IllegalStateException(s"the plugins' document terms: $e"))
-    // Before launch, so the queues are there when recovery puts work back on them.
-    Turns.registerQueue(client)
+    // Before launch, so the queues are there when recovery puts work back on them. Every
+    // machine's turns queue is registered here, the engine being the one registrar (ADR 0070).
+    Turns.registerQueues(client, machines)
     Posts.registerQueue(client)
     Shadows.registerQueue(client)
     Stitches.registerQueue(client)
@@ -271,7 +275,8 @@ final class Engine private (
       () => enabled.get(),
       () => posting.get(),
       () => declared.get(),
-      opener
+      opener,
+      machines
     )
 
   /** One sweep of the lifecycle at `now`, under the settings in force: every open period
@@ -310,6 +315,37 @@ final class Engine private (
           .size()
       )
     catch {
+      case NonFatal(e) =>
+        Left(StoreError.DatabaseError(Option(e.getMessage).getOrElse(e.getClass.getSimpleName)))
+    }
+
+  /** The live workflows (enqueued, pending or delayed) on a turns queue `machines` gives no
+    * conversation: left by a machine no longer declared, or by a repository moved. `Left` when
+    * DBOS's tables cannot be read.
+    */
+  def stranded(): Either[StoreError, Vector[Stranded]] =
+    try {
+      val declared = Turns.queuesOf(machines).map(_.value)
+      val live = client
+        .listWorkflows(
+          new ListWorkflowsInput()
+            .withStatus(WorkflowState.PENDING, WorkflowState.ENQUEUED, WorkflowState.DELAYED)
+            .withQueuesOnly(true)
+            .withLoadInput(false)
+            .withLoadOutput(false)
+        )
+        .asScala
+        .toVector
+      Right(
+        live
+          .flatMap(w => Option(w.queueName()))
+          .filter(q => Turns.isTurns(q) && !declared.contains(q))
+          .groupMapReduce(q => q)(_ => 1)(_ + _)
+          .toVector
+          .sortBy(_._1)
+          .map(Stranded(_, _))
+      )
+    } catch {
       case NonFatal(e) =>
         Left(StoreError.DatabaseError(Option(e.getMessage).getOrElse(e.getClass.getSimpleName)))
     }
@@ -480,11 +516,13 @@ object Engine {
       identity: ProcessIdentity,
       budget: Budget,
       visibility: Visibility,
+      machines: Machines,
       clock: Clock^
   ): Either[Unopened, Engine^] =
     EngineLock.take(config) match {
       case Left(refused) => Left(Unopened.Lock(refused))
-      case Right(lock) => start(config, lock, version, identity, budget, visibility, clock)
+      case Right(lock) =>
+        start(config, lock, version, identity, budget, visibility, machines, clock)
     }
 
   /** The engine of the database `config` names, which `lock` is held on: its schema and
@@ -499,8 +537,11 @@ object Engine {
     * day its cap counts, by `clock`. `visibility`'s compartments
     * are recorded as the ones the database runs under before anything else is written
     * ([[Unopened.Dropped]] when they drop one it ran under, having closed `lock` and claimed
-    * nothing). Throws, having closed `lock`, when either schema cannot be applied, or what the
-    * database records of rooms and groups beside the declaration cannot be read.
+    * nothing). Every machine's turns queue `machines` gives is registered, at its run limit,
+    * and this engine dequeues only its own, the posts', shadows' and stitches'; what it and its
+    * inbox enqueue goes on the queue [[grit.dbos.workflow.Turns.queueOf]] gives under
+    * `machines`. Throws, having closed `lock`, when either schema cannot be applied, or what
+    * the database records of rooms and groups beside the declaration cannot be read.
     */
   private[grit] def start(
       config: DbConfig,
@@ -509,6 +550,7 @@ object Engine {
       identity: ProcessIdentity,
       budget: Budget,
       visibility: Visibility,
+      machines: Machines,
       clock: Clock^
   ): Either[Unopened, Engine^] =
     try {
@@ -525,7 +567,8 @@ object Engine {
             .claim(version, identity, Build.current)
             .left
             .foreach(why => sys.error(s"the engine's row could not be written: $why"))
-          val engine = build(config, dbosConfig, lock, version, identity, budget, visibility, clock)
+          val engine =
+            build(config, dbosConfig, lock, version, identity, budget, visibility, machines, clock)
           engine.beating()
           Right(engine)
       }
@@ -556,7 +599,8 @@ object Engine {
     }
 
   /** DBOS's configuration for the database `config` names, recovering and dequeuing only
-    * workflows of epoch `epoch`.
+    * workflows of epoch `epoch`, and dequeuing only from the engine's own queues: another
+    * machine's turns queue is that machine's to run (ADR 0070).
     */
   private def dbosConfigOf(config: DbConfig, epoch: String): DBOSConfig =
     DBOSConfig
@@ -568,6 +612,7 @@ object Engine {
       // that enabling patching sets (DBOSExecutor's constructor).
       .withEnablePatching()
       .withAppVersion(epoch)
+      .withListenQueues(Turns.Queue, Posts.Queue, Shadows.Queue, Stitches.Queue)
 
   private def build(
       config: DbConfig,
@@ -577,11 +622,12 @@ object Engine {
       identity: ProcessIdentity,
       budget: Budget,
       visibility: Visibility,
+      machines: Machines,
       clock: Clock^
   ): Engine^ = {
     val dbos = new DBOS(dbosConfig)
     val pool = Pool.open(config, readOnly = false)
-    try new Engine(dbos, pool, lock, config, epoch, identity, budget, visibility, clock)
+    try new Engine(dbos, pool, lock, config, epoch, identity, budget, visibility, machines, clock)
     catch {
       case e: Throwable =>
         pool.close()
@@ -634,3 +680,6 @@ enum StoppedBy {
     */
   case LockLost
 }
+
+/** `workflows` live workflows on the turns queue `queue`, which no declared machine has. */
+final case class Stranded(queue: String, workflows: Int) extends caps.Pure

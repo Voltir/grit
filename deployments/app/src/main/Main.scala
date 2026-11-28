@@ -559,6 +559,7 @@ object Main {
                 identity,
                 deployment.budget,
                 deployment.visibility,
+                deployment.machines,
                 clock
               )
             try say(link, args.toList)

@@ -1,6 +1,6 @@
 # 0015. One engine per database, held by a session advisory lock; a process refused it attaches
 
-Status: accepted (2026-09-27); revised (2026-10-02)
+Status: accepted (2026-09-27); revised (2026-11-28)
 
 Context: every grit process runs DBOS with executor id `local`, and DBOS resumes every
 pending workflow of its own executor id at launch, with the queue shared through Postgres.
@@ -22,6 +22,9 @@ Decision:
   existing table reaches an existing database only by a hand-written `ALTER`.
 - **The executor id stays `local`**, so a new holder recovers a dead one's turns as its own;
   recovery puts them back on their queue, and the holder's poll runs them.
+- **A machine's executor may run beside the one engine** (ADR 0070): it runs the queue of the
+  machine holding a repository, holds a lock of its own keyed by that machine's name, never
+  `EngineLock`, and the engine's listen set leaves machines' queues alone.
 - **The holder is the database's latest application version** (`Engine.launch`): DBOS
   dequeues a workflow enqueued with no version, as every grit enqueue is, only on the latest,
   so the one engine runs them whatever versions the database has seen (ADR 0004).

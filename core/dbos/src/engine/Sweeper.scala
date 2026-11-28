@@ -7,6 +7,7 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.document.DocumentStore
 import grit.core.files.{FileCatalog, PieceStore}
+import grit.core.host.Machines
 import grit.core.id.{CloseRef, PluginName, SettleRef, ShadowRef, WorkflowId}
 import grit.core.job.Slot
 import grit.core.plugin.{PluginCursors, PostRef}
@@ -19,6 +20,7 @@ import grit.core.store.{
   EntryStore,
   LifecycleStore,
   ModelProfileStore,
+  Origin,
   PeriodStore,
   PromptStore,
   StoreError,
@@ -28,14 +30,15 @@ import grit.core.store.{
 }
 import grit.core.triage.{Shadowing, TriageShadows}
 import grit.dbos.sql.{Opener, SqlClaims, SqlSchedules, SqlSessions}
-import grit.dbos.workflow.{Closes, Posts, Settles, Shadows}
+import grit.dbos.workflow.{Closes, Posts, Settles, Shadows, Turns}
 
 import dev.dbos.transact.DBOSClient
 import dev.dbos.transact.workflow.{ListWorkflowsInput, WorkflowState}
 
 /** One sweep of the lifecycle. Every decision it makes is recomputed from the database, and
   * every action it takes is a workflow under a deterministic id, so a missed or doubled sweep,
-  * a crash, or two engines sweeping at once change nothing.
+  * a crash, or two engines sweeping at once change nothing. A close or a settle goes on its
+  * conversation's queue under `machines` ([[Turns.queueOf]]).
   */
 private[engine] final class Sweeper(
     dataSource: DataSource,
@@ -59,7 +62,8 @@ private[engine] final class Sweeper(
     plugins: () -> Vector[(PluginName, Int)],
     posting: () -> Vector[(PluginName, Int)],
     declared: () -> Vector[Shadowing],
-    opener: Opener
+    opener: Opener,
+    machines: Machines
 ) {
 
   private val collector = new Collector(
@@ -111,15 +115,14 @@ private[engine] final class Sweeper(
       open <- read(periods.open())
       (due, quiet) = open.partition(o => !o.activity.due(settings).at.isAfter(now))
       closed <- due.foldLeft[Either[StoreError, Swept]](Right(Swept.nothing)) { (acc, a) =>
-        acc.flatMap(done => close(a.activity.attempt(settings)).map(done + _))
+        acc.flatMap(done => close(a.activity.attempt(settings), a.origin).map(done + _))
       }
       asked <- quiet
         // Nobody waits on a job's run: its period closes on its deadline, never asked.
         .filter(o => Slot.of(o.origin).isEmpty)
-        .map(_.activity)
-        .filter(_.asks(settings).exists(!_.isAfter(now)))
+        .filter(_.activity.asks(settings).exists(!_.isAfter(now)))
         .foldLeft[Either[StoreError, Swept]](Right(Swept.nothing)) { (acc, a) =>
-          acc.flatMap(done => ask(a.question).map(done + _))
+          acc.flatMap(done => ask(a.activity.question, a.origin).map(done + _))
         }
       disabled <- enabling(now)
       posted <- posting().foldLeft[Either[StoreError, Swept]](Right(disabled)) { (acc, p) =>
@@ -198,7 +201,7 @@ private[engine] final class Sweeper(
     * finished, is left alone: an attempt is made once. One that finished with its period
     * still open on the same deadline did not close it, and is `stuck` until the deadline moves.
     */
-  private def close(attempt: CloseRef): Either[StoreError, Swept] =
+  private def close(attempt: CloseRef, origin: Origin): Either[StoreError, Swept] =
     attempted {
       val id = attempt.workflowId
       Option(client.retrieveWorkflow[String, Exception](WorkflowId.value(id)).getStatus())
@@ -206,7 +209,7 @@ private[engine] final class Sweeper(
         case Some(state) if state.isActive() => Swept.nothing
         case Some(_) => Swept(stuck = Vector(id))
         case None =>
-          enqueue(attempt)
+          enqueue(attempt, origin)
           Swept(enqueued = Vector(attempt))
       }
     }
@@ -215,7 +218,7 @@ private[engine] final class Sweeper(
     * finished, is left alone: a question is asked once. One that finished and left the
     * period to be asked still (a verdict it could not keep) is `stuck` until new activity.
     */
-  private def ask(question: SettleRef): Either[StoreError, Swept] =
+  private def ask(question: SettleRef, origin: Origin): Either[StoreError, Swept] =
     attempted {
       val id = question.workflowId
       Option(client.retrieveWorkflow[String, Exception](WorkflowId.value(id)).getStatus())
@@ -224,7 +227,7 @@ private[engine] final class Sweeper(
         case Some(_) => Swept(stuck = Vector(id))
         case None =>
           val _ = client.enqueueWorkflow[String, Exception](
-            Settles.enqueueOptions(question),
+            Settles.enqueueOptions(question, Turns.queueOf(machines, origin)),
             // As `enqueue`'s: the array is empty and DBOS only reads it.
             caps.unsafe.unsafeAssumePure(Array.empty[AnyRef])
           )
@@ -310,9 +313,9 @@ private[engine] final class Sweeper(
   private final case class Due(fresh: Vector[ShadowRef], stuck: Vector[ShadowRef])
 
   // A repeated enqueue of the same id is a no-op.
-  private def enqueue(attempt: CloseRef): Unit = {
+  private def enqueue(attempt: CloseRef, origin: Origin): Unit = {
     val _ = client.enqueueWorkflow[String, Exception](
-      Closes.enqueueOptions(attempt),
+      Closes.enqueueOptions(attempt, Turns.queueOf(machines, origin)),
       // The array is empty and DBOS only reads it; separation checking treats arrays as mutable.
       caps.unsafe.unsafeAssumePure(Array.empty[AnyRef])
     )

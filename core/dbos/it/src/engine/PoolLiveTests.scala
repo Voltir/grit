@@ -57,6 +57,7 @@ object PoolLiveTests extends TestSuite {
           LiveEngine.Identity,
           LiveEngine.Uncapped,
           Visibility.Shipped,
+          LiveEngine.Local,
           Clock.system()
         )
       try shared(sessions(link.db))
