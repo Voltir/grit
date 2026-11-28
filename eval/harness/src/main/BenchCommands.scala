@@ -46,13 +46,14 @@ private[main] object BenchCommands {
 
   /** `bench --tasks <dir> --task <name> --repository <path> --work <dir>`, then either `--known
     * true`, or `--model <id> [--upstream <slug>] --max-budget-usd <usd> --max-rounds <n> --scout
-    * <program>` ([[caps]], `<n>` a turn's rounds) and a
+    * <program> [--effort <effort>]` ([[caps]], `<n>` a turn's rounds; the effort a word
+    * [[CatalogJson.readEffort]] reads, asked by either harness) and a
     * harness: `--harness claude-code` (the default) with `--claude <program> --agent <file>`, or
     * `--harness grit` with `--grit <launcher> --java-home <dir> --standing <file> --coder-url
     * <jdbc> --max-tokens <n> [--max-memory-gb <n>] [--window-tokens <n>] [--work-turns <n>]
-    * [--effort <effort>] [--replay all|none|latest]` ([[MemoryCap.of]], [[MemoryCap.Default]] when
-    * not given; the last four grit's [[Arm.Settings]], the effort a word [[CatalogJson.readEffort]]
-    * reads, the replay one [[Arm.Settings.readReplay]] reads; a standing file
+    * [--replay all|none|latest]` ([[MemoryCap.of]], [[MemoryCap.Default]] when
+    * not given; the last three, with the effort, grit's [[Arm.Settings]], the replay one
+    * [[Arm.Settings.readReplay]] reads; a standing file
     * [[Standing.read]] refuses is refused before anything runs): the task
     * `<name>` of `<dir>` ([[BenchTask.read]], its `task.json`, `brief.md` and `held/`), in a checkout under `<work>` named for it and `clock`'s now, of the repository
     * at `<path>`. With `--known`, its own commits through its checks ([[Rig.known]]). With `--dry
@@ -180,6 +181,15 @@ private[main] object BenchCommands {
           for {
             cap <- caps(f)
             scout <- need(f, "scout")
+            effort <- f.get("effort") match {
+              case None => Right(None)
+              case Some(e) =>
+                CatalogJson
+                  .readEffort(ujson.Str(e))
+                  .map(Some(_))
+                  .left
+                  .map(why => s"--effort $e: $why")
+            }
             output = root.resolve(s"${RelPath.value(dir)}.log")
             _ <- f.getOrElse("harness", "claude-code") match {
               case "claude-code" =>
@@ -192,7 +202,7 @@ private[main] object BenchCommands {
                     Rig.trial(work, handing, clock)(
                       repository,
                       task,
-                      Arm.ClaudeCode(claude, scout, agent),
+                      Arm.ClaudeCode(claude, scout, agent, effort),
                       cap,
                       key,
                       dir,
@@ -227,15 +237,6 @@ private[main] object BenchCommands {
                     case None => Right(None)
                     case Some(_) =>
                       need(f, "work-turns").flatMap(positive("work-turns")).map(Some(_))
-                  }
-                  effort <- f.get("effort") match {
-                    case None => Right(None)
-                    case Some(e) =>
-                      CatalogJson
-                        .readEffort(ujson.Str(e))
-                        .map(Some(_))
-                        .left
-                        .map(why => s"--effort $e: $why")
                   }
                   replay <- f.get("replay") match {
                     case None => Right(None)

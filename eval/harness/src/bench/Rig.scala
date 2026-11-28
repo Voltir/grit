@@ -27,7 +27,14 @@ import grit.core.secret.{Secret, Variable}
 import grit.dbos.internal.TrialRows
 import grit.dbos.sql.DbConfig
 import grit.kit.environment.DotEnv
-import grit.models.{AnthropicProvider, AnthropicRates, JevConfig, ModelRole, OpenRouterConfig}
+import grit.models.{
+  AnthropicJson,
+  AnthropicProvider,
+  AnthropicRates,
+  JevConfig,
+  ModelRole,
+  OpenRouterConfig
+}
 import grit.turn.TurnRecord
 
 /** What one run may spend: its pair, a Claude model at the Anthropic API or an OpenRouter model
@@ -166,9 +173,16 @@ sealed trait Arm extends caps.Pure
 object Arm {
 
   /** Claude Code: the `claude` program, scout (the program its MCP server runs, in the
-    * checkout), and the prompt of the bench's coder, the agent the run's session is.
+    * checkout), the prompt of the bench's coder, the agent the run's session is, and the effort
+    * it asks (`claude --effort`, in Anthropic's word: `low` for [[Effort.Minimal]]), unset its
+    * own default.
     */
-  final case class ClaudeCode(claude: String, scout: String, agent: String) extends Arm
+  final case class ClaudeCode(
+      claude: String,
+      scout: String,
+      agent: String,
+      effort: Option[Effort] = None
+  ) extends Arm
 
   /** grit, as `grit work` runs it, its trials kept under [[Harness.Grit]]: the program `launcher`
     * starts grit's app; `scout` is the program grit's scout service runs; `standing` is what the
@@ -1335,7 +1349,7 @@ object Rig {
       // count the same model calls.
       "--max-turns",
       cap.maxRounds.toString
-    )
+    ) ++ arm.effort.toVector.flatMap(e => Vector("--effort", AnthropicJson.effortWord(e)))
   }
 
   /** `result`, made in the checkout at `dir`; then, whatever it is, its Mill daemon shut down and

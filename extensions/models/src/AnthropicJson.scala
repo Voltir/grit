@@ -156,7 +156,7 @@ object AnthropicJson {
   /** Anthropic's word for `e`: [[Effort.word]], but `low` for [[Effort.Minimal]], since it has
     * none below `low`.
     */
-  private def effortWord(e: Effort): String = e match {
+  def effortWord(e: Effort): String = e match {
     case Effort.Minimal => Effort.Low.word
     case other => other.word
   }

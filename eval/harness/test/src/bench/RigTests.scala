@@ -579,6 +579,30 @@ object RigTests extends TestSuite {
     }
 
     test(
+      "claude asks the effort its arm sets, in Anthropic's word, and an arm with none asks none"
+    ) {
+      def effortOf(effort: Option[Effort]): Vector[String] = withTask { f =>
+        val _ = Rig.trial(f.work, f.handing, stepping())(
+          f.origin,
+          f.task,
+          f.arm(Fake("object A { val x = 1 }")).copy(effort = effort),
+          cap,
+          key,
+          checkout,
+          Rig.Quiet,
+          f.root.resolve("claude.log")
+        )
+        val argv = f.recorded("argv").split('\n').toVector
+        argv.sliding(2).collect { case Vector("--effort", e) => e }.toVector
+      }
+      (
+        effortOf(Some(Effort.Medium)),
+        effortOf(Some(Effort.Minimal)),
+        effortOf(None)
+      ) ==> (Vector("medium"), Vector("low"), Vector())
+    }
+
+    test(
       "a trial whose init line names no apiKeyHelper as the key's source is refused, saying which"
     ) {
       withTask { f =>
