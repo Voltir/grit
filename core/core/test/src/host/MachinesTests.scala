@@ -2,7 +2,7 @@ package grit.core.host
 
 import grit.core.agent.SubagentFixtures.{ok, scratch}
 import grit.core.id.{ConversationId, TurnRef, TurnSeq}
-import grit.core.place.{Directory, Place, Repository, WorkName}
+import grit.core.place.{Directory, Repository, WorkName}
 import grit.core.store.Origin
 
 import utest.*
