@@ -79,7 +79,7 @@ object MachineChild {
         Thread.sleep(500)
         opened(config, clock, tries - 1)
       case Left(refused) =>
-        System.err.println(refused.message(clock.now()))
+        System.err.println(refused.message)
         sys.exit(Refused)
     }
 }

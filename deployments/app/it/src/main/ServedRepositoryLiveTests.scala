@@ -8,7 +8,7 @@ import scala.jdk.CollectionConverters.*
 import grit.core.agent.{Subagent, Subagents}
 import grit.core.clock.Clock
 import grit.core.files.PagedText
-import grit.core.host.{Allowlist, Argv}
+import grit.core.host.{Allowlist, Argv, MachineName}
 import grit.core.id.{AgentType, SourceId}
 import grit.core.identity.Account
 import grit.core.message.{Message, SpendCap, Tokens}
@@ -58,8 +58,13 @@ object ServedRepositoryLiveTests extends TestSuite {
 
   private val coder: AgentType = ok(AgentType.of("coder"))
 
-  /** Hosting `clone`, its one subagent a coder working there. */
-  private def deployment(clone: RepositoryClone): Deployment = {
+  /** Hosting `clone` on the engine's machine, or on the one `machines` names, its one subagent a
+    * coder working there.
+    */
+  private[main] def deployment(
+      clone: RepositoryClone,
+      machines: Option[(MachineName, Int)] = None
+  ): Deployment = {
     val coding = ok(
       Subagent.of(
         coder,
@@ -84,7 +89,9 @@ object ServedRepositoryLiveTests extends TestSuite {
         persona = grit.core.persona.Persona.Grit,
         formats = PagedText.formats,
         subagents = ok(Subagents.of(Vector(coding))),
-        repositories = Vector(clone)
+        repositories = Vector(clone),
+        holding = machines.toVector.map((m, _) => clone.repository -> m),
+        runs = machines.toMap
       )
       .fold(r => sys.error(r.message), identity)
   }

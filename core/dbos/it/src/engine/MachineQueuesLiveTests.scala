@@ -10,10 +10,9 @@ import grit.core.durable.Durable
 import grit.core.host.{MachineName, Machines}
 import grit.core.id.{SourceId, TurnRef, TurnSeq, WorkflowId}
 import grit.core.identity.Account
-import grit.core.inbox.Inbox
 import grit.core.message.Message
 import grit.core.period.{LifecycleSettings, Probability, Windows}
-import grit.core.place.{Directory, Repository, Weight, WorkName}
+import grit.core.place.{Directory, Repository, Weight}
 import grit.core.store.{Origin, Tx}
 import grit.core.visibility.Visibility
 import grit.dbos.sql.{DbConfig, LiveDb, SqlLifecycleStore, TestPostgres}
@@ -32,8 +31,6 @@ object MachineQueuesLiveTests extends TestSuite {
   private def ok[A](e: Either[String, A]): A = e.fold(sys.error, identity)
 
   import LiveEngine.{ingested, queued}
-
-  private val laptop = LiveEngine.Laptop
 
   private val pinned: Machines = LiveEngine.Pinned
 

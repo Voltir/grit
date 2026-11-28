@@ -7,8 +7,17 @@ import scala.concurrent.duration.FiniteDuration
 import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
-import grit.core.edge.{Attesting, CatchUp, Console, EdgeRefusal, EdgeStores, PluginCommands}
+import grit.core.edge.{
+  Attesting,
+  CatchUp,
+  Console,
+  EdgeRefusal,
+  EdgeStores,
+  PluginCommands,
+  ServedEdge
+}
 import grit.core.files.Intake
+import grit.core.host.MachineName
 import grit.core.id.{
   AttesterName,
   ConversationId,
@@ -26,7 +35,18 @@ import grit.core.place.Place
 import grit.core.spend.Budget
 import grit.core.store.{Linking, Origin, StoreError, Tx, UsageLedger}
 import grit.core.visibility.{Label, Subject}
-import grit.dbos.engine.{Engine, EngineLock, Link, NotTaken, StoppedBy, Unopened}
+import grit.dbos.engine.{
+  Build,
+  Engine,
+  EngineLock,
+  Executes,
+  Executor,
+  ExecutorRefused,
+  Link,
+  NotTaken,
+  StoppedBy,
+  Unopened
+}
 import grit.dbos.sql.DbConfig
 import grit.host.machine.LocalMachine
 import grit.job.clock.ClockEdge
@@ -35,7 +55,7 @@ import grit.kit.environment.{Secrets, SecretsRefusal}
 import grit.std.either.Traversal.sequence
 import grit.turn.TurnCache
 
-/** Why [[Kit.serve]], [[Kit.catchUp]], [[Kit.runOnce]], [[Kit.console]], [[Kit.cacheReport]] or
+/** Why [[Kit.serve]], [[Kit.serveMachine]], [[Kit.catchUp]], [[Kit.runOnce]], [[Kit.console]], [[Kit.cacheReport]] or
   * [[Kit.find]] could not run, or stopped.
   */
 enum KitFailure {
@@ -58,12 +78,24 @@ enum KitFailure {
   /** Runs [[Kit.runOnce]] was asked for that the deployment cannot run, and why. */
   case Unrunnable(why: String)
 
+  /** The deployment hosts no repository on `machine`, or `machine` is its engine's: a machine's
+    * executor would have nothing to run ([[Kit.serveMachine]]).
+    */
+  case NothingHosted(machine: MachineName)
+
+  /** A machine's executor would not open ([[Kit.serveMachine]]). */
+  case Refused(why: ExecutorRefused)
+
   def message: String = this match {
     case Unconfigured(refusal) => refusal.message
     case Edge(edge, refusal) => s"${EdgeName.value(edge)}: ${refusal.message}"
     case Engine(why) => why
     case Store(why) => why
     case Unrunnable(why) => why
+    case NothingHosted(machine) =>
+      s"the deployment hosts no repository on the machine ${MachineName.value(machine)}, " +
+        "or it is the engine's own: nothing would run there"
+    case Refused(why) => why.message
   }
 }
 
@@ -123,19 +155,60 @@ object Kit {
     preflight(deployment, env, deployment.edges.toList.map(e => (e.name, e.needs))) match {
       case Left(failure) => Left(failure)
       case Right(secrets) =>
-        val stopped = new CountDownLatch(1)
-        val closed = new CountDownLatch(1)
-        // On ctrl-c or SIGTERM: stop serving, then hold the JVM open until the edges and the
-        // engine are closed.
-        Runtime.getRuntime.addShutdownHook(Thread.ofPlatform().unstarted { () =>
-          stopped.countDown()
-          val _ = closed.await(ClosedWithin.toMillis, TimeUnit.MILLISECONDS)
-        })
-        // The process's own time, read here at the serving loop's root and passed down.
-        val clock: Clock^ = Clock.system() // clock-check: the composition root of a serving process
-        try serving(deployment, secrets, env, clock, stopped)
-        finally closed.countDown()
+        untilShutdown((clock, stopped) => serving(deployment, secrets, env, clock, stopped))
     }
+
+  /** Runs `deployment`'s workflows for `machine` on the database `env` names, blocking until
+    * the process is stopped: its [[Executor]], each repository it hosts on `machine` served by
+    * an edge of its own, then all its workflow bodies launched, unswept ([[opened]]); no other
+    * edge, sweep or delivery. Stopped by its lock's loss or a new engine start, it closes and
+    * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
+    * anything runs: [[KitFailure.NothingHosted]] when the deployment hosts nothing on
+    * `machine`, or `machine` is its engine's; or as [[Executor.open]] refuses.
+    */
+  def serveMachine(
+      deployment: Deployment,
+      machine: MachineName,
+      env: Map[String, String]
+  ): Either[KitFailure, Unit] =
+    // A hosted repository's edge needs no variable of its own.
+    hosting(deployment, machine)
+      .flatMap(_ => preflight(deployment, env, Nil))
+      .flatMap(secrets =>
+        untilShutdown((clock, stopped) =>
+          servingMachine(deployment, secrets, machine, env, clock, stopped)
+        )
+      )
+
+  /** [[KitFailure.NothingHosted]] when `deployment` hosts nothing on `machine`, or `machine` is
+    * the engine's.
+    */
+  private def hosting(deployment: Deployment, machine: MachineName): Either[KitFailure, Unit] =
+    Either.cond(
+      machine != deployment.machines.engine && deployment.hostedOn(machine).nonEmpty,
+      (),
+      KitFailure.NothingHosted(machine)
+    )
+
+  /** `run` over this process's clock and a latch the process's stop counts down, its shutdown
+    * hook holding the JVM open up to [[ClosedWithin]] until `run` returns.
+    */
+  private def untilShutdown(
+      run: (Clock^, CountDownLatch) => Either[KitFailure, Unit]
+  ): Either[KitFailure, Unit] = {
+    val stopped = new CountDownLatch(1)
+    val closed = new CountDownLatch(1)
+    // On ctrl-c or SIGTERM: stop serving, then hold the JVM open until the edges and the
+    // engine are closed.
+    Runtime.getRuntime.addShutdownHook(Thread.ofPlatform().unstarted { () =>
+      stopped.countDown()
+      val _ = closed.await(ClosedWithin.toMillis, TimeUnit.MILLISECONDS)
+    })
+    // The process's own time, read here at the serving loop's root and passed down.
+    val clock: Clock^ = Clock.system() // clock-check: the composition root of a serving process
+    try run(clock, stopped)
+    finally closed.countDown()
+  }
 
   /** [[serve]] after its preflight and without its shutdown hook, over `secrets`, until
     * `stopped` is counted down: `Right` once stopped; refused as [[serve]] is.
@@ -149,16 +222,112 @@ object Kit {
   ): Either[KitFailure, Unit] = {
     val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
-    def lives(again: Boolean): Either[Unopened | KitFailure, Option[StoppedBy]] =
-      life(deployment, secrets, env, clock, stopped, again, log, turns)
-    // Whether a life that ended with `by` is served again: its engine lost its lock, and this
-    // process is not stopping.
-    def lost(by: Option[StoppedBy]): Boolean = {
-      val again = by.contains(StoppedBy.LockLost) && stopped.getCount > 0
-      if (again) log.warn("engine lock lost: edges and engine closed; taking the lock again")
-      again
+    reopened(
+      stopped,
+      log,
+      _ == StoppedBy.LockLost,
+      _ => "engine lock lost: edges and engine closed; taking the lock again"
+    ) { again =>
+      life(deployment, secrets, env, clock, stopped, again, log, turns) match {
+        case Left(u: Unopened) =>
+          Left(
+            Refusal(
+              failed(u, clock),
+              u match {
+                case Unopened.Lock(why) => Some(why.logged(clock.now()))
+                case _ => None
+              }
+            )
+          )
+        case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
+        case Left(f: KitFailure) => Left(Refusal(f, None))
+        case Right(by) => Right(by)
+      }
     }
-    // Tries to serve again after `wait`, doubling it after each refusal waiting may cure.
+  }
+
+  /** [[serveMachine]] after its checks and without its shutdown hook, over `secrets`, until
+    * `stopped` is counted down, its executor opened as grit at `build`: `Right` once stopped;
+    * refused as [[serveMachine]] is.
+    */
+  private[grit] def servingMachine(
+      deployment: Deployment,
+      secrets: Secrets,
+      machine: MachineName,
+      env: Map[String, String],
+      clock: Clock^,
+      stopped: CountDownLatch,
+      build: Build = Build.current
+  ): Either[KitFailure, Unit] = {
+    val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
+    val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
+    val named = MachineName.value(machine)
+    hosting(deployment, machine).flatMap(_ =>
+      reopened(
+        stopped,
+        log,
+        by => by == StoppedBy.LockLost || by == StoppedBy.NewEngine,
+        {
+          case StoppedBy.NewEngine =>
+            s"the engine started again: machine $named's edges and executor closed; opening again"
+          case _ =>
+            s"machine $named's lock lost: its edges and executor closed; taking the lock again"
+        }
+      ) { again =>
+        machineLife(
+          deployment,
+          secrets,
+          machine,
+          env,
+          clock,
+          stopped,
+          again,
+          build,
+          log,
+          turns
+        ) match {
+          case Left(r: ExecutorRefused) =>
+            Left(
+              Refusal(
+                KitFailure.Refused(r),
+                r match {
+                  case ExecutorRefused.Lock(NotTaken.Held(_)) => Some("held by another process")
+                  case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
+                  case _ => None
+                }
+              )
+            )
+          case Left(f: KitFailure) => Left(Refusal(f, None))
+          case Right(by) => Right(by)
+        }
+      }
+    )
+  }
+
+  /** Why one life of a serving process did not open: `failure`, as a person reads it, and
+    * `waited`, the line logged while it is waited out, when waiting may cure it.
+    */
+  private final case class Refusal(failure: KitFailure, waited: Option[String])
+
+  /** Lives served one after another, `lives(false)` first, then `lives(true)` after each that
+    * ended with a stop `again` names while `stopped` is not counted down, that stop logged to
+    * `log` as `said` says: the first refused as `lives` refuses; a later one tried after
+    * [[ReopenFrom]], the wait doubling up to [[ReopenAtMost]] while it is refused in a way
+    * waiting may cure or throws, each try logged, and ended by a refusal waiting cannot cure.
+    * `Right` once stopped.
+    */
+  private def reopened(
+      stopped: CountDownLatch,
+      log: org.slf4j.Logger,
+      again: StoppedBy => Boolean,
+      said: StoppedBy => String
+  )(lives: Boolean => Either[Refusal, Option[StoppedBy]]): Either[KitFailure, Unit] = {
+    // Whether a life that ended with `by` is served again.
+    def lost(by: Option[StoppedBy]): Boolean = {
+      val reopens = by.exists(again) && stopped.getCount > 0
+      if (reopens) by.foreach(b => log.warn(said(b)))
+      reopens
+    }
     @scala.annotation.tailrec
     def reopening(wait: FiniteDuration): Either[KitFailure, Unit] =
       if (stopped.await(wait.toMillis, TimeUnit.MILLISECONDS)) Right(())
@@ -166,24 +335,23 @@ object Kit {
         val next = (wait * 2).min(ReopenAtMost)
         val tried: Either[(String, Option[Throwable]), Either[KitFailure, Option[StoppedBy]]] =
           try
-            lives(again = true) match {
-              case Left(Unopened.Lock(why)) => Left((why.logged(clock.now()), None))
-              case Left(KitFailure.Store(why)) => Left((why, None))
-              case Left(why) => Right(Left(failed(why, clock)))
+            lives(true) match {
+              case Left(Refusal(_, Some(why))) => Left((why, None))
+              case Left(Refusal(failure, None)) => Right(Left(failure))
               case Right(by) => Right(Right(by))
             }
           catch { case NonFatal(e) => Left((e.toString, Some(e))) }
         tried match {
           case Left((why, cause)) =>
-            val said = s"engine not reopened, trying again in $next: $why"
-            cause.fold(log.warn(said))(e => log.warn(said, e))
+            val line = s"not reopened, trying again in $next: $why"
+            cause.fold(log.warn(line))(e => log.warn(line, e))
             reopening(next)
           case Right(Left(failure)) => Left(failure)
           case Right(Right(by)) => if (lost(by)) reopening(ReopenFrom) else Right(())
         }
       }
-    lives(again = false) match {
-      case Left(why) => Left(failed(why, clock))
+    lives(false) match {
+      case Left(refusal) => Left(refusal.failure)
       case Right(by) => if (lost(by)) reopening(ReopenFrom) else Right(())
     }
   }
@@ -264,10 +432,62 @@ object Kit {
         } finally engine.close()
     }
 
-  /** `deployment`'s edges opened on `engine` in order ([[Serving.open]]), then one serving each
-    * repository it hosts on the engine's machine ([[Deployment.hostedOn]]), each over its
-    * stores and `engine`'s file area, and only then its workflows launched, sweeping, each finished turn's
-    * line told to `finished` ([[Launch.apply]]): what DBOS starts at launch, a turn recovered
+  /** One executor's serving: `machine`'s [[Executor]] opened as grit at `build`, then its
+    * hosted repositories' edges and its workflows ([[opened]]), running until `stopped` is
+    * counted down or the executor stops; then the edges closed, then the executor. What stopped
+    * the executor before this closed it; `None` when `stopped` ended it. When `again`, its
+    * opening is logged as a reopening.
+    */
+  private def machineLife(
+      deployment: Deployment,
+      secrets: Secrets,
+      machine: MachineName,
+      env: Map[String, String],
+      clock: Clock^,
+      stopped: CountDownLatch,
+      again: Boolean,
+      build: Build,
+      log: org.slf4j.Logger,
+      turns: org.slf4j.Logger
+  ): Either[ExecutorRefused | KitFailure, Option[StoppedBy]] =
+    Executor.open(
+      secrets.database,
+      machine,
+      deployment.runsUnder,
+      LocalMachine.identity(),
+      deployment.budget,
+      deployment.visibility,
+      deployment.machines,
+      clock,
+      build
+    ) match {
+      case Left(refused) => Left(refused)
+      case Right(executor) =>
+        try
+          opened(executor, deployment, secrets, env, clock, said => turns.info(said), log) match {
+            case Left(failure) => Left(failure)
+            case Right(opened) =>
+              val named = MachineName.value(machine)
+              log.info(
+                if (again) s"machine $named's executor reopened: running its workflows again"
+                else s"machine $named's executor open: running its workflows"
+              )
+              try
+                while (stopped.getCount > 0 && executor.stoppedBy.isEmpty) {
+                  val _ = stopped.await(DeliverEvery.toMillis, TimeUnit.MILLISECONDS)
+                }
+              finally opened.close()
+              Right(executor.stoppedBy)
+          }
+        finally executor.close()
+    }
+
+  /** On an [[Engine]], `deployment`'s edges opened on `engine` in order ([[Serving.open]]), then
+    * one serving each repository it hosts on the engine's machine ([[Deployment.hostedOn]]); on
+    * a machine's [[Executor]], only one serving each repository it hosts on that machine. Each is
+    * over its stores and `engine`'s file area, and only then its workflows launched, each
+    * finished turn's line told to `finished` ([[Launch.apply]]), and an engine swept
+    * ([[Launch.swept]]): what DBOS starts at launch, a turn recovered
     * mid-round among it, finds every edge this process serves registered, so its calls to their
     * places are sent. An edge refusing to open is the failure: those opened are closed and
     * nothing is launched. Throws as [[Launch.apply]] does, having closed the edges. What the
@@ -275,7 +495,7 @@ object Kit {
     * attester the deployment trusts reports to `log` as [[reported]] says.
     */
   private[grit] def opened(
-      engine: Engine^,
+      engine: Executes^,
       deployment: Deployment,
       secrets: Secrets,
       env: Map[String, String],
@@ -294,9 +514,11 @@ object Kit {
     Serving.open(
       // Its repositories' edges after its own: a hosted repository's child is served by them.
       // A repository held on another machine is served there, by that machine's process.
-      (deployment.edges ++ deployment
-        .hostedOn(deployment.machines.engine)
-        .map(LocalEdge.served(_, deployment, secrets))).toList,
+      (engine match {
+        case executor: Executor => hostedOn(executor.machine, deployment, secrets)
+        case _ =>
+          deployment.edges ++ hostedOn(deployment.machines.engine, deployment, secrets)
+      }).toList,
       edge =>
         stores(
           link,
@@ -314,17 +536,20 @@ object Kit {
     ) match {
       case Left(failure) => Left(failure)
       case Right(opened) =>
-        try
+        try {
           Launch.launched(
             engine,
             deployment,
             secrets,
             Launch.Run.Served,
-            sweeping = true,
             finished,
             files
           )
-        catch {
+          engine match {
+            case e: Engine => Launch.swept(e, deployment, files)
+            case _ => ()
+          }
+        } catch {
           case e: Throwable =>
             opened.close()
             throw e
@@ -332,6 +557,14 @@ object Kit {
         Right(opened)
     }
   }
+
+  /** An edge serving each repository `deployment` hosts on `machine` ([[LocalEdge.served]]). */
+  private def hostedOn(
+      machine: MachineName,
+      deployment: Deployment,
+      secrets: Secrets
+  ): Vector[ServedEdge] =
+    deployment.hostedOn(machine).map(LocalEdge.served(_, deployment, secrets))
 
   /** Opens `deployment`'s engine with no sweep of its own and `catchUp` over it; shows `say`
     * what it would hear from each source, estimated, with the label its conversations are
@@ -840,7 +1073,7 @@ object Kit {
     * domains.
     */
   private def voucherOf(
-      engine: Engine^,
+      engine: Executes^,
       identities: Identities,
       attester: Option[AttesterName]
   ): grit.core.store.Voucher = {

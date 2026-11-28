@@ -78,7 +78,7 @@ object PluginLiveTests extends TestSuite {
   /** Keeps one document per closed period, under its close ordinal, holding its closing's
     * time.
     */
-  private final class Noting(val name: PluginName) extends Plugin {
+  private[main] final class Noting(val name: PluginName) extends Plugin {
     val version = 1
     override val documents: Option[Documents] = Some(new Documents with DocumentPosting {
       val posting: Option[DocumentPosting] = Some(this)

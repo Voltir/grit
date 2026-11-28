@@ -14,11 +14,11 @@ import grit.core.durable.Durable
 import grit.core.edge.{Desk, DeskError}
 import grit.core.host.{Machines, ProcessIdentity}
 import grit.core.id.{PluginName, PrincipalId, WorkflowId}
-import grit.core.identity.{Domain, Identities, Realm}
+import grit.core.identity.Identities
 import grit.core.place.Place
 import grit.core.plugin.Plugin
 import grit.core.spend.Budget
-import grit.core.store.{Linking, StoreError, Voucher}
+import grit.core.store.{Linking, StoreError}
 import grit.core.triage.Shadowing
 import grit.core.visibility.{Compartment, Visibility}
 import grit.dbos.sql.{DbConfig, Opener, Pool, SqlLabels, SqlVoucher}
@@ -51,13 +51,6 @@ final class Engine private (
     machines: Machines,
     dating: Clock^
 ) extends Executing(dbos, config, pool, identity, metering, visibility, machines, dating) {
-
-  /** The voucher for `realms` ([[Voucher]]), keeping an attested email only in one of
-    * `domains`: what a deployment records its trusted attesters' answers with, for the realms it
-    * trusts each for and the domains it claims.
-    */
-  def voucher(realms: Set[Realm], domains: Set[Domain]): Voucher =
-    new SqlVoucher(realms, domains)
 
   /** Ends now, in a transaction of its own, every attestation `identities` would not make: of an
     * account no realm it trusts holds, or holding an email in no domain it claims. Each is kept
@@ -241,9 +234,6 @@ final class Engine private (
 
   /** The threads [[every]] started: [[close]] stops them. */
   private val passes = new java.util.concurrent.ConcurrentLinkedQueue[Thread]()
-
-  /** The desks registered through this engine: [[close]] closes them. */
-  private val desks = new java.util.concurrent.ConcurrentLinkedQueue[AutoCloseable]()
 
   /** Registers an edge in this process for `principal`, hosting `places`, and opens its desk
     * (ADR 0017): live until it or the engine closes. `Left` when the database cannot be

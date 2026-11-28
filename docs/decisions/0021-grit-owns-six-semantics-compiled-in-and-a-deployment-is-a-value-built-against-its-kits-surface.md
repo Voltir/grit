@@ -1,6 +1,6 @@
 # 0021. grit owns six semantics, compiled in, and a deployment is a value built against its kit's surface
 
-Status: accepted (2026-09-30); revised (2026-10-16)
+Status: accepted (2026-09-30); revised (2026-10-16, 2026-11-28)
 
 Context: grit is to run more than one deployment, each with several personas, scheduled
 work and code of its own. Turned down: grit as the deployment, configured by environment
@@ -39,6 +39,12 @@ Decision:
   types its signatures take from past it) and each extension's entry folders, the
   `deployment-surface` component in `enola-intent.yaml`. What lies past it is
   `private[grit]`, the engine's openers and `DurableWorkflow` among it.
+- **A deployment runs as its engine and its machines.** `Kit.serve` runs its engine with every
+  edge it declares and the sweep; `Kit.serveMachine` runs one other machine's executor
+  (ADR 0070) on the same database, serving only the repositories hosted on that machine, with
+  every workflow body launched and nothing swept or delivered. The two share the launch
+  (`Kit.opened` over either) and the reopening loop: each opens again after losing its lock,
+  and a machine also after the engine starts again, since the build it checked may have changed.
 - **The kit owns the epoch; a deployment joins its version.** A deployment registers no
   workflow and owns no table; its engines open under grit's epoch joined with its
   `DeploymentVersion` (`Deployment.runsUnder`, ADR 0004).

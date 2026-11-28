@@ -58,6 +58,16 @@ trait Link extends Console, Desks { self: Stores^ =>
   /** The changes to who may see what that people make by command, and what they read of them. */
   val administration: grit.core.admin.Administration
 
+  /** The voucher for `realms` ([[grit.core.store.Voucher]]), keeping an attested email only in
+    * one of `domains`: what a deployment records its trusted attesters' answers with, for the
+    * realms it trusts each for and the domains it claims.
+    */
+  final def voucher(
+      realms: Set[grit.core.identity.Realm],
+      domains: Set[grit.core.identity.Domain]
+  ): grit.core.store.Voucher =
+    new grit.dbos.sql.SqlVoucher(realms, domains)
+
   /** `plugins`' commands, as an edge runs them for the people it serves (ADR 0053). */
   final def commands(plugins: Vector[grit.core.plugin.Plugin]): grit.core.edge.PluginCommands^ =
     new grit.dbos.sql.SqlPluginCommands(dataSource, opener, plugins, reads, keeper, claims)

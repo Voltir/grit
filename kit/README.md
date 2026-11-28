@@ -37,7 +37,8 @@ In dependency order:
   something the environment supplies, but the eval harness may name no other kit package
   (`enola-intent.yaml`), and its command line ends as grit's does. ← `deployment`
 - **`run`**: running a deployment. `Kit.serve` runs the engine and every edge until the process
-  is stopped; `Kit.catchUp` hears an edge's catch-up once, estimated, each source's label shown
+  is stopped; `Kit.serveMachine` runs one other machine's executor beside it (ADR 0070),
+  serving only the repositories hosted there; `Kit.catchUp` hears an edge's catch-up once, estimated, each source's label shown
   and agreed to first, then sweeps until nothing is left to close; `Kit.console` is a screen's
   way to the engine, running it when the database's lock is free and attaching to the process
   that holds it otherwise, the screen's own edge served before any recovered turn runs.

@@ -1,7 +1,6 @@
 package grit.dbos.engine
 
 import java.sql.Connection
-import java.time.Instant
 import javax.sql.DataSource
 
 import scala.util.Using
@@ -236,10 +235,10 @@ enum ExecutorRefused extends caps.Pure {
   case OtherCompartments(recorded: Compartments, declared: Compartments)
 
   /** One line for a person. */
-  def message(now: Instant): String = this match {
+  def message: String = this match {
     case Lock(NotTaken.Held(_)) =>
       "this machine's executor is already running on this database: quit it first"
-    case Lock(why) => why.message(now)
+    case Lock(NotTaken.Unreachable(why)) => s"the database cannot be reached: $why"
     case NoEngineYet =>
       "no engine has started on this database yet: start the deployment's engine first"
     case OtherVersion(engine, version, build) =>

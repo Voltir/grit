@@ -399,6 +399,24 @@ object WorkingCopiesTests extends TestSuite {
         (subject, mine.contains("mine")) ==> ("theirs", false)
       }
     }
+
+    test(
+      "a copy made while the clone's own tree holds uncommitted changes leaves its HEAD, index and changes as they were"
+    ) {
+      inRepository { repo =>
+        Files.writeString(repo.source.resolve("staged.txt"), "staged\n")
+        val _ = git(repo, repo.source, "add", "staged.txt")
+        Files.writeString(repo.source.resolve("loose.txt"), "loose\n")
+        def state = (
+          git(repo, repo.source, "rev-parse", "HEAD").output.text.trim,
+          git(repo, repo.source, "symbolic-ref", "HEAD").output.text.trim,
+          git(repo, repo.source, "status", "--porcelain").output.text.linesIterator.toVector
+        )
+        val before = state
+        val _ = made(over(repo, new SetClock(start)), "fix-a")
+        (state, before._3) ==> ((before, Vector("A  staged.txt", "?? loose.txt")))
+      }
+    }
     test(
       "with a target, a copy is cut when origin is its remote; another origin is refused, shown without its user, and nothing is made"
     ) {

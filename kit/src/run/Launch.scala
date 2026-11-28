@@ -31,7 +31,7 @@ import grit.core.stitch.{StitchReads, StrandExcerpts, StrandShelf, Tuning as Sti
 import grit.core.store.{Askers, Db, Jot, LifecycleStore, StoreError}
 import grit.core.tool.{SetRefusal, Tool, Toolbox}
 import grit.core.visibility.{Label, Subject}
-import grit.dbos.engine.{Engine, Runtime, Stores}
+import grit.dbos.engine.{Engine, Executes, Runtime, Stores}
 import grit.dbos.sql.DbConfig
 import grit.host.blobs.LocalBlobs
 import grit.job.clock.ClockEdge
@@ -115,7 +115,8 @@ private[grit] object Launch {
       finished: String => Unit
   ): FileArea^ = {
     val area = fileArea(engine, d, s)
-    launched(engine, d, s, run, sweeping, finished, area)
+    launched(engine, d, s, run, finished, area)
+    if (sweeping) swept(engine, d, area)
     area
   }
 
@@ -123,7 +124,7 @@ private[grit] object Launch {
     * nothing launched, so an edge can keep files in it before [[launched]] runs anything.
     * Throws when its directory cannot be made ([[area]]).
     */
-  private[grit] def fileArea(engine: Engine^, d: Deployment, s: Secrets): FileArea^ = {
+  private[grit] def fileArea(engine: Executes^, d: Deployment, s: Secrets): FileArea^ = {
     Log.info(s"database: ${s.database.endpoint}")
     area(engine, d, filesDir(s.files, s.database, temp))
   }
@@ -132,14 +133,13 @@ private[grit] object Launch {
   private[grit] def temp: Path = Path.of(System.getProperty("java.io.tmpdir"))
 
   /** `d`'s workflows launched on `engine` as [[apply]] launches them, over `files`, the area
-    * [[fileArea]] made for it. Throws as [[apply]] does.
+    * [[fileArea]] made for it, sweeping nothing. Throws as [[apply]] does.
     */
   private[grit] def launched(
-      engine: Engine^,
+      engine: Executes^,
       d: Deployment,
       s: Secrets,
       run: Run,
-      sweeping: Boolean,
       finished: String => Unit,
       files: FileArea^
   ): Unit = {
@@ -166,30 +166,35 @@ private[grit] object Launch {
       finished,
       run.hosts
     )
-    if (sweeping) {
-      engine.sweepEvery(d.sweep)
-      ticking(
-        engine,
-        new ClockEdge(engine.inbox, engine.schedules, engine.db, engine.clock, d.allJobs)
-      )
-      LocalBlobs.leftovers(temp) match {
-        case Left(e) =>
-          Log.warn(s"files: an earlier Drive edge's scratch directories were not removed: $e")
-        case Right(0) => ()
-        case Right(n) =>
-          Log.info(s"files: $n scratch directories an earlier Drive edge left removed")
-      }
-      val tombstones = engine.tombstones
-      engine.every("grit.files", d.sweep) { () =>
-        files.sweep(tombstones) match {
-          case Left(why) => Log.warn(s"files: $why")
-          case Right(FileArea.Swept(Vector(), 0, 0)) => ()
-          case Right(swept) =>
-            Log.info(
-              s"files: ${swept.marked.size} marked for deletion, ${swept.removed} blobs removed, " +
-                s"${swept.cleared} pending cleared"
-            )
-        }
+  }
+
+  /** `engine`, launched over `files` ([[launched]]), swept every `d.sweep`, starting what the
+    * schedules have waiting every [[ClockEdge.Every]], and `files` swept every `d.sweep`, as
+    * [[apply]] does when sweeping; what an earlier Drive edge's scratch left is removed first.
+    */
+  private[grit] def swept(engine: Engine^, d: Deployment, files: FileArea^): Unit = {
+    engine.sweepEvery(d.sweep)
+    ticking(
+      engine,
+      new ClockEdge(engine.inbox, engine.schedules, engine.db, engine.clock, d.allJobs)
+    )
+    LocalBlobs.leftovers(temp) match {
+      case Left(e) =>
+        Log.warn(s"files: an earlier Drive edge's scratch directories were not removed: $e")
+      case Right(0) => ()
+      case Right(n) =>
+        Log.info(s"files: $n scratch directories an earlier Drive edge left removed")
+    }
+    val tombstones = engine.tombstones
+    engine.every("grit.files", d.sweep) { () =>
+      files.sweep(tombstones) match {
+        case Left(why) => Log.warn(s"files: $why")
+        case Right(FileArea.Swept(Vector(), 0, 0)) => ()
+        case Right(swept) =>
+          Log.info(
+            s"files: ${swept.marked.size} marked for deletion, ${swept.removed} blobs removed, " +
+              s"${swept.cleared} pending cleared"
+          )
       }
     }
   }
