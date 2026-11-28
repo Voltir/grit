@@ -47,9 +47,6 @@ so the commit-level items read `not kept`; a diff with a binary file's change do
 diff cut when kept is refused. It prints each trial's old `passed` beside its grade, and writes
 nothing.
 
-`triage-retry`'s held suite is drafted and kept apart, under `held-apart/` (its `held.json` the
-`held` and `complete` it would add), and named in no `task.json`.
-
 `triage-retry` is held out: no change to the harness, its standing text or its settings is tuned
 against it, so its trials say how a tuned coder does on a task it was not tuned on.
 

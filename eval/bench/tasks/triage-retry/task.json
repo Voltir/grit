@@ -6,5 +6,10 @@
   "checks": [
     {"runner": "check", "args": ["grit.core"]},
     {"runner": "check", "args": ["grit.lifecycle"]}
-  ]
+  ],
+  "held": {
+    "files": ["core/lifecycle/test/src/triage/HeldRetryTests.scala"],
+    "checks": [{"runner": "check", "args": ["grit.lifecycle.triage.HeldRetryTests"]}]
+  },
+  "complete": {"commits": 1, "exists": [], "absent": [], "holds": []}
 }
