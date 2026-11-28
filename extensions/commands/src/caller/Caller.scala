@@ -1,7 +1,7 @@
 package grit.commands.caller
 
-import grit.commands.machine.MachineName
 import grit.core.edge.{Asked, RealmSource}
+import grit.core.host.MachineName
 import grit.core.id.Sha256
 import grit.core.identity.{Account, Realm, Standing}
 import grit.core.visibility.Integrity

@@ -1,6 +1,7 @@
 package grit.commands.machine
 
 import grit.core.either.Got.got
+import grit.core.host.MachineName
 import grit.core.id.{AgentType, ClaimHolder, Harness, HolderForm, SessionId}
 import grit.core.place.Directory
 

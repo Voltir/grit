@@ -4,11 +4,12 @@ import java.time.Instant
 
 import scala.concurrent.duration.*
 
-import grit.commands.machine.{ClaimHolders, MachineName}
+import grit.commands.machine.ClaimHolders
 import grit.core.claim.{Claim, ClaimRole, Claims}
 import grit.core.context.Shown
 import grit.core.document.Takeover
 import grit.core.edge.{BriefError, EdgeSessions}
+import grit.core.host.MachineName
 import grit.core.id.{ClaimHolder, DocKey, Harness, SessionId}
 import grit.core.place.Directory
 import grit.core.session.SessionDigest

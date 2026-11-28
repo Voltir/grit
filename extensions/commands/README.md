@@ -8,7 +8,7 @@ deployment's own commands and waits need of a plugin is handed to it as values.
 
 In dependency order, each package importing only those before it:
 
-- **`machine`**: a machine's name, and where its work is placed: a directory on a machine is the
+- **`machine`**: where a machine's work is placed (its name is core's `host.MachineName`): a directory on a machine is the
   place `machine:<name>/<dir>`; and the claim holder a session there, or an agent it starts,
   works as (`ClaimHolders`), readable in a claims listing and the same whoever computes it,
   joined through core's `ClaimHolder.session` and `ClaimHolder.agent` so a method's role can

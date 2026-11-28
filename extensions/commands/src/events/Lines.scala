@@ -6,8 +6,9 @@ import java.time.Instant
 import scala.concurrent.duration.*
 import scala.util.Try
 
-import grit.commands.machine.{ClaimHolders, MachineName, Worktrees}
+import grit.commands.machine.{ClaimHolders, Worktrees}
 import grit.core.edge.EdgeSessions
+import grit.core.host.MachineName
 import grit.core.id.{ClaimHolder, Harness, SessionId}
 import grit.core.json.Fields
 import grit.core.place.{Directory, Place}

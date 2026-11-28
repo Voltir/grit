@@ -1,5 +1,6 @@
 package grit.commands.machine
 
+import grit.core.host.MachineName
 import grit.core.id.{AgentType, ClaimHolder, Harness, SessionId, ShortHash, Slug}
 import grit.core.place.Directory
 import grit.std.either.Proven

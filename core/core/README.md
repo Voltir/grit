@@ -93,7 +93,8 @@ In dependency order, each with the core packages it imports:
 - **`stitch`**: a Slack thread's first message, recorded before rooms, joined to an exchange in its room (ADR 0060).
   ← `id`, `message`, `place`, `period`, `store`, `classify`
 - **`host`**: what a tool may do to the machine, and the bytes kept on it by their digest
-  (`Blobs`), as capabilities `grit.host` implements, and the pure rules they share. ← `id`,
+  (`Blobs`), as capabilities `grit.host` implements, and the pure rules they share; a machine's
+  name, and which machine runs a conversation's workflows (`Machines`, ADR 0070). ← `id`,
   `place`, `secret`
 - **`agent`**: the kinds of agent a deployment declares that a turn may start for one task
   (subagents): each one's persona, tools, pins, spend cap and the integrity its brief must carry.

@@ -1,5 +1,6 @@
 package grit.commands.machine
 
+import grit.core.host.MachineName
 import grit.core.place.{Directory, Namespace, Place}
 
 /** Where a machine's work is done, as grit places it. */

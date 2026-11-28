@@ -5,8 +5,9 @@ import java.time.Instant
 import scala.concurrent.duration.*
 
 import grit.commands.declare.{HoldingWatch, RunCommand}
-import grit.commands.machine.{MachineName, Worktrees}
+import grit.commands.machine.Worktrees
 import grit.core.edge.{EdgeWatch, WatchError, WatchFor, Watched}
+import grit.core.host.MachineName
 import grit.core.id.ClaimHolder
 import grit.core.json.Fields
 import grit.core.place.Directory

@@ -3,8 +3,8 @@ package grit.commands.routes
 import java.time.Instant
 
 import grit.commands.events.Lines
-import grit.commands.machine.MachineName
 import grit.core.edge.EdgeSessions
+import grit.core.host.MachineName
 import grit.core.id.Harness
 import grit.core.store.StoreError
 import grit.edge.http.{Request, Response, Status}

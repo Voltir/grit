@@ -2,9 +2,10 @@ package grit.commands.events
 
 import java.time.Instant
 
-import grit.commands.machine.{ClaimHolders, MachineName, Worktrees}
+import grit.commands.machine.{ClaimHolders, Worktrees}
 import grit.core.edge.EdgeSessions
 import grit.core.either.Got.got
+import grit.core.host.MachineName
 import grit.core.id.{Harness, SessionId}
 import grit.core.place.Directory
 import grit.core.session.{Event, Session}

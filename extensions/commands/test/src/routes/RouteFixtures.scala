@@ -4,7 +4,6 @@ import java.time.Instant
 
 import grit.commands.caller.{Caller, Callers}
 import grit.commands.declare.{HoldingWatch, OwnCommand}
-import grit.commands.machine.MachineName
 import grit.core.clock.SetClock
 import grit.core.edge.{
   Adapter,
@@ -16,6 +15,7 @@ import grit.core.edge.{
   ScriptedSessions
 }
 import grit.core.either.Got.got
+import grit.core.host.MachineName
 import grit.core.id.Sha256
 import grit.core.plugin.CommandOutcome
 import grit.core.tool.{Args, Field, ToolName, ToolSpec}

@@ -4,9 +4,9 @@ import java.nio.file.{Files, Path}
 
 import scala.jdk.CollectionConverters.*
 
-import grit.commands.machine.MachineName
 import grit.commands.routes.RouteFixtures.Machine
 import grit.core.edge.ClosedPort
+import grit.core.host.MachineName
 
 import utest.*
 
