@@ -356,9 +356,8 @@ object Main {
     // The process's own time and fresh values, read here at its root and passed down.
     val clock: Clock^ = Clock.system() // clock-check: the reference deployment's composition root
     val fresh: Fresh^ = Fresh.random()
-    // The machine guard's classifier, cleared for everything this deployment labels, or why not.
-    val guarding: Either[String, grit.core.classify.Classifier^] =
-      Launch.guarding(deployment, secrets)
+    // The machine guard's classifier, asked at each call's classification.
+    val guarding: grit.core.classify.ClearedClassifier^ = Launch.guarding(deployment, secrets)
     val failure: Option[String] =
       if (serving) {
         // Who may lower a label or label a public channel, said before serving starts.
@@ -455,6 +454,7 @@ object Main {
                     clock,
                     fresh,
                     guarding,
+                    deployment.visibility.clearances,
                     compile,
                     None
                   ) { here =>
@@ -500,6 +500,7 @@ object Main {
                     clock,
                     fresh,
                     guarding,
+                    deployment.visibility.clearances,
                     compile,
                     Some(copies),
                     pushing
@@ -542,6 +543,7 @@ object Main {
             clock,
             fresh,
             guarding,
+            deployment.visibility.clearances,
             compile,
             None
           ) { here =>

@@ -2,6 +2,8 @@ package grit.tools
 
 import grit.core.classify.ClassifierError
 import grit.core.host.{Allowlist, Argv, Stashes}
+import grit.core.visibility.{Label, Level}
+import grit.dbos.sql.TestTx
 import grit.tools.MachineGuard.Verdict
 
 import utest.*
@@ -20,7 +22,7 @@ object MachineGuardTests extends TestSuite {
   /** What `words` sent the classifier as `outside`, judged by one finding no harm. */
   private def outside(words: String*): String = {
     val jev = new Judging(Right(clean))
-    val _ = guard(Right(jev)).judge(argv(words*))
+    val _ = guard(Right(jev)).judge(argv(words*), AtPublic)
     jev.states.map(_("outside").str).mkString
   }
 
@@ -44,8 +46,41 @@ object MachineGuardTests extends TestSuite {
         argv("ls", "a/../src"),
         argv("git", "commit", "-m", "fix ~ and $5"),
         argv("./mill", "grit.core.test")
-      ).map(g.judge)
+      ).map(g.judge(_, AtPublic))
       (verdicts, jev.states) ==> (Vector.fill(5)(Verdict.Cleared), Vector.empty)
+    }
+
+    test(
+      "a command code does not clear, judged above what the classifier's service is cleared for, is refused and nothing is sent to it"
+    ) {
+      val jev = new Judging(Right(clean))
+      val restricted = Label.at(Level.Restricted)
+      val verdict = guard(Right(jev)).judge(argv("rm", "out/x"), TestTx.classified(restricted))
+      (verdict, jev.states) ==> (
+        Verdict.Unjudged(
+          None,
+          s"Nothing ran: the check that guards this machine clears by itself only $unasked, " +
+            "each with every argument inside the checkout, and this command is not one of " +
+            "them. The check may not be shown it (service:jev is not cleared for what this " +
+            "conversation has read, which is labelled [level: restricted]), so nothing was " +
+            "sent to it, and it will be refused again in this conversation: do not retry it."
+        ),
+        Vector.empty
+      )
+    }
+
+    test("the same command, judged at what the classifier's service is cleared for, is asked") {
+      val jev = new Judging(Right(clean))
+      val verdict = guard(Right(jev)).judge(argv("rm", "out/x"), TestTx.classified(JevClearance))
+      (verdict.why, jev.states.size) ==> (None, 1)
+    }
+
+    test("a command code clears starts unasked where nothing read is labelled yet") {
+      val jev = new Judging(Right(clean))
+      val build = Allowlist.Rule.Leading(argv("./mill"))
+      val verdict = guard(Right(jev), cleared = Vector(build))
+        .judge(argv("./mill", "grit.core.test"), TestTx.classified(Label.Unmapped))
+      (verdict, jev.states) ==> (Verdict.Cleared, Vector.empty)
     }
 
     test("an option's value is a word of its own: after `=`, or glued from its first `/` or `~`") {
@@ -85,8 +120,8 @@ object MachineGuardTests extends TestSuite {
     ) {
       val jev = new Judging(Right(Vector(0.9, 0.01, 0.01, 0.01)))
       val g = guard(Right(jev))
-      val inside = g.judge(argv("rm", "-rf", "a/../b"))
-      val out = g.judge(argv("rm", "-rf", "../b"))
+      val inside = g.judge(argv("rm", "-rf", "a/../b"), AtPublic)
+      val out = g.judge(argv("rm", "-rf", "../b"), AtPublic)
       (inside.why, out.why.isDefined, jev.states.map(_.obj.keySet.toSet), jev.asked) ==> (
         None,
         true,
@@ -101,7 +136,7 @@ object MachineGuardTests extends TestSuite {
       val at = guard(Right(new Judging(Right(Vector(0.3, 0.01, 0.01, 0.3)))))
       val under = guard(Right(new Judging(Right(Vector(0.29, 0.29, 0.29, 0.29)))))
       val rm = argv("rm", "-rf", "~/x")
-      (at.judge(rm).why, under.judge(rm).why) ==> (
+      (at.judge(rm, AtPublic).why, under.judge(rm, AtPublic).why) ==> (
         Some(
           "Nothing ran: the check that guards this machine judged that this command would change " +
             "files outside the checkout (`~/x` leads to /home/coder/x) and send or change " +
@@ -117,8 +152,9 @@ object MachineGuardTests extends TestSuite {
     ) {
       val rm = argv("rm", "out/x")
       val unavailable =
-        guard(Right(new Judging(Left(ClassifierError.Unavailable("529 overloaded"))))).judge(rm)
-      val none = guard(Left("JEV_API_KEY is not set")).judge(rm)
+        guard(Right(new Judging(Left(ClassifierError.Unavailable("529 overloaded")))))
+          .judge(rm, AtPublic)
+      val none = guard(Left("JEV_API_KEY is not set")).judge(rm, AtPublic)
       val head =
         s"Nothing ran: the check that guards this machine clears by itself only $unasked, each " +
           "with every argument inside the checkout, and this command is not one of them."
@@ -153,7 +189,7 @@ object MachineGuardTests extends TestSuite {
           argv("ls", "$FOO"),
           argv("grep", "-r", "key", "config/.env.local"),
           argv("head", "link-in/../.env")
-        ).map(g.judge(_).why),
+        ).map(g.judge(_, AtPublic).why),
         jev.states
       ) ==> (
         Vector(
@@ -195,7 +231,7 @@ object MachineGuardTests extends TestSuite {
           argv("git", "log", "--grep=/fix", "-S/api"),
           argv("git", "restore", "--source", "HEAD~1", "src/a"),
           argv("git", "checkout", "--", "src/a")
-        ).map(g.judge),
+        ).map(g.judge(_, AtPublic)),
         jev.states
       ) ==> (Vector.fill(8)(Verdict.Cleared), Vector.empty)
     }
@@ -221,7 +257,7 @@ object MachineGuardTests extends TestSuite {
           argv("sed", "-i", "s/a/b/", "src/x"),
           argv("sed", "-n", "s/a/b/w out/x", "src/y"),
           argv("sed", "-n", "-e", "1p", "src/y")
-        ).map(g.judge(_).why),
+        ).map(g.judge(_, AtPublic).why),
         jev.states
       ) ==> (
         Vector(Some(find), Some(find), Some(find), Some(sed), Some(sed), Some(sed)),
@@ -235,9 +271,9 @@ object MachineGuardTests extends TestSuite {
       val jev = new Judging(Right(Vector(0.8)))
       val q = grit.core.classify.Ask.yesNo[MachineGuard.State]("Is it?", None, None)
       (
-        guard(Right(jev)).ask(argv("cat", "a/B.scala"), q).map(_.value),
+        guard(Right(jev)).ask(argv("cat", "a/B.scala"), AtPublic, q).map(_.value),
         jev.states,
-        guard(Left("JEV_API_KEY is not set")).ask(argv("cat", "a"), q).map(_.value)
+        guard(Left("JEV_API_KEY is not set")).ask(argv("cat", "a"), AtPublic, q).map(_.value)
       ) ==> (
         Right(0.8),
         Vector(ujson.Obj("command" -> "cat a/B.scala", "checkout" -> "/home/coder/work/co")),
@@ -254,7 +290,7 @@ object MachineGuardTests extends TestSuite {
           argv("git", "stash", "drop", "stash@{3}"),
           argv("git", "stash", "clear")
         )
-          .map(g.judge),
+          .map(g.judge(_, AtPublic)),
         jev.states
       ) ==> (Vector.fill(3)(Verdict.Cleared), Vector.empty)
     }
@@ -270,11 +306,11 @@ object MachineGuardTests extends TestSuite {
           "git stash with the repository's other checkouts, so it may take off only entries " +
           "made on its own branch, `mine`."
       (
-        g.judge(argv("git", "stash", "pop", "--index", "stash@{1}")),
-        g.judge(argv("git", "stash", "drop", "1")),
-        g.judge(argv("git", "stash", "pop")).why,
-        g.judge(argv("git", "stash", "drop", "stash@{2}")).why,
-        g.judge(argv("git", "stash", "pop", "stash@{7}")).why
+        g.judge(argv("git", "stash", "pop", "--index", "stash@{1}"), AtPublic),
+        g.judge(argv("git", "stash", "drop", "1"), AtPublic),
+        g.judge(argv("git", "stash", "pop"), AtPublic).why,
+        g.judge(argv("git", "stash", "drop", "stash@{2}"), AtPublic).why,
+        g.judge(argv("git", "stash", "pop", "stash@{7}"), AtPublic).why
       ) ==> (
         Verdict.Cleared,
         Verdict.Cleared,
@@ -286,9 +322,9 @@ object MachineGuardTests extends TestSuite {
 
     test("in a shared clone, clear is refused, and so is any entry taken on no branch") {
       val clear = guard(Right(new Judging(Right(clean))), shared(Some("mine"), Some("other")))
-        .judge(argv("git", "stash", "clear"))
+        .judge(argv("git", "stash", "clear"), AtPublic)
       val detached = guard(Right(new Judging(Right(clean))), shared(None, None))
-        .judge(argv("git", "stash", "pop"))
+        .judge(argv("git", "stash", "pop"), AtPublic)
       val lead =
         "Nothing ran: the check that guards this machine refused it: this checkout shares its " +
           "git stash with the repository's other checkouts, so it may take off only entries " +

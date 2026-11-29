@@ -5,7 +5,7 @@ import java.nio.file.Files
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import grit.assembly.estimate.CharEstimate
-import grit.core.classify.Classifier
+import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Desks, EdgeRefusal, EdgeStores, ServedEdge, Variable}
 import grit.core.host.{Argv, Instructions}
@@ -14,6 +14,7 @@ import grit.core.place.{Directory, Place, Repository}
 import grit.core.prompt.Fragment
 import grit.core.store.StoreError
 import grit.core.tool.{SetRefusal, ToolSet}
+import grit.core.visibility.Clearances
 import grit.edge.desk.{PlaceFragments, Server}
 import grit.host.checkout.{LocalInstructions, LocalProcesses, LocalShell, Redaction}
 import grit.host.git.{Branches, WorkingCopies}
@@ -75,7 +76,7 @@ object LocalEdge {
     * `offered` names, run there ([[LocalTools]]), and for each run of `copies`' repository in
     * its working copy, offering its branch as `pushing` does when given, with what they show
     * cleared by `redaction`, each allowlisted `run` judged by a machine guard asking `guarding`
-    * and a shell read of `sources`' files answering after the line naming what reads them,
+    * under `clearances`, and a shell read of `sources`' files answering after the line naming what reads them,
     * each commit compiled first with `compile` when given ([[LocalTools]]),
     * and the instruction files around the directory as this machine reads them; the tools closed
     * once `use` returns or
@@ -90,13 +91,25 @@ object LocalEdge {
       fresh: Fresh^,
       copies: Option[WorkingCopies^],
       pushing: Option[Pushing^],
-      guarding: Either[String, Classifier^],
+      guarding: ClearedClassifier^,
+      clearances: Clearances,
       sources: Option[SourceTools],
       compile: Option[Argv],
       log: org.slf4j.Logger
   )(use: Console.Edge^ => A): Either[String, A] = {
     val tools =
-      new LocalTools(offered, redaction, clock, fresh, copies, guarding, sources, compile, pushing)
+      new LocalTools(
+        offered,
+        redaction,
+        clock,
+        fresh,
+        copies,
+        guarding,
+        clearances,
+        sources,
+        compile,
+        pushing
+      )
     try
       over(directory, tools, new LocalInstructions(), log) match {
         case Left(refused) => Left(refused.refusing("the coding tools"))
@@ -184,6 +197,7 @@ object LocalEdge {
               )
             ),
             Launch.guarding(deployment, secrets),
+            deployment.visibility.clearances,
             None,
             cloned.compile,
             None

@@ -106,7 +106,8 @@ object WorkLiveTests extends TestSuite {
         Redaction.of(Map.empty),
         clock,
         Fresh.random(),
-        Left("no machine check here"),
+        grit.core.classify.ClearedClassifier.none("no machine check here"),
+        grit.core.visibility.Clearances.Empty,
         None,
         None
       ) { here =>
@@ -169,7 +170,8 @@ object WorkLiveTests extends TestSuite {
             Redaction.of(Map.empty),
             clock,
             Fresh.random(),
-            Left("no machine check here"),
+            grit.core.classify.ClearedClassifier.none("no machine check here"),
+            grit.core.visibility.Clearances.Empty,
             None,
             None
           )(here =>
@@ -457,7 +459,8 @@ object WorkLiveTests extends TestSuite {
               Redaction.of(Map.empty),
               clock,
               Fresh.random(),
-              Left("no machine check here"),
+              grit.core.classify.ClearedClassifier.none("no machine check here"),
+              grit.core.visibility.Clearances.Empty,
               None,
               Some(copies)
             )(here =>
@@ -618,7 +621,8 @@ object WorkLiveTests extends TestSuite {
         Redaction.of(Map.empty),
         clock,
         Fresh.random(),
-        Left("no machine check here"),
+        grit.core.classify.ClearedClassifier.none("no machine check here"),
+        grit.core.visibility.Clearances.Empty,
         None,
         Some(copies),
         Some(pushing)

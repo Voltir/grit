@@ -13,11 +13,13 @@ object MachineGuardCaptureTests extends TestSuite {
   private val prelude =
     """package outside
       |import grit.core.host.{AbsPath, Processes, Reach, Runs, Stashes}
+      |import grit.core.classify.ClearedClassifier
+      |import grit.core.visibility.Clearances
       |import grit.tools.MachineGuard
       |""".stripMargin
 
   private def guarded(stash: String): String =
-    s"def guarded(rc: Reach^, s: $stash^): MachineGuard^ = new MachineGuard(rc, s, Left(\"none\"), AbsPath.Root, None, Vector.empty)"
+    s"def guarded(rc: Reach^, s: $stash^): MachineGuard^ = new MachineGuard(rc, s, ClearedClassifier.none(\"none\"), Clearances.Empty, AbsPath.Root, None, Vector.empty)"
 
   private val itself = guarded("Stashes")
   private val overRuns = guarded("Runs")

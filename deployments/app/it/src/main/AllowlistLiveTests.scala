@@ -8,12 +8,25 @@ import scala.concurrent.duration.*
 import grit.core.host.{Allowlist, Argv, HostError}
 import grit.core.id.{ToolCallId, TurnRef}
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.place.{Directory, Place}
 import grit.core.provider.{ModelRequest, Provider, ProviderError}
 import grit.core.store.{Entry, Payload}
-import grit.core.visibility.Subject
+import grit.core.visibility.{
+  Cleared,
+  Compartments,
+  DeclaredLabel,
+  Label,
+  Labelled,
+  Level,
+  Party,
+  RoomLabels,
+  Subject,
+  Visibility
+}
 import grit.dbos.engine.{Engine, LiveEngine}
 import grit.dbos.sql.TestPostgres
 import grit.kit.deployment.Offered
+import grit.models.{StubClassifier, StubModels}
 import grit.turn.Turn
 
 import utest.*
@@ -82,9 +95,73 @@ object AllowlistLiveTests extends TestSuite {
       Files.walk(root).sorted(java.util.Comparator.reverseOrder()).forEach(p => Files.delete(p))
   }
 
+  /** The checkout's `./hello` listed but not cleared, so the machine guard asks of each run. */
+  private val unclearedHello =
+    right(Allowlist.of(Vector(Allowlist.Rule.Leading(right(Argv.of("./hello")))), 30.seconds))
+
+  /** Calls `run` of `./hello` once, then answers with its result. */
+  private final class Running extends Provider {
+    def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] = {
+      val usage = Usage(Tokens.Zero, Tokens.Zero, Tokens.Zero, Some(BigDecimal(0)))
+      val results = request.messages.collect { case Message.ToolResult(_, content, _) => content }
+      Right(
+        if (results.isEmpty)
+          Message.Assistant(
+            Vector(
+              AssistantBlock.ToolCall(ToolCallId("r"), "run", ujson.Obj("program" -> "./hello"))
+            ),
+            StopReason.ToolUse,
+            usage,
+            "m"
+          )
+        else
+          Message.Assistant(
+            Vector(AssistantBlock.Text(results.mkString)),
+            StopReason.EndTurn,
+            usage,
+            "m"
+          )
+      )
+    }
+  }
+
+  /** A deployment whose unplaced rooms are not labelled yet (ADR 0033), `root` declared at
+    * `declared` (`None`: unplaced); the stub's models cleared for everything, and the stub
+    * classifier, the machine guard's, for internal.
+    */
+  private def labelling(root: Path, declared: Option[DeclaredLabel]): Visibility = {
+    val internal = Label.at(Level.Internal)
+    val checkout = Place.of(right(Directory.of(root.toString)))
+    right(
+      for {
+        rooms <- RoomLabels
+          .of(
+            declared.map(checkout -> _).toVector,
+            Labelled.Unmapped(Label.Public)
+          )
+          .left
+          .map(_.written)
+        stub <- Party.of(StubModels.Ref).toRight("the stub's party")
+        v <- Visibility
+          .of(
+            Compartments.Shipped,
+            rooms,
+            Vector.empty,
+            Vector.empty,
+            clearances = Vector(
+              Cleared(stub, Compartments.Shipped.top),
+              Cleared(Party.Service(StubClassifier.Service), internal)
+            )
+          )
+          .left
+          .map(_.toString)
+      } yield v
+    )
+  }
+
   private def own(engine: Engine^, turn: TurnRef): Vector[Entry] =
     engine.db
-      .read(Subject.Public)(engine.entries.list(turn.conversationId))
+      .read(Subject.Conversation(turn.conversationId))(engine.entries.list(turn.conversationId))
       .getOrElse(Vector.empty)
       .filter(_.turnSeq == turn.turnSeq)
 
@@ -138,6 +215,49 @@ object AllowlistLiveTests extends TestSuite {
           )
         } finally engine.close()
       }
+    }
+
+    test(
+      "under an unmapped default, a run code does not clear is asked of the classifier from a room it is cleared for, refused unasked from one above it, and not sent from an unplaced one"
+    ) {
+      def ran(name: String, declared: Option[DeclaredLabel]): String = checkout { root =>
+        val visibility = labelling(root, declared)
+        val engine = LiveEngine.open(
+          TestPostgres.freshDatabase(s"allowlist_guard_$name"),
+          Turn.Epoch,
+          visibility = visibility
+        )
+        try {
+          launchIn(
+            engine,
+            engine.entries,
+            new Running,
+            root,
+            offered = Offered.Allowlisted(unclearedHello),
+            guarded = Some(visibility.clearances)
+          )
+          val turn = say(engine, s"run it $name")
+          val _ = engine.awaitTurn(turn)
+          own(engine, turn).collect {
+            case Entry(_, _, _, _, _, Payload.Result(Message.ToolResult(_, c, _), _), _, _) => c
+          }.mkString
+        } finally engine.close()
+      }
+      val internal = ran("internal", Some(Label.at(Level.Internal)))
+      val confidential = ran("confidential", Some(Label.at(Level.Confidential)))
+      // Unplaced, the checkout is not written to at all: the request is refused before any edge
+      // opens it, so the guard is not reached.
+      val unlabelled = ran("unlabelled", None)
+      assert(
+        internal.contains("judged that this command would"),
+        !internal.contains("may not be shown it"),
+        confidential.contains(
+          "The check may not be shown it (service:stub is not cleared for what this " +
+            "conversation has read, which is labelled [level: confidential]), so nothing was " +
+            "sent to it"
+        ),
+        unlabelled.startsWith("Nothing was sent: this conversation may not write to fs:")
+      )
     }
   }
 }

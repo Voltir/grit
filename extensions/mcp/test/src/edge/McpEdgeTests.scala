@@ -31,7 +31,7 @@ import grit.core.inbox.InMemoryInbox
 import grit.core.place.{Directory, Place, Service}
 import grit.core.review.InMemoryReviews
 import grit.core.spend.Budget
-import grit.core.store.{InMemoryVoucher, Origin, TestJot, Tx}
+import grit.core.store.{InMemoryVoucher, Origin, TestJot}
 import grit.core.tool.{Outcome, Retry, ToolName, ToolSet}
 import grit.dbos.sql.TestTx
 import grit.edge.desk.PlaceFragments

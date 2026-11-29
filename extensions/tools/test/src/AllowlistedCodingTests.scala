@@ -109,7 +109,17 @@ object AllowlistedCodingTests extends TestSuite {
       compile: Option[Argv] = None
   ): Toolbox[caps.CapSet^{host, runs, guard, refusals, tree}] =
     Coding
-      .allowlisted(host, host, runs, guard, refusals, sources, tree, compile)
+      .allowlisted(
+        host,
+        host,
+        runs,
+        guard,
+        GuardFixtures.AtPublic,
+        refusals,
+        sources,
+        tree,
+        compile
+      )
       .fold(d => throw new java.lang.AssertionError(d), identity)
 
   /** A checkout whose every read of what a commit would leave out answers `files`, counted. */

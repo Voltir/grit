@@ -53,10 +53,12 @@ Decision:
   files outside the checkout. When every argument leads inside, code has answered that one. Any answer at `MachineGuard.Refuses`
   or above refuses it, naming the harm. The threshold is set from a corpus of commands,
   catastrophic and benign, judged against Jev's recorded answers.
-- **Failing closed.** No classifier, one not cleared for every label the deployment declares
-  (an edge knows no classification of what it sends: `ClearedClassifier.everywhere`), or one
-  that does not answer within 10 seconds: what code does not clear is refused, saying
-  whether to try again. Under the stub placer the stub finds every harm likely.
+- **Failing closed.** No classifier, one not cleared for what the call's turn had read (the
+  classification its tool request carries, ADR 0031: a send is cleared at what is sent; a
+  request row from before requests carried one reads as restricted and unmapped), or one
+  that does not answer within 10 seconds: what code does not clear is refused, nothing sent
+  to the classifier, saying whether to try again. A command code clears starts unasked, at
+  any classification. Under the stub placer the stub finds every harm likely.
 - **Cost.** A judgment is one request of a few hundred tokens. It is not admitted against the
   day's spend, as a judgment move is: a refused admission would refuse every uncleared
   command mid-run, and the guard's spend is bounded by the commands a turn runs.

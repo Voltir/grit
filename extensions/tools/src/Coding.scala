@@ -39,7 +39,7 @@ import grit.core.tool.{
   ToolSpec,
   Toolbox
 }
-import grit.core.visibility.Integrity
+import grit.core.visibility.{Classification, Integrity}
 import grit.prose.words.Words
 
 /** The coding tool set: reading, searching, changing and running things in a checkout. Each
@@ -122,8 +122,9 @@ object Coding {
     )
 
   /** The tools [[allowlistedHosted]] describes for `runs.allowlist`, each `run` refused, running
-    * nothing, when `runs` does not permit it (naming what its list admits instead) or `guard`
-    * does not clear it (in the guard's words, [[MachineGuard.Verdict.why]]), a refusal its turn
+    * nothing, when `runs` does not permit it (naming what its list admits instead) or `guard`,
+    * judging it at `at`, does not clear it (in the guard's words, [[MachineGuard.Verdict.why]]),
+    * a refusal its turn
     * was given before saying so ([[Refusals]]); a shell read of `sources`' files answering after
     * the line naming what reads them ([[SourceTools.line]]) when the guard's classifier finds it
     * one at [[SourceTools.Points]] ([[SourceTools.question]]), or, when it gives no answer, the
@@ -138,6 +139,7 @@ object Coding {
       edits: Edits^,
       runs: Allowlisted^,
       guard: MachineGuard^,
+      at: Classification,
       refusals: Refusals^,
       sources: Option[SourceTools],
       tree: Uncommitted^,
@@ -149,7 +151,7 @@ object Coding {
       search(ws),
       writing(freeWrite, edits),
       editing(freeEdit, edits),
-      argvRun(runs, guard, refusals, sources, tree, compile),
+      argvRun(runs, guard, at, refusals, sources, tree, compile),
       tail(runs),
       stop(runs)
     )
@@ -609,6 +611,7 @@ object Coding {
   private def argvRun(
       runs: Allowlisted^,
       guard: MachineGuard^,
+      classification: Classification,
       refusals: Refusals^,
       sources: Option[SourceTools],
       tree: Uncommitted^,
@@ -620,7 +623,7 @@ object Coding {
       def line: String =
         sources.flatMap(s => s.sources.read(a.argv).map((s, _))).fold("") { (s, read) =>
           val points = guard
-            .ask(a.argv, s.question)
+            .ask(a.argv, classification, s.question)
             .fold(_ => s.sources.ruled(a.argv, read), _.value >= SourceTools.Points)
           if (points) s.line(read) + "\n" else ""
         }
@@ -696,7 +699,7 @@ object Coding {
           }
         else
           guard
-            .judge(a.argv)
+            .judge(a.argv, classification)
             .why
             .fold(if (commits(a.argv)) committing else started)(why =>
               refused(s"guard ${a.argv.written}", why, _ => RunRefusals.Again)

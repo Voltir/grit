@@ -1,6 +1,6 @@
 package grit.tools
 
-import grit.core.classify.{Answered, Ask, Classifier, ClassifierError, StateJson}
+import grit.core.classify.{Answered, Ask, Classifier, ClassifierError, ClearedClassifier, StateJson}
 import grit.core.host.{
   AbsPath,
   Allowlist,
@@ -12,6 +12,7 @@ import grit.core.host.{
   ShellReads,
   Stashes
 }
+import grit.core.visibility.{Classification, Clearances, Label}
 
 /** Whether a command an allowlist admits may start without harming this machine beyond the
   * checkout at `root` (ADR 0069). Code decides first:
@@ -29,20 +30,22 @@ import grit.core.host.{
   *     word of its own.
   *
   * Any other command is judged by `classifier` ([[MachineGuard.questions]]) and refused when
-  * any harm is at least [[MachineGuard.Refuses]], or when there is no classifier (`Left`: why)
-  * or it does not answer.
+  * any harm is at least [[MachineGuard.Refuses]]; or when there is no classifier, or its
+  * service is not cleared under `clearances` for the classification the command is judged at,
+  * and then nothing is sent to it; or when it does not answer.
   */
 final class MachineGuard(
     reach: Reach^,
     stashes: Stashes^,
-    classifier: Either[String, Classifier^],
+    classifier: ClearedClassifier^,
+    clearances: Clearances,
     root: AbsPath,
     home: Option[AbsPath],
     cleared: Vector[Allowlist.Rule]
 ) extends caps.SharedCapability {
   import MachineGuard.*
 
-  def judge(argv: Argv): Verdict =
+  def judge(argv: Argv, at: Classification): Verdict =
     stashTaken(argv) match {
       case Some(taken) => byStash(taken)
       case None =>
@@ -53,18 +56,39 @@ final class MachineGuard(
             val (outside, unread) = reaching(argv.args.toVector)
             val shaped = (Unasked ++ cleared).exists(_.permits(argv))
             if (shaped && outside.isEmpty && unread.isEmpty) Verdict.Cleared
-            else asked(argv, outside, unread)
+            else asked(argv, at, outside, unread)
         }
     }
 
-  /** `questions` about `argv` asked of this guard's classifier in a request of their own, `argv`
-    * shown as [[judge]] shows a command whose every argument leads inside; `Unavailable`, with
-    * why, when there is no classifier.
+  /** `questions` about `argv`, made at `at`, asked of this guard's classifier in a request of
+    * their own, `argv` shown as [[judge]] shows a command whose every argument leads inside;
+    * `Unavailable`, with why, when there is no classifier or it is not cleared for `at`, and
+    * then nothing is sent.
     */
-  def ask[T](argv: Argv, questions: Ask[State, T]): Either[ClassifierError, Answered[T]] =
-    classifier match {
-      case Left(why) => Left(ClassifierError.Unavailable(why))
+  def ask[T](
+      argv: Argv,
+      at: Classification,
+      questions: Ask[State, T]
+  ): Either[ClassifierError, Answered[T]] =
+    askable(at) match {
+      case Left(unasked) => Left(ClassifierError.Unavailable(unasked.why))
       case Right(c) => c.ask(State(argv.written, AbsPath.value(root), None), questions)
+    }
+
+  /** The classifier to ask at `at`, or why there is none to ask. */
+  private def askable(at: Classification): Either[Unaskable, Classifier^] =
+    classifier.missing match {
+      case Some(why) => Left(Unaskable.Missing(why))
+      case None =>
+        classifier
+          .at(at, clearances)
+          .left
+          .map(u =>
+            Unaskable.Uncleared(
+              s"${classifier.upstream.getOrElse("its classifier")} is not cleared for what " +
+                s"this conversation has read, which is ${Label.described(u.classification)}"
+            )
+          )
     }
 
   /** Where `words` lead outside the checkout, each with the real path it leads to, and those
@@ -120,6 +144,7 @@ final class MachineGuard(
 
   private def asked(
       argv: Argv,
+      at: Classification,
       outside: Vector[(String, AbsPath)],
       unread: Vector[String]
   ): Verdict = {
@@ -133,12 +158,18 @@ final class MachineGuard(
     val clears =
       s"$Lead clears by itself only ${(Unasked ++ cleared).map(r => s"`${r.written}`").mkString(", ")}, " +
         s"each with every argument inside the checkout, and this command $because."
-    classifier match {
-      case Left(why) =>
+    askable(at) match {
+      case Left(Unaskable.Missing(why)) =>
         Verdict.Unjudged(
           None,
           s"$clears No check is configured here to ask ($why), so it will be refused again: " +
             "do not retry it."
+        )
+      case Left(Unaskable.Uncleared(why)) =>
+        Verdict.Unjudged(
+          None,
+          s"$clears The check may not be shown it ($why), so nothing was sent to it, and it " +
+            "will be refused again in this conversation: do not retry it."
         )
       case Right(c) =>
         c.ask(state, asking) match {
@@ -222,7 +253,8 @@ object MachineGuard {
     case Harmful(answered: Answered[Harms], refusal: String)
 
     /** It needed the classifier, which gave no answer: `error`, or `None` when there is no
-      * classifier here.
+      * classifier here or none cleared for the classification it was judged at, and nothing
+      * was sent.
       */
     case Unjudged(error: Option[ClassifierError], refusal: String)
 
@@ -454,6 +486,12 @@ object MachineGuard {
       case Vector() => None
       case lines => Some(lines.mkString("\n"))
     }
+
+  /** Why the guard asks no classifier: there is none, or it may not be shown the command. */
+  private enum Unaskable(val why: String) {
+    case Missing(said: String) extends Unaskable(said)
+    case Uncleared(said: String) extends Unaskable(said)
+  }
 
   private def and(said: Vector[String]): String = said match {
     case init :+ last if init.nonEmpty => s"${init.mkString(", ")} and $last"

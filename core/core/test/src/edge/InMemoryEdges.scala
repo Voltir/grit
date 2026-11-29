@@ -7,7 +7,6 @@ import grit.core.place.Place
 import grit.core.prompt.Fragment
 import grit.core.store.{StoreError, Tx}
 import grit.core.tool.{Outcome, Retry, ToolSet}
-import grit.core.visibility.Classification
 
 /** In-memory [[ToolRequests]], [[EdgeDirectory]] and [[Desks]] for tests, keeping
   * [[EdgesContract]]. It reads the `Tx` only for [[ToolRequests.refusal]]. Each answer an edge

@@ -108,6 +108,8 @@ object LiveTurn {
     * is asked of the stub classifier. Its turns' sessions work as the holder `holder` names.
     * With `copies` and `run`, the session is that run of `copies`' repository, served by the
     * same edge in the run's working copy. A turn may hand a task to a run of `subagents`' types.
+    * With `guarded`, each allowlisted `run` is judged by a machine guard asking the stub
+    * classifier under those clearances; without, by one with no classifier to ask.
     */
   def launchIn(
       engine: Engine^,
@@ -123,7 +125,8 @@ object LiveTurn {
       copies: Option[WorkingCopies^] = None,
       run: Option[WorkName] = None,
       pushing: Option[Pushing^] = None,
-      subagents: Spawnable = Spawnable.empty
+      subagents: Spawnable = Spawnable.empty,
+      guarded: Option[grit.core.visibility.Clearances] = None
   ): Unit =
     launchWith(
       engine,
@@ -139,7 +142,8 @@ object LiveTurn {
       copies,
       run,
       pushing,
-      subagents
+      subagents,
+      guarded
     )
 
   /** As [[launchIn]], every model call made through `models`. */
@@ -157,7 +161,8 @@ object LiveTurn {
       copies: Option[WorkingCopies^] = None,
       run: Option[WorkName] = None,
       pushing: Option[Pushing^] = None,
-      subagents: Spawnable = Spawnable.empty
+      subagents: Spawnable = Spawnable.empty,
+      guarded: Option[grit.core.visibility.Clearances] = None
   ): Unit = {
     // One Mentions weighs a said root before its offer and asks its task questions in route.
     val mentions =
@@ -368,6 +373,11 @@ object LiveTurn {
       case (Some(kept), Some(work)) => Origin.Work(kept.repository, work)
       case _ => here
     }
+    val guard: grit.core.classify.ClearedClassifier^ = guarded match {
+      case Some(_) =>
+        grit.core.classify.ClearedClassifier.of(StubClassifier.Service, new StubClassifier)
+      case None => grit.core.classify.ClearedClassifier.none("no machine check in a live turn")
+    }
     here match {
       case Origin.Tui(directory, _) =>
         LocalEdge.over(
@@ -378,7 +388,8 @@ object LiveTurn {
             Clock.system(),
             Fresh.random(),
             copies,
-            Left("no machine check in a live turn"),
+            guard,
+            guarded.getOrElse(grit.core.visibility.Clearances.Empty),
             None,
             None,
             pushing

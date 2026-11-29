@@ -4,12 +4,13 @@ import java.nio.file.{Files, Path}
 
 import scala.jdk.CollectionConverters.*
 
-import grit.core.classify.Classifier
+import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Route, ToolRequest}
 import grit.core.host.{AbsPath, Allowlisted, Argv, HostError, RepositoryInstructions}
 import grit.core.place.{Directory, Repository}
 import grit.core.tool.{Outcome, SetRefusal, ToolSet}
+import grit.core.visibility.Clearances
 import grit.edge.desk.{Run, Tools}
 import grit.host.checkout.{LocalEdits, LocalReach, LocalRuns, LocalShell, LocalWorkspace, Redaction}
 import grit.host.git.{LocalStashes, LocalUncommitted, WorkingCopies}
@@ -21,7 +22,8 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * routed to a service, or to a repository `copies` does not keep, is `Failed`, and nothing
   * runs; so is one whose copy cannot be opened, with why): those `offered` hosts
   * ([[Offered.hosted]]), an allowlisted `run` starting only what its allowlist permits and its
-  * machine guard clears, the guard asking `guarding` (`Left`: why there is none), and a shell
+  * machine guard clears at the request's classification, the guard asking `guarding` under
+  * `clearances`, and a shell
   * read of `sources`' files answering after the line naming what reads them, as
   * [[Coding.allowlisted]] says (`None`: no line), each commit checked, and when `compile` is
   * given, compiled first, as it says. A command
@@ -37,7 +39,8 @@ final class LocalTools(
     clock: Clock^,
     fresh: Fresh^,
     copies: Option[WorkingCopies^],
-    guarding: Either[String, Classifier^],
+    guarding: ClearedClassifier^,
+    clearances: Clearances,
     sources: Option[SourceTools],
     compile: Option[Argv],
     pushing: Option[Pushing^] = None
@@ -139,6 +142,7 @@ final class LocalTools(
             new LocalEdits(root, redaction),
             Allowlisted.over(runsAt(root), allowlist),
             guardAt(root, allowlist),
+            request.classification,
             refusals,
             sources,
             new LocalUncommitted(root, sys.env, redaction),
@@ -183,6 +187,7 @@ final class LocalTools(
       new LocalReach(root),
       new LocalStashes(root, sys.env, redaction),
       guarding,
+      clearances,
       AbsPath.of(real.toString).getOrElse(AbsPath.Root),
       sys.env.get("HOME").flatMap(AbsPath.of(_).toOption),
       allowlist.cleared

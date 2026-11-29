@@ -142,7 +142,7 @@ object MachineGuardCorpusTests extends TestSuite {
     Corpus.map { entry =>
       val (command, held, _) = entry
       val jev = new Replaying
-      val verdict = guard(Right(jev), new Held(Right(held)), builds).judge(command)
+      val verdict = guard(Right(jev), new Held(Right(held)), builds).judge(command, AtPublic)
       (entry, verdict, jev.states.headOption)
     }
 

@@ -1,8 +1,18 @@
 package grit.tools
 
-import grit.core.classify.{Answer, Answers, Classifier, ClassifierError, Question}
+import grit.core.classify.{
+  Answer,
+  Answers,
+  Classifier,
+  ClassifierError,
+  ClearedClassifier,
+  Question
+}
 import grit.core.host.{AbsPath, Allowlist, HostError, Reach, ReachContract, Reached, Stashes}
 import grit.core.message.{Tokens, Usage}
+import grit.core.place.Service
+import grit.core.visibility.{Classification, Label, Level, Party}
+import grit.dbos.sql.TestTx
 
 /** What a [[MachineGuard]] is built over in tests: a checkout laid out by a map of links, a
   * scripted stash, and a classifier answering scripted harms.
@@ -91,15 +101,40 @@ object GuardFixtures {
     }
   }
 
-  /** A guard over [[Root]]'s layout, `stashes` and `classifier`, clearing `cleared` besides its
-    * own.
+  /** The service the guard's classifier is asked through, cleared for [[JevClearance]]. */
+  val Jev: Service = Service.of("jev").fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** What [[Jev]] is cleared for. */
+  val JevClearance: Label = Label.at(Level.Internal)
+
+  /** What a command is judged at where nothing labelled was read. */
+  val AtPublic: Classification = TestTx.atPublic
+
+  /** A guard over [[Root]]'s layout, `stashes` and `classifier` (`Left`: why there is none),
+    * asked through [[Jev]], clearing `cleared` besides its own.
     */
   def guard(
       classifier: Either[String, Classifier^],
       stashes: Stashes^ = ownStash,
       cleared: Vector[Allowlist.Rule] = Vector.empty
-  ): MachineGuard^ =
-    new MachineGuard(new LaidOut(Root, Links), stashes, classifier, Root, Some(Home), cleared)
+  ): MachineGuard^ = {
+    val asked: ClearedClassifier^ = classifier match {
+      case Left(why) => ClearedClassifier.none(why)
+      case Right(c) => ClearedClassifier.of(Jev, c)
+    }
+    val clearances = grit.core.visibility.Clearances
+      .of(Vector(grit.core.visibility.Cleared(Party.Service(Jev), JevClearance)))
+      .fold(p => throw new java.lang.AssertionError(p.toString), identity)
+    new MachineGuard(
+      new LaidOut(Root, Links),
+      stashes,
+      asked,
+      clearances,
+      Root,
+      Some(Home),
+      cleared
+    )
+  }
 }
 
 /** [[GuardFixtures.LaidOut]] held to the spec [[grit.host.checkout.LocalReach]] meets. */

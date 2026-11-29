@@ -23,7 +23,8 @@ import utest.*
 object LocalToolsTests extends TestSuite {
 
   /** No classifier for the machine guard: what code does not clear is refused. */
-  private val Unguarded: Either[String, grit.core.classify.Classifier^] = Left("none here")
+  private def Unguarded: grit.core.classify.ClearedClassifier =
+    grit.core.classify.ClearedClassifier.none("none here")
 
   private def right[A](e: Either[String, A]): A =
     e.fold(why => throw new java.lang.AssertionError(why), identity)
@@ -40,6 +41,7 @@ object LocalToolsTests extends TestSuite {
         Fresh.random(),
         copies,
         Unguarded,
+        grit.core.visibility.Clearances.Empty,
         None,
         None
       )
@@ -190,6 +192,7 @@ object LocalToolsTests extends TestSuite {
       Fresh.random(),
       Some(copies),
       Unguarded,
+      grit.core.visibility.Clearances.Empty,
       None,
       None,
       Some(pushing(repo, remoteRepository))
@@ -341,6 +344,7 @@ object LocalToolsTests extends TestSuite {
           Fresh.random(),
           None,
           Unguarded,
+          grit.core.visibility.Clearances.Empty,
           None,
           None
         )
