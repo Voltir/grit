@@ -191,8 +191,8 @@ planning files in this repository.
 - **During the work:** the store is updated as part of the work, not after it: a step is not done
   until its artifact's state says so. An idea that surfaces mid-task becomes a `note`, not part of
   the change.
-- **Databases:** `grit` is a person's own and off limits to agents; an agent's runs use its own
-  database, and `grit_kalandra` is durable: never reset or dropped (the `grit-local-db` skill).
+- **Databases:** an agent's runs use its own database, and `grit_kalandra` is durable: never
+  reset or dropped (the `grit-local-db` skill).
 
 This is a first step toward a modality grit is built for: a repository whose coordination and
 feature work go through a grit deployment, later with a coding sandbox, so that grit's own

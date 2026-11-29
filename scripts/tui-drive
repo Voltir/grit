@@ -467,8 +467,6 @@ def cmd_start(a, reuse=None):
     else:
         conf = reuse
     db = db_of(conf["url"])
-    if db == "grit" and not getattr(a, "allow_grit", False):
-        raise Refused("refusing the `grit` database: it is Nick's (--allow-grit if he asked)")
     if not getattr(a, "shared_db", False):
         for m in live_sessions():
             if m["name"] != conf["name"] and alive(m.get("pid")) and db_of(m["url"]) == db:
@@ -756,7 +754,6 @@ def main():
     s.add_argument("--cols", type=int, default=160)
     s.add_argument("--db", default="grit_agent")
     s.add_argument("--stub", action="store_true", help="the stub model: no .env, no key")
-    s.add_argument("--allow-grit", action="store_true")
     s.add_argument("--shared-db", action="store_true")
     s.add_argument("--ready", metavar="REGEX", help="then wait for REGEX on the screen")
     s.add_argument("--ready-timeout", type=float, default=60)
@@ -770,7 +767,6 @@ def main():
     s.add_argument("name")
     s.add_argument("--ready", metavar="REGEX")
     s.add_argument("--ready-timeout", type=float, default=60)
-    s.add_argument("--allow-grit", action="store_true")
     s.add_argument("--shared-db", action="store_true")
     s.set_defaults(fn=cmd_restart)
 

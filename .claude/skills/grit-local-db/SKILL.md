@@ -1,6 +1,6 @@
 ---
 name: grit-local-db
-description: Reading, resetting or running grit against its local Postgres databases, and changing schema.sql — scripts/sql, scripts/reset-db, which database an agent uses and which are Nick's.
+description: Reading, resetting or running grit against its local Postgres databases, and changing schema.sql — scripts/sql, scripts/reset-db, which database an agent uses and which are durable.
 ---
 
 # grit's local databases
@@ -10,8 +10,7 @@ The compose Postgres (`docker compose up -d`) holds them.
 | Database | Whose | May an agent… |
 |---|---|---|
 | `grit_agent` | agents' runs, probes, `scripts/tui-drive`, `scripts/tui-gate` | read, reset, run grit on it |
-| `grit` | Nick's local sessions | read with `--nick-db` only |
-| `grit_kalandra` | the deployment that holds grit's own plans (CLAUDE.md, "How grit's work is planned") | read and write only through `bin/kalandra` or its MCP tools; never reset, drop or purge it |
+| `grit_kalandra` | the deployment that holds grit's own plans (CLAUDE.md, "How grit's work is planned") | read with `scripts/sql` (read-only); write only through `bin/kalandra` or its MCP tools; never reset, drop or purge it |
 | `grit_<deployment>` | the proving-ground deployment, run from its own repository against grit's `publishLocal` jars | everything: read, reset, purge, run it; read it by shape, never bulk-dumping message text or payloads, and its schema changes still go to Nick as an `ALTER` |
 | `grit_bench` | the coder bench's trials and their transcripts (`scripts/eval bench`) | read; never reset: the trials are the bench's record |
 | `grit_bench_coder` | the database a bench run's grit coder (`grit work`) runs on, one run's rows at a time | create, read, drop, run `grit work` on it |
@@ -22,14 +21,14 @@ The compose Postgres (`docker compose up -d`) holds them.
   when missing. An engine started on a database someone else is using recovers their
   in-flight turns and races their session.
 - **Read** with `scripts/sql <db> "<query>"` (read-only, `-At`; `-- <psql flags>` for more,
-  e.g. `-- -x`). It refuses `grit` without `--nick-db`.
+  e.g. `-- -x`).
 - **Reset** with `scripts/reset-db grit_agent`: drops the `grit` and `dbos` schemas, which
   grit recreates on its next start. It refuses while grit is running. The local databases
   are disposable until the first real deployment: reset rather than write code that copes
-  with old rows. Reset `grit` only when Nick isn't running grit (`reset-db` checks); never a
-  deployment's database.
+  with old rows. Never reset a deployment's database.
 - **Schema changes don't reach an existing database.** `schema.sql` is `CREATE … IF NOT
   EXISTS`: a changed CHECK, column or table is never applied to a database that already has
   it (functions are `CREATE OR REPLACE` and are; a stored generated column keeps its old
-  values). Reset `grit_agent`. For Nick's databases, diff `schema.sql` and give him the
-  `ALTER` statements in your report; don't run them.
+  values). Reset `grit_agent`. For a deployment's database (`grit_kalandra`,
+  `grit_<deployment>`), diff `schema.sql` and give Nick the `ALTER` statements in your report;
+  don't run them until he says to.

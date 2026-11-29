@@ -4,18 +4,14 @@
 #
 #   scripts/sql grit_agent "SELECT count(*) FROM grit.entries"
 #   scripts/sql grit_agent "SELECT * FROM dbos.workflow_status" -- -x    # more psql flags
-#   scripts/sql --nick-db grit "SELECT 1"
 #
-# Refuses `grit` without --nick-db: it is Nick's. Every transaction is
-# read-only by default (default_transaction_read_only), so a write fails; that guards
-# against accidents, not intent, since a query can still switch it off. Works from any
-# directory: compose is reached through the main checkout's compose file.
+# Every transaction is read-only by default (default_transaction_read_only), so a write
+# fails; that guards against accidents, not intent, since a query can still switch it off.
+# Works from any directory: compose is reached through the main checkout's compose file.
 set -euo pipefail
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
-nick=false
-[ "${1:-}" = --nick-db ] && { nick=true; shift; }
 [ $# -ge 2 ] || usage
 db=$1 query=$2
 shift 2
@@ -23,11 +19,6 @@ if [ $# -gt 0 ]; then
   [ "$1" = -- ] || usage
   shift
 fi
-
-case $db in
-  grit)
-    $nick || { echo "sql: $db is Nick's database; pass --nick-db to read it (agents use grit_agent)" >&2; exit 2; } ;;
-esac
 
 main=$(cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 
