@@ -39,9 +39,11 @@ object TurnHosted {
       .asker(turn, hosting.askers)
       .flatMap(
         _.fold[Either[StoreError, Boolean]](Right(false)) { asker =>
-          val sent =
-            calls.map((slot, hosted) => Calling.request(slot.call, hosted, place, permit, asker))
-          Calling.dispatch(hosting.requests, hosting.edges, place, sent, pins.at)
+          val at = pins.at
+          val sent = calls.map((slot, hosted) =>
+            Calling.request(slot.call, hosted, place, permit, asker, at)
+          )
+          Calling.dispatch(hosting.requests, hosting.edges, place, sent)
         }
       )
       .left

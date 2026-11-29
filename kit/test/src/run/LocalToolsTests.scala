@@ -80,7 +80,8 @@ object LocalToolsTests extends TestSuite {
       Retry.Interrupt,
       arguments,
       Set.empty,
-      destination(workspace)
+      destination(workspace),
+      grit.dbos.sql.TestTx.atPublic
     )
     val route = Edges
       .authorize(q, Registration(EdgeId("e"), PrincipalId.Local, Set(q.workspace)), None)
@@ -125,7 +126,8 @@ object LocalToolsTests extends TestSuite {
       Retry.Interrupt,
       arguments,
       Set.empty,
-      destination(repository.place)
+      destination(repository.place),
+      grit.dbos.sql.TestTx.atPublic
     )
     val route = Edges
       .authorize(

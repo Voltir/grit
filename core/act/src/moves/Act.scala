@@ -1026,12 +1026,11 @@ private[moves] object Act {
       hosted <- bound(entry, c.cs, c.arguments, c.believed).left.map(why =>
         CallMade.Unsent(CallMade.Kind.Refused, why, digest)
       )
-      request = Calling.request(c.cs, hosted, place, Permit.Free, principal)
       // A job's run holds no routed classification: it sends at what its transaction knows.
-      at = Tx.classification
-      refusal = ToolRequests.refusal(request, at)
+      request = Calling.request(c.cs, hosted, place, Permit.Free, principal, Tx.classification)
+      refusal = ToolRequests.refusal(request)
       went <- stored(
-        Calling.dispatch(records.requests, records.edges, place, Vector(request), at)
+        Calling.dispatch(records.requests, records.edges, place, Vector(request))
       )
       _ <- if (went) Right(()) else unsent(CallMade.Kind.Unserved, unserved)
       _ <- refusal.fold[Either[CallMade, Unit]](Right(()))(o =>

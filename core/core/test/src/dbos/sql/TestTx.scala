@@ -1,7 +1,7 @@
 package grit.dbos.sql
 
 import grit.core.store.Tx
-import grit.core.visibility.{Clearance, Label, Recorded, Visibility}
+import grit.core.visibility.{Classification, Clearance, Label, Recorded, Visibility}
 
 /** Test fixture: a fake [[Tx]] whose backing Connection is never touched.
   * The `null` lives here so that STYLE rule 6 holds everywhere else.
@@ -27,4 +27,12 @@ object TestTx {
 
   /** One opened at the public clearance, which every label of the shipped visibility is under. */
   def fake: Tx = fake(Clearance.of(Label.Public))
+
+  /** What a turn routed for `label` sends at, as one transaction holds it ([[Tx.locked]]): for
+    * a request or a judged call made outside a transaction.
+    */
+  def classified(label: Label): Classification = Tx.locked(label)(using fake)
+
+  /** [[classified]] public: what a request made where nothing labelled was read holds. */
+  def atPublic: Classification = classified(Label.Public)
 }

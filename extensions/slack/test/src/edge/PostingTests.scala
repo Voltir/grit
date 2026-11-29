@@ -120,7 +120,8 @@ object PostingTests extends TestSuite {
       Retry.Interrupt,
       arguments,
       Set.empty,
-      destination
+      destination,
+      grit.dbos.sql.TestTx.atPublic
     )
 
   /** Where an edge hosting `q`'s place routes it. */

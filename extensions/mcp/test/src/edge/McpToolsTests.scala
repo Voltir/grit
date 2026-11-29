@@ -104,7 +104,8 @@ object McpToolsTests extends TestSuite {
       Retry.Rerun,
       arguments,
       Set.empty,
-      None
+      None,
+      grit.dbos.sql.TestTx.atPublic
     )
   }
 

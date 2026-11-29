@@ -176,4 +176,10 @@ object LabelParts {
     if (level.nonEmpty && named.size == compartments.size) placed
     else placed.join(Label.Unmapped)
   }
+
+  /** The classification a stored row was made at, `stored`; with none stored, as [[of]] fails
+    * closed: [[Level.Restricted]] and the unmapped mark, sent only to a party cleared for both.
+    */
+  def classification(stored: Option[Label]): Classification =
+    Classification(stored.getOrElse(Label.marked(Level.Restricted, Vector(Mark.Unmapped))))
 }

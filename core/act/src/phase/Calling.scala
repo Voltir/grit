@@ -134,7 +134,7 @@ object Calling {
       })
 
   /** The request for the call at `cs`, bound to `hosted`, addressed to `place`, let through by
-    * `permit`, for `principal`, from `cs`'s conversation; a changing call's
+    * `permit`, for `principal`, from `cs`'s conversation, made at `at`; a changing call's
     * ([[Bound.Hosted.changes]]) destination is `place`.
     */
   def request(
@@ -142,7 +142,8 @@ object Calling {
       hosted: Bound.Hosted,
       place: Place,
       permit: Permit,
-      principal: PrincipalId
+      principal: PrincipalId,
+      at: Classification
   ): ToolRequest =
     ToolRequest(
       cs,
@@ -155,12 +156,13 @@ object Calling {
       hosted.retry,
       hosted.arguments,
       hosted.repairs,
-      hosted.destination.orElse(Option.when(hosted.changes)(place))
+      hosted.destination.orElse(Option.when(hosted.changes)(place)),
+      at
     )
 
   /** Those of `sent` addressed to `place` written for the live edge serving it, which is woken
     * when this transaction commits: true. False, and nothing written, when no live edge serves
-    * `place` or none is addressed there. One that what was read at `at` may not be sent in is
+    * `place` or none is addressed there. One that may not be sent at its classification is
     * written answered with its refusal ([[grit.core.edge.ToolRequests.refusal]]), and is never
     * claimed.
     */
@@ -168,8 +170,7 @@ object Calling {
       requests: ToolRequests,
       edges: EdgeDirectory,
       place: Place,
-      sent: Vector[ToolRequest],
-      at: Classification
+      sent: Vector[ToolRequest]
   )(using Tx^): Either[StoreError, Boolean] = {
     val there = sent.filter(_.workspace == place)
     if (there.isEmpty) Right(false)
@@ -178,7 +179,7 @@ object Calling {
         .serving(place)
         .flatMap(
           _.fold[Either[StoreError, Boolean]](Right(false))(_ =>
-            requests.dispatch(there, at).map(_ => true)
+            requests.dispatch(there).map(_ => true)
           )
         )
   }

@@ -345,10 +345,8 @@ final class MovesWorld(
     * rung as it is written.
     */
   private object answering extends ToolRequests, EdgeDirectory {
-    def dispatch(requests: Vector[ToolRequest], at: grit.core.visibility.Classification)(using
-        Tx^
-    ): Either[StoreError, Unit] = {
-      val sent = edges.dispatch(requests, at)
+    def dispatch(requests: Vector[ToolRequest])(using Tx^): Either[StoreError, Unit] = {
+      val sent = edges.dispatch(requests)
       requests.foreach { q =>
         if (edges.claimAs(edge, q) && edges.answerAs(edge, q.slot, answer))
           durable.send(q.slot.turn.workflowId, q.slot.key, "rang")

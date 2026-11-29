@@ -233,10 +233,10 @@ object ConversationRoomsLiveTests extends TestSuite {
                 Retry.Interrupt,
                 ujson.Obj("text" -> "hi"),
                 Set.empty,
-                Some(Place.under(Namespace.Slack, Vector("T", room)))
+                Some(Place.under(Namespace.Slack, Vector("T", room))),
+                grit.dbos.sql.TestTx.atPublic
               )
-            ),
-            Tx.classification
+            )
           )
         )
       }

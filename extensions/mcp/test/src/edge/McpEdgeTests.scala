@@ -129,7 +129,8 @@ object McpEdgeTests extends TestSuite {
       Retry.Rerun,
       ujson.Obj("symbols" -> ujson.Arr("A")),
       Set.empty,
-      None
+      None,
+      grit.dbos.sql.TestTx.atPublic
     )
   }
 
@@ -306,7 +307,7 @@ object McpEdgeTests extends TestSuite {
       local.serve(edges)
       val chat = asked("chat", 0)
       val tx = TestTx.fake
-      edges.dispatch(Vector(chat), Tx.classification(using tx))(using tx) ==> Right(())
+      edges.dispatch(Vector(chat))(using tx) ==> Right(())
       val until = System.nanoTime() + 5_000_000_000L
       while (edges.answers.isEmpty && System.nanoTime() < until) Thread.sleep(20)
       local.close()
@@ -360,7 +361,7 @@ object McpEdgeTests extends TestSuite {
       local.serve(edges)
       val (chat, thread) = (asked("chat", 0), asked("thread", 1))
       val tx = TestTx.fake
-      edges.dispatch(Vector(chat, thread), Tx.classification(using tx))(using tx) ==> Right(())
+      edges.dispatch(Vector(chat, thread))(using tx) ==> Right(())
       val until = System.nanoTime() + 5_000_000_000L
       while (edges.answers.size < 2 && System.nanoTime() < until) Thread.sleep(20)
       local.close()

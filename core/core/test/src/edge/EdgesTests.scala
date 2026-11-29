@@ -41,7 +41,8 @@ object EdgesTests extends TestSuite {
       Retry.Rerun,
       ujson.Obj("text" -> "hi"),
       Set.empty,
-      None
+      None,
+      grit.dbos.sql.TestTx.atPublic
     )
   }
 

@@ -700,6 +700,10 @@ CREATE TABLE IF NOT EXISTS grit.tool_requests (
     answered_at     TIMESTAMPTZ,
     -- The place a writing tool's call writes to outside grit; NULL for a tool that declares none.
     destination_id  UUID REFERENCES grit.places(id),
+    -- What its turn had read when the call was made (ADR 0031), at which its edge judges what it
+    -- runs. NULL only on a row written before requests carried it, read as uncleared
+    -- (LabelParts.classification), never as public.
+    classification_id SMALLINT REFERENCES grit.classifications(id),
     CHECK ((state = 'answered') = (outcome IS NOT NULL)),
     CHECK ((claimed_by IS NULL) = (claim_session IS NULL))
 );

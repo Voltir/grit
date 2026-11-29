@@ -4,6 +4,7 @@ import grit.core.id.{CallSlot, ConversationId, PrincipalId}
 import grit.core.model.ArgRepair
 import grit.core.place.Place
 import grit.core.tool.{Retry, ToolName}
+import grit.core.visibility.Classification
 
 /** One call to a hosted tool, as its request row holds it (ADR 0017): made by the turn at
   * `slot` of `conversation`, for `principal`, addressed to the workspace `workspace` and never
@@ -11,7 +12,9 @@ import grit.core.tool.{Retry, ToolName}
   * `repairs`; how it was let through (`permit`), and what happens if its run is cut short
   * (`retry`); under protocol version `protocol`; `destination`, the place a writing tool's
   * call writes to, `None` for one that declares none: an edge's writing tool is told it,
-  * never the call's own argument ([[grit.core.tool.Writes.Field]]).
+  * never the call's own argument ([[grit.core.tool.Writes.Field]]); `classification`, what
+  * its turn had read when the call was made, at which it is sent or refused
+  * ([[ToolRequests.refusal]]) and its edge judges what it runs.
   */
 final case class ToolRequest(
     slot: CallSlot,
@@ -24,7 +27,8 @@ final case class ToolRequest(
     retry: Retry,
     arguments: ujson.Value,
     repairs: Set[ArgRepair],
-    destination: Option[Place]
+    destination: Option[Place],
+    classification: Classification
 )
 
 object ToolRequest {

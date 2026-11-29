@@ -44,6 +44,7 @@ import grit.core.tool.{
 }
 import grit.core.visibility.{
   Accounted,
+  Classification,
   Clearance,
   Compartment,
   Compartments,
@@ -118,8 +119,12 @@ object CallingTests extends TestSuite {
       case other => throw new java.lang.AssertionError(s"not hosted: $other")
     }
 
-  private def requestAt(place: Place, slot: CallSlot = cs): ToolRequest =
-    Calling.request(slot, bound("fetch"), place, Permit.Free, PrincipalId.Grit)
+  private def requestAt(
+      place: Place,
+      slot: CallSlot = cs,
+      at: Classification = TestTx.atPublic
+  ): ToolRequest =
+    Calling.request(slot, bound("fetch"), place, Permit.Free, PrincipalId.Grit, at)
 
   /** Askers that resolve every turn to `asker`. */
   private def askers(asker: Option[Principal]): Askers = new Askers {
@@ -207,10 +212,8 @@ object CallingTests extends TestSuite {
         val _ = edges.answerAs(edge, slot, o)
       case Meanwhile.Rises(clearance) => clearance.rise()
     }
-    def dispatch(requests: Vector[ToolRequest], at: grit.core.visibility.Classification)(using
-        Tx^
-    ): Either[StoreError, Unit] =
-      edges.dispatch(requests, at)
+    def dispatch(requests: Vector[ToolRequest])(using Tx^): Either[StoreError, Unit] =
+      edges.dispatch(requests)
     def settle(slot: CallSlot)(using Tx^): Either[StoreError, RequestState] = {
       happen(atExpire, slot)
       edges.settle(slot)
@@ -235,7 +238,7 @@ object CallingTests extends TestSuite {
     val edges = new InMemoryEdges
     val edge = edges.register(Set(github.place))
     val q = requestAt(github.place)
-    val _ = edges.dispatch(Vector(q), Tx.classification(using TestTx.fake))(using TestTx.fake)
+    val _ = edges.dispatch(Vector(q))(using TestTx.fake)
     if (claimed) { val _ = edges.claimAs(edge, q) }
     (edges, edge)
   }
@@ -340,10 +343,9 @@ object CallingTests extends TestSuite {
           edges,
           edges,
           github.place,
-          Vector(requestAt(github.place), other),
-          Tx.classification
+          Vector(requestAt(github.place), other)
         )
-      val unserved = Calling.dispatch(edges, edges, elsewhere, Vector(other), Tx.classification)
+      val unserved = Calling.dispatch(edges, edges, elsewhere, Vector(other))
       (toGithub, unserved, edges.rows.map(_.request.slot)) ==> (
         Right(true),
         Right(false),
@@ -359,7 +361,7 @@ object CallingTests extends TestSuite {
       given Tx = TestTx.fake(Clearance.of(Label.Public))
       val routed = Tx.locked(Label.at(Level.Internal))
       val went =
-        Calling.dispatch(edges, edges, github.place, Vector(requestAt(github.place)), routed)
+        Calling.dispatch(edges, edges, github.place, Vector(requestAt(github.place, at = routed)))
       (went, edges.rows.map(_.state)) ==> (
         Right(true),
         Vector(
@@ -601,9 +603,7 @@ object CallingTests extends TestSuite {
       val (done, edge) = sent(claimed = true)
       val _ = done.answerAs(edge, cs, Outcome.Done("ok"))
       val broken = new ToolRequests {
-        def dispatch(requests: Vector[ToolRequest], at: grit.core.visibility.Classification)(using
-            Tx^
-        ) = Right(())
+        def dispatch(requests: Vector[ToolRequest])(using Tx^) = Right(())
         def settle(slot: CallSlot)(using Tx^) = Right(RequestState.Expired)
         def abandon(slot: CallSlot)(using Tx^) = Right(RequestState.Expired)
         def answered(slot: CallSlot)(using Tx^) =

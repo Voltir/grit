@@ -49,7 +49,8 @@ object RunTests extends TestSuite {
       Retry.Rerun,
       arguments,
       Set.empty,
-      destination
+      destination,
+      grit.dbos.sql.TestTx.atPublic
     )
   }
 

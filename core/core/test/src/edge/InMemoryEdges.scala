@@ -68,12 +68,10 @@ final class InMemoryEdges extends ToolRequests, EdgeDirectory, Desks {
     rows = rows.map(r => if (r.request.slot == slot) f(r) else r)
   }
 
-  def dispatch(requests: Vector[ToolRequest], at: Classification)(using
-      Tx^
-  ): Either[StoreError, Unit] = synchronized {
+  def dispatch(requests: Vector[ToolRequest])(using Tx^): Either[StoreError, Unit] = synchronized {
     requests.foreach { q =>
       if (!rows.exists(_.request.slot == q.slot)) {
-        val state = ToolRequests.refusal(q, at).fold(InMemoryEdges.Open)(RequestState.Answered(_))
+        val state = ToolRequests.refusal(q).fold(InMemoryEdges.Open)(RequestState.Answered(_))
         rows = rows :+ Row(q, state, None)
         if (state == InMemoryEdges.Open) {
           rung = rung.updated(q.workspace, rung.getOrElse(q.workspace, 0L) + 1)

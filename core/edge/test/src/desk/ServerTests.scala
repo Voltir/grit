@@ -38,7 +38,8 @@ object ServerTests extends TestSuite {
       retry,
       ujson.Obj(),
       Set.empty,
-      None
+      None,
+      grit.dbos.sql.TestTx.atPublic
     )
   }
 
@@ -102,7 +103,7 @@ object ServerTests extends TestSuite {
     test("an open request in a registered place is claimed, run over its directory, and answered") {
       val edges = new InMemoryEdges
       val q = request(0, api)
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val tools = new Counting
@@ -120,7 +121,7 @@ object ServerTests extends TestSuite {
         request(2, api),
         request(4, api, tool = run)
       )
-      edges.dispatch(made, grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(made)(using
         TestTx.fake
       )
       val tools = new Counting
@@ -207,8 +208,8 @@ object ServerTests extends TestSuite {
       val secret = ujson.Obj("text" -> "the secret plan")
       val failed = request(0, api).copy(arguments = secret)
       val thrown = request(1, api).copy(arguments = secret)
-      edges.dispatch(Vector(failed, thrown), grit.core.store.Tx.classification(using TestTx.fake))(
-        using TestTx.fake
+      edges.dispatch(Vector(failed, thrown))(using
+        TestTx.fake
       )
       val tools = new Tools {
         def run(route: Route, q: ToolRequest, said: String => Unit): Outcome =
@@ -227,7 +228,7 @@ object ServerTests extends TestSuite {
     test("what a run's tools say reaches what the server says, named by the request's slot") {
       val edges = new InMemoryEdges
       val q = request(0, api)
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val tools = new Tools {
@@ -249,7 +250,7 @@ object ServerTests extends TestSuite {
       Vector(thread, within).map { at =>
         val edges = new InMemoryEdges
         val q = request(0, at)
-        edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+        edges.dispatch(Vector(q))(using
           TestTx.fake
         )
         val tools = new Counting
@@ -260,7 +261,7 @@ object ServerTests extends TestSuite {
     test("a request another edge claimed first is not run here") {
       val edges = new InMemoryEdges
       val q = request(0, api)
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       edges.desk(Set(api)).claim(q) ==> Right(true)
@@ -272,7 +273,7 @@ object ServerTests extends TestSuite {
     test("an orphan declared Rerun is run once more by the edge that finds it") {
       val edges = new InMemoryEdges
       val q = request(0, api, Retry.Rerun)
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val dead = edges.desk(Set(api))
@@ -290,7 +291,7 @@ object ServerTests extends TestSuite {
     test("an orphan declared Interrupt is answered Interrupted, and never run") {
       val edges = new InMemoryEdges
       val q = request(0, api, Retry.Interrupt)
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val dead = edges.desk(Set(api))
@@ -305,7 +306,7 @@ object ServerTests extends TestSuite {
       val edges = new InMemoryEdges
       val q = request(0, repo.place)
       edges.originates(q.conversation, Origin.Work(repo, run))
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       new Server(edges.desk(Set(repo.place)), new Counting, reads, inline, quiet).pass() ==> 1
@@ -321,7 +322,7 @@ object ServerTests extends TestSuite {
         q.conversation,
         Origin.Tui(Directory.of("/work/api").getOrElse(throw new java.lang.AssertionError()), "s")
       )
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val tools = new Counting
@@ -333,7 +334,7 @@ object ServerTests extends TestSuite {
       val edges = new InMemoryEdges
       val q = request(0, repo.place)
       edges.originates(q.conversation, Origin.Work(repo, run))
-      edges.dispatch(Vector(q), grit.core.store.Tx.classification(using TestTx.fake))(using
+      edges.dispatch(Vector(q))(using
         TestTx.fake
       )
       val tools = new Counting

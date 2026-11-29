@@ -114,7 +114,8 @@ object ConsoleEdgeTests extends TestSuite {
       Retry.Rerun,
       arguments,
       Set.empty,
-      None
+      None,
+      grit.dbos.sql.TestTx.atPublic
     )
     val route: Route = Edges
       .authorize(q, Registration(EdgeId("e"), PrincipalId.Grit, Set(q.workspace)), None)

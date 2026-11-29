@@ -113,6 +113,28 @@ object ClearedClassifierTests extends TestSuite {
       (asked, inner.calls) ==> (Vector(Right(Right("jev")), Right(Right("jev"))), 2)
     }
 
+    test(
+      "asked about a call made at a classification, a classifier is cleared only when its service is for it, else Uncleared at it and not called"
+    ) {
+      val inner = new Counting
+      val cleared = ClearedClassifier.of(jev, inner)
+      val restricted = Label.at(Level.Restricted)
+      val asked = Vector(internal, restricted, Label.Unmapped).map(l =>
+        cleared.at(TestTx.classified(l), visibility.clearances) match {
+          case Right(c) => Right(c.ask(Note("x"), urgent).map(_.model))
+          case Left(u) => Left(u)
+        }
+      )
+      (asked, inner.calls) ==> (
+        Vector(
+          Right(Right("jev")),
+          Left(grit.core.route.Uncleared(restricted)),
+          Left(grit.core.route.Uncleared(Label.Unmapped))
+        ),
+        1
+      )
+    }
+
     test("asking at exactly the label its service is cleared for calls the classifier") {
       val inner = new Counting
       val asked = ClearedClassifier.of(jev, inner).asking(routedAt(internal))

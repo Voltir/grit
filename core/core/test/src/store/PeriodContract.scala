@@ -636,9 +636,10 @@ abstract class PeriodContract extends TestSuite {
           grit.core.tool.Retry.Rerun,
           ujson.Obj("path" -> "secret.txt"),
           Set.empty,
-          None
+          None,
+          grit.dbos.sql.TestTx.atPublic
         )
-      transaction(requests.dispatch(Vector(request(t0), request(t1)), Tx.classification)) ==> Right(
+      transaction(requests.dispatch(Vector(request(t0), request(t1)))) ==> Right(
         ()
       )
       transaction(periods.purge(p1, at(100))) ==> Right(())

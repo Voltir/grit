@@ -19,6 +19,7 @@ import grit.core.visibility.{
   TestLabels,
   Visibility
 }
+import grit.dbos.sql.TestTx
 
 import utest.*
 
@@ -64,7 +65,8 @@ abstract class EdgesContract extends TestSuite {
       retry: Retry = Retry.Rerun,
       permit: Permit = Permit.Free,
       destination: Option[Place] = None,
-      of: Option[ConversationId] = None
+      of: Option[ConversationId] = None,
+      classification: Label = Label.Public
   ): ToolRequest = {
     val turn = TurnRef(of.getOrElse(conversation(name)), TurnSeq.First)
     ToolRequest(
@@ -78,7 +80,8 @@ abstract class EdgesContract extends TestSuite {
       retry,
       ujson.Obj("path" -> "a.txt"),
       Set.empty,
-      destination
+      destination,
+      TestTx.classified(classification)
     )
   }
 
@@ -101,6 +104,7 @@ abstract class EdgesContract extends TestSuite {
           slack("board") -> confidentialTrial,
           service("poster") -> Label.Public,
           service("printer") -> Label.Public,
+          service("plotter") -> Label.Public,
           service("copier") -> Label.Public,
           service("wiki") -> Label.Public,
           service("vault") -> Label.at(Level.Restricted, TestLabels.trial)
@@ -135,7 +139,7 @@ abstract class EdgesContract extends TestSuite {
     )
 
   private def dispatched(rs: ToolRequest*): Unit =
-    transaction(requests.dispatch(rs.toVector, Tx.classification)) ==> Right(())
+    transaction(requests.dispatch(rs.toVector)) ==> Right(())
 
   private def keys(
       listed: Either[DeskError, Vector[ToolRequest]]
@@ -161,14 +165,14 @@ abstract class EdgesContract extends TestSuite {
       val poster = service("poster")
       val wiki = service("wiki")
       val vault = service("vault")
-      val down = request("refused", 0, poster, destination = Some(slack("general")))
-      val unplaced = request("refused", 1, poster, destination = Some(slack("new")))
-      val untrusted = request("refused", 2, wiki)
-      val above = request("refused", 3, vault)
+      def inTrial(index: Int, at: Place, destination: Option[Place] = None) =
+        request("refused", index, at, destination = destination, classification = confidentialTrial)
+      val down = inTrial(0, poster, Some(slack("general")))
+      val unplaced = inTrial(1, poster, Some(slack("new")))
+      val untrusted = inTrial(2, wiki)
+      val above = inTrial(3, vault)
       val d = desk(Set(poster, wiki, vault))
-      inRoom(
-        requests.dispatch(Vector(down, unplaced, untrusted, above), Tx.classification)
-      ) ==> Right(())
+      inRoom(requests.dispatch(Vector(down, unplaced, untrusted, above))) ==> Right(())
       keys(d.open()) ==> Right(Vector())
       Vector(down, unplaced, untrusted, above).map(r => transaction(requests.settle(r.slot))) ==>
         Vector(
@@ -187,11 +191,17 @@ abstract class EdgesContract extends TestSuite {
       // The turn was routed confidential; what its transaction knows now is public, which may
       // send to either.
       val copier = service("copier")
-      val sent = request("locked", 0, copier)
-      val written = request("locked", 1, copier, destination = Some(slack("general")))
+      val sent = request("locked", 0, copier, classification = confidentialTrial)
+      val written = request(
+        "locked",
+        1,
+        copier,
+        destination = Some(slack("general")),
+        classification = confidentialTrial
+      )
       val d = desk(Set(copier))
       transaction(Clearance.of(Label.Public), labelled)(
-        requests.dispatch(Vector(sent, written), Tx.locked(confidentialTrial))
+        requests.dispatch(Vector(sent, written))
       ) ==> Right(())
       keys(d.open()) ==> Right(Vector())
       Vector(sent, written).map(r => transaction(requests.settle(r.slot))) ==>
@@ -202,11 +212,33 @@ abstract class EdgesContract extends TestSuite {
 
     test("a request the turn may send is open, with its destination") {
       val printer = service("printer")
-      val r = request("permitted", 0, printer, destination = Some(slack("board")))
+      val r = request(
+        "permitted",
+        0,
+        printer,
+        destination = Some(slack("board")),
+        classification = confidentialTrial
+      )
       val d = desk(Set(printer))
-      inRoom(requests.dispatch(Vector(r), Tx.classification)) ==> Right(())
+      inRoom(requests.dispatch(Vector(r))) ==> Right(())
       d.open().map(_.map(q => (q.slot.key, q.destination))) ==>
         Right(Vector((r.slot.key, Some(slack("board")))))
+    }
+
+    test("a request dispatched at a routed classification is read back by a desk at it") {
+      // Neither public nor what a request holding none reads as: the one it was made at.
+      val plotter = service("plotter")
+      val r = request(
+        "routed",
+        0,
+        plotter,
+        destination = Some(slack("board")),
+        classification = confidentialTrial
+      )
+      val d = desk(Set(plotter))
+      inRoom(requests.dispatch(Vector(r))) ==> Right(())
+      d.open().map(_.map(q => (q.slot.key, q.classification.label))) ==>
+        Right(Vector((r.slot.key, confidentialTrial)))
     }
 
     test(
@@ -217,7 +249,7 @@ abstract class EdgesContract extends TestSuite {
       val d = desk(Set(here))
       // Under the shipped labels, where a directory is public and so written to.
       transaction(Clearance.of(Label.Public), Visibility.Shipped)(
-        requests.dispatch(Vector(r), Tx.classification)
+        requests.dispatch(Vector(r))
       ) ==> Right(())
       d.open().map(_.map(q => (q.slot.key, q.destination))) ==>
         Right(Vector((r.slot.key, Some(here))))
