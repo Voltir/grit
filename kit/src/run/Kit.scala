@@ -1120,7 +1120,7 @@ object Kit {
           }
         case Left(e) => s"; today's spend could not be read: $e"
       }
-      s"daily cap $$${cap.usd}, days from midnight ${budget.zone}$unpriced"
+      s"daily cap ${Cost.cents(cap.usd)}, days from midnight ${budget.zone}$unpriced"
     }
 
   /** The dollars `link`'s ledger recorded on the day `now` falls on in `budget`'s zone, a call
