@@ -1,8 +1,8 @@
 # 0036. Integrity is a Biba lattice beside confidentiality, a turn falls to the meet of what it read, and a gated tool takes only trusted arguments
 
-Status: accepted (2026-10-13); revised (2026-10-29, 2026-11-24)
+Status: accepted (2026-10-13); revised (2026-10-29, 2026-11-24, 2026-11-30)
 
-Context: ADRs 0030–0033 label what may be *read* (Bell–LaPadula). Nothing labelled what may be
+Context: ADRs 0030, 0031, 0033 and 0071 label what may be *read* (Bell–LaPadula). Nothing labelled what may be
 *believed*: text a turn reads from a tool, a web page or a guest can steer a write out of
 grit. Layout defences failed when measured: a forged record in grit's format was
 believed however placed, on every model tried. Turned down:
@@ -24,7 +24,8 @@ Decision:
   grit; authority may set standing policy, relabel rooms and set schedules); a level is added
   or removed by that test alone. Combining takes the meet.
 - **Fixed at write (tranquility).** An inbound message takes its author's level (member if
-  attested in a realm, else outside; authority for an administrator or steward, in their
+  attested in a realm, a program the realm installed as a full member is (ADR 0071), else
+  outside; authority for an administrator or steward, in their
   compartments), met with its room's cap in the entries insert, which no caller skips. A
   deployment caps (`Cap`) what is said at a place and every place within it no deeper cap
   covers: a room, service or repository. A tool result is believed per item: its service's

@@ -2,7 +2,7 @@ package grit.core.identity
 
 /** How one source names someone, keyed by its realm and the source's stable id
   * (`slack:T0123/U0456`), or [[Account.Local]] or [[Account.Grit]]. Evidence of who wrote
-  * something, not of who they are: one person may hold several (ADR 0032). Never an email
+  * something, not of who they are: one person may hold several (ADR 0071). Never an email
   * address, which is a claim a realm attests about an account ([[Standing]]).
   */
 opaque type Account = String

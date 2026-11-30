@@ -43,7 +43,7 @@ enum Origin {
     * its room is spelled by the account (`direct:{namespace}/{name}`), its edge is the one
     * named for the account's namespace (`slack`), its asker is that person whoever wrote a
     * turn's first entry, and it is labelled at their clearance as each transaction resolves it
-    * (ADR 0032). Only for an account whose source never reissues its ids (a Slack user id, not
+    * (ADR 0071). Only for an account whose source never reissues its ids (a Slack user id, not
     * an email address): a reissued id would give its new holder this room and all said in it.
     */
   case Direct(account: Account.Sourced, thread: String)

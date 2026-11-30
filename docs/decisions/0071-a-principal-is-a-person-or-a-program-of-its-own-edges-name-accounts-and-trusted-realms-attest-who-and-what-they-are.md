@@ -1,6 +1,6 @@
-# 0032. A principal is a person; edges name accounts, and trusted realms attest who they are
+# 0071. A principal is a person or a program of its own; edges name accounts, and trusted realms attest who and what they are
 
-Status: accepted (2026-10-07); revised (2026-10-31)
+Status: accepted (2026-11-30)
 
 Context: ADR 0030 clears a person by the grants of their groups. Each edge enrolled the people
 it saw under its own name for them, so one person with a chat account and a directory account
@@ -8,22 +8,33 @@ was two principals, granted twice. Linking accounts fixes that, and is also how 
 could be raised by mistake: a wrong link gives one person another's grants. A deployment
 declaring its people in code was tried and dropped (a hand-kept directory). Identity systems that link accounts safely do so only on an email
 that is verified, from a trusted provider, in a domain the organisation owns, and attach
-accounts rather than merge people.
+accounts rather than merge people. Programs write where people talk too, more of them over
+time: a reporting script posting through its own chat app, read and asked about by the people
+there. Dropping their words left grit blind to what people asked it about. Fetching only the
+one message a person asks about was turned down: a program is heard as another speaker is.
 
 Decision:
 
 - **grit delegates authentication to the realms a deployment trusts, and keeps
   authorisation**: groups and grants are the deployment's, and clearance is computed in core.
 - **An account is how one source names someone**, keyed by its realm and the source's stable
-  id; a principal is a person, or grit. Edges name accounts, never principals; an email address
-  is never an account; services are never principals (ADR 0031). What a person wrote is kept by
-  the account it came through, never rewritten, and who that person is is read whenever needed.
+  id; a principal is a person, a program of its own, or grit. Edges name accounts, never
+  principals; an email address is never an account; services are never principals (ADR 0031).
+  What a person or program wrote is kept by the account it came through, never rewritten, and
+  who wrote it is read whenever needed.
 - **Every account is first a person of its own, its home**, holding no other account.
 - **A trusted realm is attested by the one attester the deployment names for it**, which need
   not be where people talk (a chat workspace, a directory, an identity provider). It says of
   each account whether it is a full member (`Standing.Full`, not a guest, a member of another
-  organisation, a bot, invited, suspended or deactivated) and the email its source verified. The
-  attester reports; core decides what it means.
+  organisation, invited, suspended or deactivated), a program the realm installed
+  (`Standing.Automated`, such as a chat app), or neither (`Standing.Outside`, as another
+  organisation's app is), and the email its source verified. The attester reports; core decides
+  what it means.
+- **A program is a principal as a person is**: answered, triaged and capped the same. Its words
+  are believed at member while a trusted realm attests it installed it, else outside
+  (`Tx.integrityOf`, ADR 0036), and a window names it with "(an app)" after its name. It is
+  cleared for nothing and holds no authority: groups take in a realm's full members alone, and
+  only a full member is vouched.
 - **Core alone decides when a source is asked**: before each message an account writes, when
   the source reports a change, and once its last answer is a day old. Nothing ends an
   attestation by its age. A source that cannot be asked keeps its last word, with an alarm
@@ -71,4 +82,10 @@ Consequences:
   holder and the administrator who linked it, never on who shared with it.
 - A deployment can clear every full member of a workspace with one group and one grant.
 - A clearance that falls leaves a direct message's earlier threads unread, never relabelled.
+- A program's words are read for what they are, its own realm's believed as a member's; one
+  another organisation installed, or one under a realm no longer trusted, is read at outside and
+  named as its account is, unmarked. A realm's administrators can install a program that
+  writes at member, as they can mint a member.
+- Not decided here: caps per principal (a program spends from the same caps as a person), and
+  a relay declaration for a program that posts what others wrote, to be read at untrusted.
 - Enforced by `IdentitiesTests` and `IdentitiesLiveTests`.

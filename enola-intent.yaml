@@ -778,7 +778,7 @@ rules:
     because: "grit.dbos.internal's TrialRows keeps the bench's trials and prunes the blobs no transcript names; only grit.dbos and the eval harness, whose bench it is, may name it"
 
   # -------------------------------------------------------------------------------------
-  # 1i. Only grit.dbos makes a principal's id from text (ADR 0032): a person's id is the
+  # 1i. Only grit.dbos makes a principal's id from text (ADR 0071): a person's id is the
   # store's, made when it first sees one of their accounts. PrincipalId has no apply, so an
   # edge cannot write `PrincipalId("slack:…")` and pass an account off as a person; it names
   # the account instead, and only the store, through PrincipalIds, says whose it is.
@@ -792,7 +792,7 @@ rules:
     forbid_name: outside-dbos
     pattern: "* -> grit.core.id.PrincipalIds"
     mode: strict
-    because: "ADR 0032: a person's id is the store's alone; an edge names accounts, and only grit.dbos makes a PrincipalId from text"
+    because: "ADR 0071: a person's id is the store's alone; an edge names accounts, and only grit.dbos makes a PrincipalId from text"
 
   # -------------------------------------------------------------------------------------
   # 1j. Only grit.turn, grit.act and grit.kit make integrity-carrying values from raw ones

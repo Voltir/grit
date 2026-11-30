@@ -27,7 +27,7 @@ final case class Pending[P <: caps.Pure](now: Instant, schedules: Vector[Request
   * turn's reply is posted, through the edge its conversation came by ([[Report.Posted]],
   * [[grit.core.store.Origin.edge]]); kept under the id its call makes
   * ([[grit.core.id.ScheduleId.asked]]); and the asker's to list and cancel. The asker is
-  * the person that message's account is now (ADR 0032); while a trusted realm links that
+  * the person that message's account is now (ADR 0071); while a trusted realm links that
   * account to an email's person, what was asked through it before, kept for its home, is listed,
   * cancelled and capped through it beside the person's own. A desk holds
   * its plugin's job names, and refuses a booking of any other job with

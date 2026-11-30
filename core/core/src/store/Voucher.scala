@@ -4,7 +4,7 @@ import scala.concurrent.duration.FiniteDuration
 
 import grit.core.identity.{Account, Realm, Vouched}
 
-/** The right to record what trusted realms' sources say of their accounts (ADR 0032), for the
+/** The right to record what trusted realms' sources say of their accounts (ADR 0071), for the
   * realms a deployment trusts one attester to answer for
   * ([[grit.core.identity.Identities.realmsOf]]).
   */

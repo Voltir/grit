@@ -2,7 +2,7 @@ package grit.app.config
 
 import grit.core.identity.Domain
 
-/** The email domains the reference deployment claims as its own (ADR 0032), as a person sets
+/** The email domains the reference deployment claims as its own (ADR 0071), as a person sets
   * them: `GRIT_CLAIMED_DOMAINS`.
   */
 object Claimed {

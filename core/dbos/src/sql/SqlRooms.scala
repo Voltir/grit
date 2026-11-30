@@ -3,7 +3,7 @@ package grit.dbos.sql
 import grit.core.store.{Origin, StoreError, Tx}
 import grit.core.visibility.Label
 
-/** The label a conversation is created at (ADR 0030, 0032): the one rule every creation of a
+/** The label a conversation is created at (ADR 0030, 0071): the one rule every creation of a
   * conversation in this module calls.
   */
 private[dbos] object SqlRooms {

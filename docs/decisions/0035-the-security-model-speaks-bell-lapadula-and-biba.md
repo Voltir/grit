@@ -2,7 +2,7 @@
 
 Status: accepted (2026-10-13); revised (2026-10-16)
 
-Context: ADRs 0030–0033 built a Bell–LaPadula lattice but named much of it in grit's own words:
+Context: ADRs 0030, 0031, 0033 and 0071 built a Bell–LaPadula lattice but named much of it in grit's own words:
 a clearance's `floor`, a service `trusted with` a label, transactions that are `maintaining`.
 Integrity, the second axis, has a standard model too (Biba, ADR 0036). Keeping a private
 vocabulary was the alternative: it reads naturally inside grit, but every reader has to learn

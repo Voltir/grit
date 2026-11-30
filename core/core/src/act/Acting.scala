@@ -11,7 +11,7 @@ import grit.core.visibility.{Integrity, Subject}
   * moves belong to `turn`: their spend is recorded under its conversation, their requests are
   * made from it, and an edge rings its workflow. What its transactions read, and the least
   * label they write at, are each transaction's clearance, resolved as it opens for [[subject]]
-  * (ADR 0030, 0032). `actsFor` is whom its requests record; `allowance`, what its asks may
+  * (ADR 0030, 0071). `actsFor` is whom its requests record; `allowance`, what its asks may
   * spend; `gates`, what becomes of a call whose tool asks a person first; `integrity`, what its
   * run starts believed at (ADR 0036): its schedule's ([[grit.core.job.Schedule.integrity]]).
   */

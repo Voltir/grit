@@ -3,7 +3,7 @@ package grit.core.visibility
 import grit.core.identity.{Account, Evidence, Membership, Realm}
 
 /** What a person asking in a room labelled `room` is told of why they read what they read
-  * ([[grit.core.store.Tx.explain]], ADR 0032), naming nothing `room` does not dominate:
+  * ([[grit.core.store.Tx.explain]], ADR 0071), naming nothing `room` does not dominate:
   * `beyond`, what a turn there reads outside the room (`room` met with the asker's clearance,
   * [[Clearance.inRoom]]); `asker`, who they are taken to be; and `groups`, each group they are in
   * whose grant `room` dominates, in the deployment's order. Asked in a direct message, whose

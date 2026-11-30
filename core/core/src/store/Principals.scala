@@ -7,7 +7,7 @@ import grit.core.identity.Account
 
 /** The accounts actions come through, and the names they go by; and whose names a window
   * shows on the inbound entries they wrote. An account is a person of its own until a trusted
-  * realm attests it an email the deployment claims (ADR 0032).
+  * realm attests it an email the deployment claims (ADR 0071).
   */
 trait Principals {
 

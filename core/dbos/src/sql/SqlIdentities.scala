@@ -6,7 +6,7 @@ import grit.core.id.PrincipalIds
 import grit.core.identity.{Account, Evidence, Held, Membership, Principal}
 import grit.core.store.{StoreError, Tx}
 
-/** Accounts as `grit.identities` keeps them (ADR 0032): each one an action came through, and its
+/** Accounts as `grit.identities` keeps them (ADR 0071): each one an action came through, and its
   * home; who each is now is `grit.links`'s to say.
   */
 private[dbos] object SqlIdentities {

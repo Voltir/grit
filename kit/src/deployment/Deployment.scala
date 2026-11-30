@@ -495,7 +495,7 @@ enum DeploymentRefusal {
   * declares itself beside its plugins' (ADR 0029), and `allJobs` every job, its plugins' and
   * its own, by name, as its runs find them; `visibility`, who may see what (ADR 0030);
   * `identities`, the attester it trusts for each realm and the email domains it claims (ADR
-  * 0032); `files`, how long its file area keeps a file and how much (ADR 0045); `formats`,
+  * 0071); `files`, how long its file area keeps a file and how much (ADR 0045); `formats`,
   * what every file kept there is read with, by an edge that puts it and by `file_read` alike
   * (ADR 0044); `repositories`, the clones its coding subagents work in, and `hosted`, those
   * a coding type works in, each on its machine; `machines`, which machine runs each

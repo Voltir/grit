@@ -210,7 +210,7 @@ unmapped one is written to by no one.
 
 A conversation takes its room's label when it is created and keeps it, whatever the
 deployment declares later; a job's run takes its schedule's. A direct message is the
-exception ([ADR 0032](decisions/0032-a-principal-is-a-person-edges-name-accounts-and-trusted-realms-attest-who-they-are.md)):
+exception ([ADR 0071](decisions/0071-a-principal-is-a-person-or-a-program-of-its-own-edges-name-accounts-and-trusted-realms-attest-who-and-what-they-are.md)):
 its room, `direct:{namespace}/{name}`, is one person's, spelled by their account; `rooms`
 may not label it (`Visibility.of` refuses a room declared within `direct`). Its conversation
 is created at that person's clearance, read at most at their clearance now, and what is said
@@ -219,7 +219,7 @@ compartments each start declared: a start may add some, but one that drops or re
 compartment the database ran under does not open, and says which, since a label
 holding it could then be read by a clearance that could not read it before.
 
-**Identities** ([ADR 0032](decisions/0032-a-principal-is-a-person-edges-name-accounts-and-trusted-realms-attest-who-they-are.md)).
+**Identities** ([ADR 0071](decisions/0071-a-principal-is-a-person-or-a-program-of-its-own-edges-name-accounts-and-trusted-realms-attest-who-and-what-they-are.md)).
 A deployment declares no people. It says which sources it trusts to say who their accounts
 are, and grit keeps who is whom from what they say. This is injected beside its visibility,
 `Deployment.of(identities = …)`, an `Identities` built by `Identities.of`, which refuses a

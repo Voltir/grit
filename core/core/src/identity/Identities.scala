@@ -8,7 +8,7 @@ import grit.core.id.AttesterName
   */
 final case class Vouching(attester: AttesterName, realm: Realm)
 
-/** How a deployment identifies people (ADR 0032): for each realm it trusts, the one attester
+/** How a deployment identifies people (ADR 0071): for each realm it trusts, the one attester
   * that answers for it; and the email domains it claims as its own, whose addresses alone link
   * a trusted realm's accounts into one person. With none claimed, nothing links by email, and a
   * realm's word that an account is a full member still counts.

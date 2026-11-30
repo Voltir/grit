@@ -78,7 +78,7 @@ In dependency order:
     read for the review's place (`Subject.Room`), its prompt links a conversation it names by
     its thread when the thread is this workspace's, and it is posted and kept only while the
     place is written at a label dominating the document's, rechecked as it is posted.
-  - **Attesting** (ADR 0032): the edge is its workspace's attester. An author is attested
+  - **Attesting** (ADR 0071): the edge is its workspace's attester. An author is attested
     through core's `Attesting.before` unless Slack answered for them within a minute; one Slack
     cannot answer for and never has is not recorded, so Slack sends the message again, and a
     backfill stops there. A change Slack reports to a user asks Slack again
@@ -107,7 +107,7 @@ In dependency order:
 **Direct messages.** A person's message in their direct message with grit's bot is recorded
 as a mention is, as a turn of its thread's conversation in their
 direct room (`Origin.Direct`), which is labelled at their clearance and read only there (ADR
-0032); a message in a thread begun when they were cleared for more is answered once with
+0071); a message in a thread begun when they were cleared for more is answered once with
 `InboxError.SealedReply` and not recorded. Group direct messages are not heard, and direct
 messages are never backfilled. App Home's Messages tab must be on, with "Allow users to send
 messages", or no one can write to the bot.

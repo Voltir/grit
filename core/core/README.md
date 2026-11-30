@@ -28,7 +28,7 @@ In dependency order, each with the core packages it imports:
   nothing in core.
 - **`occasion`**: a job's ground for grit to post unasked at a room's top level (ADR 0067), and
   the key it is posted at most once under. ← `id`, `place`
-- **`identity`**: who someone is across sources (ADR 0032): accounts, the realms that name them,
+- **`identity`**: who someone is across sources (ADR 0071): accounts, the realms that name them,
   what a trusted realm attests, and the person the store resolves them to. An account is never
   an email address. ← `id`
 - **`model`**: what grit knows about models, as data: the catalog, the settings a call is made
@@ -159,7 +159,7 @@ In dependency order, each with the core packages it imports:
   grit, each kept with its audit row, under one rule over what a change raises, lowers and
   removes; a place a service shares is labelled from any room (`Command.At`), named as the
   deployment's `PlaceNames` read a person's words. ← `place`, `identity`, `model`, `visibility`, `store`
-- **`edge`**: what an edge and the engine share (ADRs 0002, 0017, 0021, 0032): served edges,
+- **`edge`**: what an edge and the engine share (ADRs 0002, 0017, 0021, 0071): served edges,
   attesting, joins, deliveries, tool requests, a turn's reply read back, and an outside
   harness's adapter (ADR 0062). Named for the same idea as the `grit.edge`
   module: this package is the types every side agrees on, that module the loop an edge runs

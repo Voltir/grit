@@ -18,7 +18,7 @@ enum Asked {
   case Unreached(why: String)
 }
 
-/** A source a deployment trusts to say who a realm's accounts are (ADR 0032): a chat
+/** A source a deployment trusts to say who a realm's accounts are (ADR 0071): a chat
   * workspace's members, a company directory, a login's identity provider. It reports what the
   * source states and decides nothing: [[Attesting]] decides when it is asked, and which emails
   * count. The edge that attests a realm implements it, as its own source.
@@ -39,7 +39,7 @@ trait RealmSource {
 }
 
 /** grit's rules for asking trusted realms' sources who their accounts are, and for recording
-  * each answer (ADR 0032), for the realms `voucher` records. What a source said stands until it
+  * each answer (ADR 0071), for the realms `voucher` records. What a source said stands until it
   * says otherwise, or until the deployment's start withdraws its trust; its age, by the
   * database's clock, only makes it due to be asked again. Each answer is recorded in a
   * transaction of its own, written with `jot`, so no two accounts' locks are ever held at once,

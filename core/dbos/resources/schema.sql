@@ -275,7 +275,7 @@ CREATE TABLE IF NOT EXISTS grit.engine_starts (
 );
 
 -- Who actions are done for (grit.core.id.PrincipalId): a person, under an id minted here
--- (uuidv7), or grit itself; `local` is the person the local edge acts for (ADR 0032). A person
+-- (uuidv7), or grit itself; `local` is the person the local edge acts for (ADR 0071). A person
 -- is one account's home (grit.identities) or one claimed email's person (grit.emails). Other
 -- tables name a principal here, never by a free string.
 -- Retention: kept; deleted by nothing (parked: forgetting a person). One row per account seen,
@@ -315,7 +315,7 @@ CREATE INDEX IF NOT EXISTS idx_identities_account_prefix
 INSERT INTO grit.identities (account, home) VALUES ('local', 'local'), ('grit', 'grit')
     ON CONFLICT (account) DO NOTHING;
 
--- The person of each claimed address a trusted realm has attested (ADR 0032): minted the first
+-- The person of each claimed address a trusted realm has attested (ADR 0071): minted the first
 -- time any realm attests it, under an advisory lock on the address, and every account whose
 -- attestation holds it is that person. Holds PII (`email`).
 -- Retention: kept; never cleared, even once no attestation holds the address (parked:
@@ -420,7 +420,7 @@ CREATE TABLE IF NOT EXISTS grit.rooms (
 );
 
 -- People added to a group through grit (`clear @person for <compartment>`), by account
--- (ADR 0032). Counted only while the deployment declares the group; never toward its
+-- (ADR 0071). Counted only while the deployment declares the group; never toward its
 -- administrators group (Visibility.of refuses one that is a compartment's own). Every
 -- transaction reads every row when it opens (SqlRecorded). Holds PII (`account`).
 -- Retention: kept until removed (`remove`): one row per person per compartment group; tens.

@@ -75,7 +75,7 @@ object Tx {
 
   /** The label conversations in `room` are created at now, in this order: a direct message's
     * room ([[Place.direct]]) [[grit.core.visibility.Compartments.top]], since its person's
-    * clearance needs the opener (ADR 0032); the label set for it through grit; otherwise what
+    * clearance needs the opener (ADR 0071); the label set for it through grit; otherwise what
     * the deployment's labeller gives it as a [[Room]] with its reported access ([[access]]). A
     * compartment not declared is kept at unmapped ([[grit.core.visibility.Label.Unmapped]]) instead.
     * Conversations already created keep theirs.

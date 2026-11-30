@@ -34,7 +34,7 @@ object GroupName {
 
 /** People a deployment groups together: the `accounts` sources know them by, and the `realms`
   * whose full members it takes in. A person is in it through any account linked to them that
-  * it names, or any that a realm it names vouches a full member now (ADR 0032).
+  * it names, or any that a realm it names vouches a full member now (ADR 0071).
   */
 final case class Group(name: GroupName, accounts: Set[Account], realms: Set[Realm] = Set.empty)
 

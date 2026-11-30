@@ -17,7 +17,7 @@ import grit.core.identity.{
 }
 import grit.core.store.{LastWord, Linking, StoreError, Tx, Voucher}
 
-/** [[Voucher]] over `grit.attestations`, `grit.emails` and `grit.identities` (ADR 0032), for
+/** [[Voucher]] over `grit.attestations`, `grit.emails` and `grit.identities` (ADR 0071), for
   * `realms`, keeping an email only in one of `domains`, and saying each change's clearances as
   * the transaction it runs in clears people ([[Tx.clearanceOf]]). A vouching that keeps an
   * email takes that email's lock before it touches the account's row, always, so two vouchings

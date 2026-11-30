@@ -31,7 +31,7 @@ Decision:
   model call, labelled and digested. The typed reply is read from the recorded reply on every
   run. A judgment is always a classifier's, never a model's structured reply posing as one.
 - **Every move is made under an acting value** (`Acting`): its turn, for whom every transaction
-  is opened, so clearance is resolved as each opens (ADRs 0030, 0032) and never carried; whom
+  is opened, so clearance is resolved as each opens (ADRs 0030, 0071) and never carried; whom
   its requests record; its allowance; its gates. It is data, not a capability. A turn acts for
   its asker, who approves its gated calls. A job's run acts at its schedule's clearance and for
   its schedule's principal, each ask admitted against the daily cap, no gated call sent. A
