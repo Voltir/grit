@@ -324,6 +324,20 @@ final class SqlInbox(
     } catch { case NonFatal(e) => Left(SqlInbox.unavailable(e)) }
 
   def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity
+  ): Either[InboxError, TurnRef] = {
+    val now = clock.now()
+    inTransaction(recorder.spawned(origin, by, agent, brief, spendCap, believed, now))
+      .flatMap(identity)
+      .flatMap(turn => startTurn(turn).map(_ => turn))
+  }
+
+  def spawned(
       origin: Origin.Spawned,
       agent: AgentType,
       brief: String,

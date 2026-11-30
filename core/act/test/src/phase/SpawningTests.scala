@@ -99,6 +99,14 @@ object SpawningTests extends TestSuite {
 
     val spawns: SpawnInbox^{this} = new SpawnInbox {
       def spawned(
+          origin: Origin.Work,
+          by: Account,
+          agent: AgentType,
+          brief: String,
+          spendCap: SpendCap,
+          believed: Integrity
+      ): Either[InboxError, TurnRef] = inbox.spawned(origin, by, agent, brief, spendCap, believed)
+      def spawned(
           origin: Origin.Spawned,
           agent: AgentType,
           brief: String,

@@ -95,6 +95,22 @@ final class Rehearsing private (
           .flatMap(identity)
       )
 
+  /** `origin`'s run recorded as [[grit.core.inbox.SpawnInbox.spawned]] records it, in this
+    * session, and handed to its runner as [[startTurn]] hands a turn.
+    */
+  def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity
+  ): Either[InboxError, TurnRef] =
+    maintained(recorder.spawned(origin, by, agent, brief, spendCap, believed, clock.now())).left
+      .map(InboxError.stored)
+      .flatMap(identity)
+      .flatMap(turn => startTurn(turn).map(_ => turn))
+
   /** `origin`'s child recorded as [[grit.core.inbox.SpawnInbox.spawned]] records it, in this
     * session, and handed to its runner as [[startTurn]] hands a turn.
     */

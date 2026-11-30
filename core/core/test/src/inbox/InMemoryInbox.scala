@@ -625,6 +625,51 @@ final class InMemoryInbox(
     }
 
   def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity
+  ): Either[InboxError, TurnRef] =
+    if (down) unavailable
+    else
+      inTx {
+        // Begun when its first entry is `by`'s spawn note, else taken: a rerun records nothing.
+        found(origin).flatMap(
+          _.fold[Either[StoreError, Boolean]](Right(true))(c =>
+            entries
+              .at(c.id, Vector(EntrySeq.First))
+              .map(_.headOption match {
+                case None => true
+                case Some(first) =>
+                  first.id == InboundId.of(c.id, SpawnSource) &&
+                  principals.author(first.id).contains(by)
+              })
+          )
+        )
+      }.left
+        .map(InboxError.stored)
+        .flatMap {
+          case false => Left(InboxError.Invalid(InboxError.Taken))
+          case true =>
+            recorded(
+              origin,
+              SpawnSource,
+              Payload.Spawn(agent, brief, spendCap),
+              by,
+              labelOf(origin),
+              Some(believed),
+              java.time.Instant.EPOCH,
+              capped = true,
+              None
+            ).flatMap(turn => startTurn(turn).map(_ => turn))
+        }
+
+  /** The source a spawn note is recorded under. */
+  private val SpawnSource = SourceId("spawn")
+
+  def spawned(
       origin: Origin.Spawned,
       agent: AgentType,
       brief: String,

@@ -113,6 +113,14 @@ object TurnDelegateTests extends TestSuite {
 
     val spawns: SpawnInbox^{this} = new SpawnInbox {
       def spawned(
+          o: Origin.Work,
+          by: Account,
+          agent: AgentType,
+          brief: String,
+          spendCap: SpendCap,
+          believed: Integrity
+      ): Either[InboxError, TurnRef] = inbox.spawned(o, by, agent, brief, spendCap, believed)
+      def spawned(
           o: Origin.Spawned,
           agent: AgentType,
           brief: String,

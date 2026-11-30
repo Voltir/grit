@@ -226,7 +226,7 @@ object Spawning {
       Made.Unmade(_),
       name =>
         inbox.spawned(
-          Origin.Spawned(r.call.turn, name, n.within),
+          new Origin.Spawned(r.call.turn, name, n.within),
           r.agent,
           r.brief,
           n.cap,

@@ -70,6 +70,23 @@ trait SpawnInbox extends caps.SharedCapability {
       classification: Label
   ): Either[InboxError, TurnRef]
 
+  /** Records `brief` as grit's note beginning the first turn of `origin`'s new conversation, a
+    * run of work no turn spawned, written through `by`, so it answers `by`'s person; its
+    * conversation at its repository's label, the brief believed at `believed`, run as `agent`,
+    * held to `spendCap`; and starts it. A rerun returns the same turn: `origin`'s place is the
+    * key. [[InboxError.OverCap]] as [[Inbox.ingest]] refuses; [[InboxError.Invalid]] of
+    * [[InboxError.Taken]] when `origin`'s conversation was begun otherwise, or through another
+    * account. A refusal records nothing.
+    */
+  def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity
+  ): Either[InboxError, TurnRef]
+
   /** How `child` ended, from its workflow alone; `None` until it has. Its reply is not read. */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]]
 
@@ -329,6 +346,11 @@ object InboxError {
 
   /** Why [[SpawnInbox.spawned]] refuses a child whose parent's first entry no account wrote. */
   val Unwritten: String = "a child is spawned only from a turn a person's account began"
+
+  /** Why a run of work is not begun by a spawn note under a name already begun otherwise: the
+    * same words whoever holds it, so they never say who does.
+    */
+  val Taken: String = "a run of that name was begun otherwise: name another run"
 
   /** Why `by` may not answer the gated call `call` of `workflow`'s turn, whose entries are
     * `entries`, as its transaction reads them, and whose asker is `asker`, at `now`, as

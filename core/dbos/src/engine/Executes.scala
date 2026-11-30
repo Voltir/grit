@@ -10,6 +10,7 @@ import grit.core.clock.Clock
 import grit.core.durable.Durable
 import grit.core.host.{Machines, ProcessIdentity}
 import grit.core.id.{AgentType, PluginName, TurnRef, WorkflowId}
+import grit.core.identity.Account
 import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.occasion.Occasion
@@ -54,6 +55,17 @@ private[engine] abstract class Executing(
     dating: Clock^
 ) extends Linked(config, pool, identity, metering, visibility, machines, dating),
       Executes {
+
+  /** [[grit.core.inbox.SpawnInbox.spawned]], through this executor's inbox. */
+  def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity
+  ): Either[InboxError, TurnRef] =
+    sqlInbox.spawned(origin, by, agent, brief, spendCap, believed)
 
   /** [[grit.core.inbox.SpawnInbox.spawned]], through this executor's inbox. */
   def spawned(

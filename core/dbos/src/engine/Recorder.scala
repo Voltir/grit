@@ -219,6 +219,57 @@ private[engine] final class Recorder(
       )
     } yield first.zip(wrote)
 
+  /** A run of work's root recorded at `at` as [[grit.core.inbox.SpawnInbox.spawned]] says,
+    * through `by`, believed at `believed`, and refused as it says, before its conversation is
+    * made.
+    */
+  def spawned(
+      origin: Origin.Work,
+      by: Account,
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      believed: Integrity,
+      at: Instant
+  )(using Tx^): Either[StoreError, Either[InboxError, TurnRef]] =
+    for {
+      known <- conversations.find(origin)
+      // Begun when its first entry is `by`'s spawn note; any other first entry has taken it.
+      begun <- known.fold[Either[StoreError, Boolean]](Right(true))(c =>
+        entries
+          .at(c.id, Vector(EntrySeq.First))
+          .flatMap(_.headOption match {
+            case None => Right(true)
+            case Some(first) if first.id != InboundId.of(c.id, Recorder.SpawnSource) => Right(false)
+            case Some(first) =>
+              firstOf(TurnRef(c.id, first.turnSeq))
+                .flatMap(
+                  _.fold(Right(None))((_, account) => SqlIdentities.read(account).map(Some(_)))
+                )
+                .map(_.contains(by))
+          })
+      )
+      label <- known.fold(roomOf(origin))(c => Right(c.label))
+      // Refused before its conversation is made, so a refusal records nothing.
+      over <- known.fold(overCapAt(at))(_ => Right(None))
+      turn <- (begun, over) match {
+        case (false, _) => Right(Left(InboxError.Invalid(InboxError.Taken)))
+        case (true, Some(refused)) => Right(Left(refused))
+        case (true, None) =>
+          recorded(
+            origin,
+            Recorder.SpawnSource,
+            Payload.Spawn(agent, brief, spendCap),
+            by,
+            label,
+            Some(believed),
+            at,
+            capped = true,
+            None
+          )
+      }
+    } yield turn
+
   /** A spawned child's root recorded at `at` as [[grit.core.inbox.SpawnInbox.spawned]] says,
     * through the account that wrote its parent's first entry, believed at `believed`, and
     * refused as it says, before its conversation is made.

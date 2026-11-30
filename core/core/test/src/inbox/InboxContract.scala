@@ -26,7 +26,7 @@ import grit.core.job.{Declared, Ending, Schedule, Slot, SlotRule}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.occasion.{Occasion, OccasionBrief, OccasionKey, TestOccasions}
 import grit.core.period.{Period, PeriodState}
-import grit.core.place.{Place, WorkName}
+import grit.core.place.{Place, Repository, WorkName}
 import grit.core.speech.{Reach, ReplyTo}
 import grit.core.spend.{Budget, DailyCap}
 import grit.core.store.CheckoutState.Unread
@@ -1362,6 +1362,116 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
+      "a run of work's note is recorded once, through the account starting it, at its repository's label, and started; a rerun gives the same turn"
+    ) {
+      val work = InboxContract.work("recorded_run", "w-recorded")
+      val kept = InboxContract.work("kept_run", "w-kept")
+      val visibility = (for {
+        compartments <- Compartments.of(Vector.empty).left.map(_.toString)
+        rooms <- RoomLabels
+          .of(Vector(kept.room -> Internal), Labelled.Mapped(Label.Public))
+          .left
+          .map(_.toString)
+        v <- Visibility.of(compartments, rooms, Vector.empty, Vector.empty).left.map(_.toString)
+      } yield v).fold(e => throw new java.lang.AssertionError(e), identity)
+      withInbox(Uncapped, visibility) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-recorded-run")
+        store.name(ana, "Ana")
+        def start(o: Origin.Work = work) =
+          store.spawns.spawned(
+            o,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            InboxContract.Cap,
+            Integrity.Member
+          )
+        val first = start()
+        val _ = start(kept)
+        (
+          first.map(_.turnSeq),
+          start(),
+          first.map(store.started),
+          store.written(work),
+          store.believed(work),
+          (store.labelled(work), store.labelled(kept))
+        ) ==> (
+          Right(TurnSeq.First),
+          first,
+          Right(true),
+          Vector(
+            (Payload.Spawn(InboxContract.Coder, "Fix the typo.", InboxContract.Cap), Some("Ana"))
+          ),
+          Vector(Integrity.Member),
+          (Some(Label.Public), Some(Internal))
+        )
+      }
+    }
+
+    test(
+      "a run of work begun by a message, or by another account's note, is Invalid alike, recording nothing"
+    ) {
+      withInbox(Uncapped) { (inbox, store) =>
+        val ana = TestAccounts.account("task:ana-taken-run")
+        val bo = TestAccounts.account("task:bo-taken-run")
+        val messaged = InboxContract.work("taken_run", "w-said")
+        val noted = InboxContract.work("taken_run", "w-noted")
+        def start(o: Origin.Work, by: Account) =
+          store.spawns.spawned(
+            o,
+            by,
+            InboxContract.Coder,
+            "Fix the typo.",
+            InboxContract.Cap,
+            Integrity.Member
+          )
+        val _ = inbox
+          .ingest(messaged, SourceId("w"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val _ = start(noted, ana).fold(e => throw new java.lang.AssertionError(e), identity)
+        (
+          start(messaged, ana),
+          start(noted, bo),
+          store.written(messaged).size,
+          store.written(noted).size
+        ) ==> (
+          Left(InboxError.Invalid(InboxError.Taken)),
+          Left(InboxError.Invalid(InboxError.Taken)),
+          1,
+          1
+        )
+      }
+    }
+
+    test(
+      "a run of work is refused OverCap once the day's spend reaches the cap, recording nothing"
+    ) {
+      val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
+      withInbox(Budget(ZoneOffset.UTC, Some(cap))) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-capped-run")
+        val work = InboxContract.work("capped_run", "w-capped")
+        store.spend(BigDecimal("1"))
+        (
+          store.spawns
+            .spawned(
+              work,
+              ana,
+              InboxContract.Coder,
+              "Fix the typo.",
+              InboxContract.Cap,
+              Integrity.Member
+            )
+            .left
+            .map {
+              case InboxError.OverCap(_, c, _) => c
+              case other => other
+            },
+          store.exists(work)
+        ) ==> (Left(cap), false)
+      }
+    }
+
+    test(
       "a spawned child's reply kept above the reader's clearance is Unread, never its text, and Said to a reader cleared for it; one that wrote none is Silent to either"
     ) {
       val room = TestLabels.place("task:spawned-internal")
@@ -1479,6 +1589,13 @@ object InboxContract {
   /** The spend cap every spawned child of the contract is spawned under. */
   val Cap: SpendCap =
     SpendCap.of(BigDecimal("0.05")).fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** The run of work `name` in the repository `repository`. */
+  def work(repository: String, name: String): Origin.Work =
+    (for {
+      r <- Repository.of(repository)
+      n <- WorkName.of(name)
+    } yield new Origin.Work(r, n)).fold(e => throw new java.lang.AssertionError(e), identity)
 
   /** A child of `parent`, named `name`, within `room`. */
   def child(parent: TurnRef, name: String, room: Place): Origin.Spawned =
