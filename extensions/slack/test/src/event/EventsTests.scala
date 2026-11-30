@@ -40,7 +40,8 @@ object EventsTests extends TestSuite {
       Events.read(message("1515449522.000016", "hi"), bot).map {
         case m: Event.Said => Some(m.at)
         case Event.Ignored(_) | Event.Reacted(_, _, _, _, _, _, _) | Event.UserChanged(_, _) |
-            Event.Told(_, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) | Event.Left(_, _, _) =>
+            Event.Told(_, _, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) |
+            Event.Left(_, _, _) =>
           None
       } ==> Right(Some(Instant.parse("2018-01-08T22:12:02.000016Z")))
     }
@@ -52,7 +53,8 @@ object EventsTests extends TestSuite {
         Events.read(message("2.0", "hi", extra = extra), bot).map {
           case m: Event.Said => Some(m.author)
           case Event.Ignored(_) | Event.Reacted(_, _, _, _, _, _, _) | Event.UserChanged(_, _) |
-              Event.Told(_, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) | Event.Left(_, _, _) =>
+              Event.Told(_, _, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) |
+              Event.Left(_, _, _) =>
             None
         }
       (
@@ -113,6 +115,31 @@ object EventsTests extends TestSuite {
         Right(said("7.0", "7.0", "see [file: q3.pdf] [file: Plan]", false))
       Events.read(message("7.0", "", extra = Seq("subtype" -> "file_share", files)), bot) ==>
         Right(said("7.0", "7.0", "[file: q3.pdf] [file: Plan]", false))
+    }
+
+    test(
+      "a message's blocks, attachments and files are carried as Slack sent them, when it has blocks"
+    ) {
+      val blocks = "blocks" -> ujson.Arr(ujson.Obj("type" -> "divider"))
+      val attachments = "attachments" -> ujson.Arr(ujson.Obj("text" -> "build passed"))
+      val files = "files" -> ujson.Arr(ujson.Obj("name" -> "q3.pdf"))
+      Events.read(message("7.0", "see", extra = Seq(blocks, attachments, files)), bot) ==>
+        Right(
+          Event.Said(
+            TeamId(Team),
+            TeamId(Team),
+            ChannelId("C123ABC456"),
+            Ts("7.0"),
+            Ts("7.0"),
+            UserId(Ana),
+            "see [file: q3.pdf]",
+            false,
+            Instant.ofEpochSecond(7),
+            Some(ujson.Obj(blocks, attachments, files))
+          )
+        )
+      Events.read(message("7.0", "see", extra = Seq(files)), bot) ==>
+        Right(said("7.0", "7.0", "see [file: q3.pdf]", false))
     }
 
     test(
@@ -224,7 +251,8 @@ object EventsTests extends TestSuite {
         .map {
           case m: Event.Said => Some((m.team, m.author))
           case Event.Ignored(_) | Event.Reacted(_, _, _, _, _, _, _) | Event.UserChanged(_, _) |
-              Event.Told(_, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) | Event.Left(_, _, _) =>
+              Event.Told(_, _, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) |
+              Event.Left(_, _, _) =>
             None
         } ==> Right(Some((TeamId(Team), TeamId("T0THEIRS"))))
     }

@@ -26,6 +26,7 @@ import grit.core.speech.{Rate, Reach, ReplyTo}
 import grit.core.store.{Origin, StoreError, Tx}
 import grit.core.visibility.Subject
 import grit.prose.form.{Block, Doc, Mark, Span, Text}
+import grit.prose.markdown.Markdown
 import grit.slack.client.{AppToken, BotToken, Root, Self, Slack, SocketSlack, Tag}
 import grit.slack.event.{ChannelId, Event, Events, MessageLink, TeamId, Ts, UserId}
 import grit.slack.text.{Incoming, RichText}
@@ -287,7 +288,8 @@ final class SlackEdge(
           case Right(m: Event.Said) => Some(m)
           case Right(
                 Event.Ignored(_) | Event.Reacted(_, _, _, _, _, _, _) | Event.UserChanged(_, _) |
-                Event.Told(_, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) | Event.Left(_, _, _)
+                Event.Told(_, _, _, _, _, _, _, _, _) | Event.Joined(_, _, _, _) |
+                Event.Left(_, _, _)
               ) =>
             None
           case Left(why) =>
@@ -518,17 +520,18 @@ final class SlackEdge(
     */
   private def spoken(m: Event.Said): Either[String, Option[(Account, String)]] =
     served(m.channel, m.at).flatMap { open =>
-      if (!open) Right(None) else voiced(m.author, m.user, m.text).map(Some(_))
+      if (!open) Right(None) else voiced(m.author, m.user, m.text, m.blocks).map(Some(_))
     }
 
   /** The account of `user` of `team`, checked first ([[Attesting.before]]), named as Slack
-    * names them and placed in the zone Slack places them in, when it names one; and `text`,
-    * which they wrote, in their words.
+    * names them and placed in the zone Slack places them in, when it names one; and what they
+    * wrote, `text` and `blocks` as [[Incoming.message]] reads them, in their words.
     */
   private def voiced(
       team: TeamId,
       user: UserId,
-      text: String
+      text: String,
+      blocks: Option[ujson.Value]
   ): Either[String, (Account.Sourced, String)] =
     for {
       author <- SlackAccounts.account(team, user)
@@ -537,10 +540,12 @@ final class SlackEdge(
           s"${Account.written(author)} was never attested and Slack could not be asked: $why"
         case Attesting.Unchecked.Store(e) => e.toString
       }
-      mentioned = Mentioned.findAllMatchIn(text).map(x => UserId(x.group(1))).toVector
+      // Who and which channels the blocks name too, still in Slack's form.
+      sent = text + blocks.flatMap(Incoming.blocks).fold("")(d => "\n" + Markdown.write(d))
+      mentioned = Mentioned.findAllMatchIn(sent).map(x => UserId(x.group(1))).toVector
       known = (user +: mentioned).distinct.flatMap(u => names.namedOf(u).map(u -> _)).toMap
       linked = Incoming
-        .channels(text)
+        .channels(sent)
         .collect { case (c, None) => c }
         .distinct
         .flatMap(c => names.channelNameOf(c).map(c -> _))
@@ -556,13 +561,16 @@ final class SlackEdge(
         )
         .left
         .map(_.toString)
-    } yield (author, Incoming.text(text, self.bot, known.get(_).map(_.name), linked.get))
+    } yield (
+      author,
+      Incoming.message(text, blocks, self.bot, known.get(_).map(_.name), linked.get)
+    )
 
   /** Records `m` as a turn of its thread's conversation in its author's direct room, as
     * [[receive]] says.
     */
   private def told(m: Event.Told): Either[String, Unit] =
-    voiced(m.author, m.user, m.text).flatMap { (author, text) =>
+    voiced(m.author, m.user, m.text, m.blocks).flatMap { (author, text) =>
       ingest(
         Origin.Direct(author, Ts.value(m.thread)),
         Address(m.channel, Some(m.thread), m.ts),
@@ -648,7 +656,8 @@ final class SlackEdge(
             case Right(Some(Root(Some(user), Some(Tag.Sent(key)), text))) if user == self.bot =>
               (CallSlot.read(key), Events.time(Ts.value(m.thread))) match {
                 case (Some(request), Some(at)) =>
-                  val shown = Incoming.text(text, self.bot, _ => None, _ => None)
+                  // A listed root holds no blocks: Slack's SDK model drops some.
+                  val shown = Incoming.message(text, None, self.bot, _ => None, _ => None)
                   // A thread under a channel's top level hangs under the post, a turn of it.
                   val in = origin match {
                     case Origin.Thread(team, channel, _) => Origin.Room(team, channel)

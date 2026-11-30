@@ -1,5 +1,7 @@
 package grit.slack.text
 
+import grit.prose.form.Doc
+import grit.prose.markdown.Markdown
 import grit.slack.event.{ChannelId, UserId}
 
 import utest.*
@@ -72,5 +74,148 @@ object IncomingTests extends TestSuite {
         channels
       ) ==> "> [record] closed today"
     }
+
+    test("blocks RichText writes read back as the markdown of the doc they were written from") {
+      Vector(
+        "plain, **strong**, *stressed* and `code`, a < b & c > d",
+        "one\n\ntwo",
+        "- one\n- two\n  - under two\n- three",
+        "3. three\n4. four",
+        "> quoted **words**",
+        "```\nval x = 1\nx + 1\n```",
+        "| Owner | Leads |\n|---|---|\n| Ana | 1,200 |\n| **Bo** | 3 |",
+        "above\n\n---\n\nbelow"
+      ).foreach { md =>
+        val doc = Markdown.parse(md)
+        Incoming.message("fallback", Some(posted(doc)), bot, names, channels) ==>
+          Markdown.write(doc)
+      }
+    }
+
+    test(
+      "what RichText loses: a heading reads back as a bold line, a link as Incoming.text writes it"
+    ) {
+      val doc = Markdown.parse("# Title\n\nsee [the plan](https://example.com/plan)")
+      Incoming.message("fallback", Some(posted(doc)), bot, names, channels) ==>
+        "**Title**\n\nsee the plan (https://example.com/plan)"
+    }
+
+    test("an app's report is stored as its blocks' markdown, its table's rows included") {
+      val report = ujson.read(resource("/the-report-blocks.json"))
+      Incoming.message(report("text").str, Some(report), bot, names, channels) ==>
+        Vector(
+          "**Weekly signups** on example.com: 85 from 2,879 visits, up 12% on last week.",
+          "",
+          "| Source | Visits | Signups |",
+          "|---|---|---|",
+          "| Search | 1,204 | 38 |",
+          "| Direct | 860 | 21 |",
+          "| Newsletter | 412 | 17 |",
+          "| Social | 305 | 6 |",
+          "| Referral | 98 | 3 |",
+          "",
+          "Data through Sunday & refreshed daily"
+        ).mkString("\n")
+    }
+
+    test("a person's rich text resolves its mentions and links as their text does") {
+      val raw = "<@UBOT> ask <@UANA> about <https://example.com/q3|the plan> in <#C2|ops>"
+      val said = ujson.Obj(
+        "blocks" -> ujson.Arr(
+          ujson.Obj(
+            "type" -> "rich_text",
+            "elements" -> ujson.Arr(
+              ujson.Obj(
+                "type" -> "rich_text_section",
+                "elements" -> ujson.Arr(
+                  ujson.Obj("type" -> "user", "user_id" -> "UBOT"),
+                  ujson.Obj("type" -> "text", "text" -> " ask "),
+                  ujson.Obj("type" -> "user", "user_id" -> "UANA"),
+                  ujson.Obj("type" -> "text", "text" -> " about "),
+                  ujson
+                    .Obj("type" -> "link", "url" -> "https://example.com/q3", "text" -> "the plan"),
+                  ujson.Obj("type" -> "text", "text" -> " in "),
+                  ujson.Obj("type" -> "channel", "channel_id" -> "C2")
+                )
+              )
+            )
+          )
+        )
+      )
+      val stored = Incoming.message(raw, Some(said), bot, names, channels)
+      stored ==> "ask @Ana Lima about the plan (https://example.com/q3) in #ops"
+      stored ==> Incoming.text(raw, bot, names, channels)
+    }
+
+    test("mrkdwn's bold, italic and code are read as their marks, never inside a word or a tag") {
+      val said = ujson.Obj(
+        "blocks" -> ujson.Arr(
+          ujson.Obj(
+            "type" -> "section",
+            "text" -> ujson.Obj(
+              "type" -> "mrkdwn",
+              "text" -> "*done* _soon_ `x_y` at <https://example.com/_draft_|the draft> by snake_case_name, 2*3*4"
+            )
+          )
+        )
+      )
+      Incoming.message("fallback", Some(said), bot, names, channels) ==>
+        "**done** *soon* `x_y` at the draft (https://example.com/_draft_) by snake_case_name, 2*3*4"
+    }
+
+    test("a message whose blocks hold nothing read, or that has none, is stored as its text") {
+      val image = ujson.Obj(
+        "blocks" -> ujson.Arr(
+          ujson.Obj(
+            "type" -> "image",
+            "image_url" -> "https://example.com/c.png",
+            "alt_text" -> "c"
+          )
+        )
+      )
+      Incoming.message("see <@UANA>", Some(image), bot, names, channels) ==> "see @Ana Lima"
+      Incoming.message("see <@UANA>", None, bot, names, channels) ==> "see @Ana Lima"
+    }
+
+    test("legacy attachments are read as text: pretext, a bold title, text, then fields") {
+      val said = ujson.Obj(
+        "attachments" -> ujson.Arr(
+          ujson.Obj(
+            "pretext" -> "Deploy finished",
+            "title" -> "api 1.4.2",
+            "text" -> "All checks passed for <@UANA>",
+            "fields" -> ujson.Arr(
+              ujson.Obj("title" -> "Region", "value" -> "eu-west"),
+              ujson.Obj("title" -> "Took", "value" -> "4m")
+            )
+          )
+        )
+      )
+      Incoming.message("fallback", Some(said), bot, names, channels) ==>
+        "Deploy finished\n\n**api 1.4.2**\n\nAll checks passed for @Ana Lima\n\n- Region: eu-west\n- Took: 4m"
+    }
+
+    test("a file shared with blocks is named after their markdown, as after text") {
+      val said = ujson.Obj(
+        "blocks" -> ujson.Arr(
+          ujson.Obj(
+            "type" -> "section",
+            "text" -> ujson.Obj("type" -> "mrkdwn", "text" -> "the plan")
+          )
+        ),
+        "files" -> ujson.Arr(ujson.Obj("name" -> "q3.pdf"))
+      )
+      Incoming.message("the plan [file: q3.pdf]", Some(said), bot, names, channels) ==>
+        "the plan\n\n[file: q3.pdf]"
+    }
   }
+
+  /** `doc` as the blocks of the posts RichText renders it as, in one message's JSON. */
+  private def posted(doc: Doc[Nothing]): ujson.Value =
+    ujson.Obj("blocks" -> ujson.Arr.from(RichText.render(doc).flatMap(_.blocks.value)))
+
+  private def resource(path: String): String =
+    Option(getClass.getResourceAsStream(path))
+      .map(s => new String(s.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+      .getOrElse(throw new java.lang.AssertionError(s"$path is missing"))
 }

@@ -13,7 +13,9 @@ enum Event {
     * team `author` (another workspace's in a channel shared with it), with `text` as Slack
     * sent it (mrkdwn escapes and `<@U…>` mentions, [[grit.slack.text.Incoming]]), then each
     * file it shares as [[grit.core.store.Payload.attached]] names it, a space between;
-    * `mentions` when it mentions grit; said `at`, the time its `ts` names.
+    * `mentions` when it mentions grit; said `at`, the time its `ts` names; `blocks`, the
+    * message's `blocks`, `attachments` and `files` as Slack sent them, in one object, when it
+    * has blocks or attachments ([[grit.slack.text.Incoming.message]] reads it).
     */
   case Said(
       team: TeamId,
@@ -24,13 +26,14 @@ enum Event {
       user: UserId,
       text: String,
       mentions: Boolean,
-      at: Instant
+      at: Instant,
+      blocks: Option[ujson.Value] = None
   )
 
   /** A person's direct message to grit (`channel_type` `im`): `ts` in the direct-message
     * channel `channel` of `team`, in the thread rooted at `thread` (its own `ts` when in none),
     * by `user` of their own team `author` (the event's `user_team`, else `team`), with `text`
-    * as Slack sent it, said `at`. Always addressed to grit.
+    * as Slack sent it, said `at`, and `blocks` as in [[Said]]. Always addressed to grit.
     */
   case Told(
       team: TeamId,
@@ -40,7 +43,8 @@ enum Event {
       thread: Ts,
       user: UserId,
       text: String,
-      at: Instant
+      at: Instant,
+      blocks: Option[ujson.Value] = None
   )
 
   /** `user`, anyone's (grit's bot included), `added` the reaction `emoji` to message `ts` of
@@ -198,7 +202,17 @@ object Events {
           case (_, _, Some("im")) =>
             message(event, team, bot, mention = false).map {
               case m: Event.Said =>
-                Event.Told(m.team, m.author, m.channel, m.ts, m.thread, m.user, m.text, m.at)
+                Event.Told(
+                  m.team,
+                  m.author,
+                  m.channel,
+                  m.ts,
+                  m.thread,
+                  m.user,
+                  m.text,
+                  m.at,
+                  m.blocks
+                )
               case other => other
             }
           case (_, _, Some("mpim")) => Right(Event.Ignored("a group direct message is not heard"))
@@ -225,13 +239,10 @@ object Events {
       at <- time(ts).toRight(s"$article $kind event whose ts names no time: $ts")
       typed <- field("text")
       // Each file shared with it is named after its words, so a file alone is not a blank.
-      text = (typed +: event.objOpt
-        .flatMap(_.get("files"))
-        .flatMap(_.arrOpt)
-        .toVector
-        .flatten
-        .flatMap(f => str(f, "name").orElse(str(f, "title")))
-        .map(Payload.attached)).filter(_.nonEmpty).mkString(" ")
+      text = (typed +: files(event)).filter(_.nonEmpty).mkString(" ")
+      held = event.objOpt.toVector.flatMap(o =>
+        Vector("blocks", "attachments", "files").flatMap(k => o.get(k).map(k -> _))
+      )
     } yield
       if (UserId(user) == bot || str(event, "bot_id").nonEmpty) Event.Ignored("a bot's message")
       else
@@ -244,9 +255,22 @@ object Events {
           UserId(user),
           text,
           mention || text.contains(s"<@${UserId.value(bot)}>"),
-          at
+          at,
+          Option.when(held.exists((k, _) => k != "files"))(ujson.Obj.from(held))
         )
   }
+
+  /** Each file `message` (a message's JSON) shares, named as [[Payload.attached]] names it,
+    * after its `name`, else its `title`.
+    */
+  private[slack] def files(message: ujson.Value): Vector[String] =
+    message.objOpt
+      .flatMap(_.get("files"))
+      .flatMap(_.arrOpt)
+      .toVector
+      .flatten
+      .flatMap(f => str(f, "name").orElse(str(f, "title")))
+      .map(Payload.attached)
 
   /** A change to who is in a channel, `event` of the callback `outer`, read when it is one:
     * grit's bot's `member_joined_channel` as [[Event.Joined]] (its `inviter`, blank as none),

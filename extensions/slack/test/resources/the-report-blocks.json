@@ -1,0 +1,67 @@
+{
+  "type": "message",
+  "subtype": "bot_message",
+  "bot_id": "B0METRICS",
+  "username": "Acme Metrics",
+  "ts": "1764460800.000100",
+  "text": "Weekly signups: Search 1,204 visits, 38 signups. Direct 860 visits, 21 signups. Newsletter 412 visits, 17 signups. Social 305 visits, 6 signups. Referral 98 visits, 3 signups.",
+  "blocks": [
+    {
+      "type": "section",
+      "block_id": "summary",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Weekly signups* on <https://example.com|example.com>: 85 from 2,879 visits, up 12% on last week."
+      }
+    },
+    {
+      "type": "table",
+      "block_id": "sources",
+      "rows": [
+        [
+          { "type": "raw_text", "text": "Source" },
+          { "type": "raw_text", "text": "Visits" },
+          { "type": "raw_text", "text": "Signups" }
+        ],
+        [
+          { "type": "raw_text", "text": "Search" },
+          { "type": "raw_text", "text": "1,204" },
+          { "type": "raw_text", "text": "38" }
+        ],
+        [
+          { "type": "raw_text", "text": "Direct" },
+          { "type": "raw_text", "text": "860" },
+          { "type": "raw_text", "text": "21" }
+        ],
+        [
+          { "type": "raw_text", "text": "Newsletter" },
+          { "type": "raw_text", "text": "412" },
+          { "type": "raw_text", "text": "17" }
+        ],
+        [
+          { "type": "raw_text", "text": "Social" },
+          { "type": "raw_text", "text": "305" },
+          { "type": "raw_text", "text": "6" }
+        ],
+        [
+          { "type": "raw_text", "text": "Referral" },
+          { "type": "raw_text", "text": "98" },
+          { "type": "raw_text", "text": "3" }
+        ]
+      ],
+      "column_settings": [
+        { "align": "left" },
+        { "align": "right" },
+        { "align": "right" }
+      ]
+    },
+    {
+      "type": "context",
+      "block_id": "source",
+      "elements": [
+        { "type": "image", "image_url": "https://example.com/logo.png", "alt_text": "logo" },
+        { "type": "mrkdwn", "text": "Data through Sunday &amp; refreshed daily" }
+      ]
+    }
+  ]
+}

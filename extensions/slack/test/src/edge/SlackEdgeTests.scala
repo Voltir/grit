@@ -817,6 +817,33 @@ object SlackEdgeTests extends TestSuite {
       w.stored("1.0", "1.0").map(_._1) ==> Some("ask @Ana Lima, or @U999")
     }
 
+    test("a message's blocks reach the store as markdown, a mention only they hold as a name") {
+      val w = new World
+      w.slack.names = w.slack.names.updated(UserId(Ben), Some("Ben Okafor"))
+      def section(els: ujson.Value*) =
+        ujson.Obj("type" -> "rich_text_section", "elements" -> ujson.Arr(els*))
+      def rich(els: ujson.Value*) = ujson.Obj("type" -> "rich_text", "elements" -> ujson.Arr(els*))
+      def raw(t: String) = ujson.Obj("type" -> "raw_text", "text" -> t)
+      val blocks = ujson.Arr(
+        rich(
+          section(
+            ujson.Obj("type" -> "user", "user_id" -> Bot),
+            ujson.Obj("type" -> "text", "text" -> " see")
+          )
+        ),
+        ujson.Obj(
+          "type" -> "table",
+          "rows" -> ujson.Arr(
+            ujson.Arr(raw("Who"), raw("Leads")),
+            ujson.Arr(rich(section(ujson.Obj("type" -> "user", "user_id" -> Ben))), raw("3"))
+          )
+        )
+      )
+      w.slack.deliver(message("1.0", s"<@$Bot> see", extra = Seq("blocks" -> blocks))) ==> true
+      w.stored("1.0", "1.0").map(_._1) ==>
+        Some("see\n\n| Who | Leads |\n|---|---|\n| @Ben Okafor | 3 |")
+    }
+
     test(
       "a message's author is placed in the zone Slack places them in; one it places nowhere is not"
     ) {
