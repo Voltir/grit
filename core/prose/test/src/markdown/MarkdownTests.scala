@@ -242,6 +242,21 @@ object MarkdownTests extends TestSuite {
       Markdown.parse(Markdown.write(doc)) ==> doc
     }
 
+    test(
+      "under Newline.Break a line break is written bare, in a quote and an item too, and read back"
+    ) {
+      val doc = Doc(
+        Vector(
+          Block.Paragraph(Text(Vector(Span.plain("one\n"), marked("two\nthree", Mark.Strong)))),
+          Block.Quote(Vector(Block.Paragraph(plain("a\nb")))),
+          Block.Bullets(Vector(Item(Vector(Block.Paragraph(plain("c\nd"))))))
+        )
+      )
+      val bare = Markdown.write(doc, Markdown.Newline.Break)
+      bare ==> "one\n**two\nthree**\n\n> a\n> b\n\n- c\n  d"
+      Markdown.parse(bare, Markdown.Newline.Break) ==> doc
+    }
+
     test("a line break in a heading or a cell, which no line holds, is written as a space") {
       val doc = Doc(
         Vector(
@@ -342,7 +357,7 @@ object MarkdownTests extends TestSuite {
         doc(marked("a\n``b", Mark.Code)) -> doc(marked("a ``b", Mark.Code))
       )
       for {
-        written <- Vector(Markdown.write, Markdown.writeExact)
+        written <- Vector[Doc[Nothing] -> String](Markdown.write(_), Markdown.writeExact)
         (d, back) <- cases
       } Markdown.parse(written(d)) ==> back
     }

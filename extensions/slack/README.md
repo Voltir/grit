@@ -22,10 +22,10 @@ In dependency order:
   the same rules. A message's author is a user of their own team (its `user_team`, else its
   `team`, else the installing workspace), so a user of a workspace sharing a channel is never
   spelled as one of grit's. A group direct message is ignored. Imports nothing in slack.
-- **`text`**: Slack's text, both ways: a message as grit stores it (its blocks as markdown, tables
-  included, when it has blocks grit reads, else its text; mentions and links
-  as names, markup written out), and a reply's prose as rich-text posts, a table and a chart as Slack's own, within Slack's
-  limits.
+- **`text`**: Slack's text, both ways: a message as grit stores it, always read into prose and
+  written as markdown (its blocks and attachments when it has any grit reads, tables included,
+  else its mrkdwn text; mentions and links as names), and a reply's prose as rich-text posts, a
+  table and a chart as Slack's own, within Slack's limits.
   ← `event`
 - **`client`**: the `Slack` trait, as grit uses Slack, and `SocketSlack`, the SDK over Socket
   Mode behind it. A user's standing is read by one function for `users.info` and `users.list`

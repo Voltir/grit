@@ -29,7 +29,7 @@ import grit.prose.form.{Block, Doc, Mark, Span, Text}
 import grit.prose.markdown.Markdown
 import grit.slack.client.{AppToken, BotToken, Root, Self, Slack, SocketSlack, Tag}
 import grit.slack.event.{ChannelId, Event, Events, MessageLink, TeamId, Ts, UserId}
-import grit.slack.text.{Incoming, RichText}
+import grit.slack.text.{Blocks, Incoming, RichText}
 
 /** The Slack edge (ADR 0002, 0019): Slack's messages in as turns, grit's replies out, through
   * the stores alone; grit being `self` in the workspace, answering `review` when one is
@@ -541,7 +541,7 @@ final class SlackEdge(
         case Attesting.Unchecked.Store(e) => e.toString
       }
       // Who and which channels the blocks name too, still in Slack's form.
-      sent = text + blocks.flatMap(Incoming.blocks).fold("")(d => "\n" + Markdown.write(d))
+      sent = text + blocks.flatMap(Blocks.read).fold("")(d => "\n" + Markdown.write(d))
       mentioned = Mentioned.findAllMatchIn(sent).map(x => UserId(x.group(1))).toVector
       known = (user +: mentioned).distinct.flatMap(u => names.namedOf(u).map(u -> _)).toMap
       linked = Incoming

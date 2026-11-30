@@ -43,15 +43,17 @@ object Markdown {
     Doc(Blocks.parse(lines(held(text)), open = true, Newline.Break))
 
   /** `doc` as markdown, for a reader, not for [[parse]]: a table's cells as they print
-    * ([[grit.prose.form.Cell.printed]]), a line break as `\` at its line's end (a space in a
-    * heading or a cell), a list at any depth, a chart as pandoc's braced fence (`~~~` when its
+    * ([[grit.prose.form.Cell.printed]]), a line break as `\` at its line's end, or as a bare
+    * newline under [[Newline.Break]], which [[parse]] reads back under that newline alone (an
+    * empty line a lone `\` under both; a space in a heading or a cell), a list at any depth, a chart as pandoc's braced fence (`~~~` when its
     * attributes hold a backtick) around its table. Each span's text is written whole and bare, but
     * for what a block needs escaped: a line's leading block marker, `.` or `)` after a line's
     * leading digits, `#` in a heading and `|` in a cell. Of a doc whose text holds no `\`,
     * backtick, bracket, `<`, `!`, `*` or `_`, this is [[writeExact]]'s markdown; of any other,
     * [[parse]] may read back another doc.
     */
-  def write(doc: Doc[Nothing]): String = Blocks.write(doc.blocks, _ => false).mkString("\n")
+  def write(doc: Doc[Nothing], newline: Newline = Newline.Space): String =
+    Blocks.write(doc.blocks, _ => false, newline).mkString("\n")
 
   /** `doc` as markdown for [[parse]] to read back, as [[write]] writes it but for a `\`,
     * backtick, bracket, `<`, `!`, `*` or `_` in text, escaped where [[parse]] would otherwise
@@ -60,7 +62,7 @@ object Markdown {
     * marked strong then one marked emphasis ending inside a word.
     */
   def writeExact(doc: Doc[Nothing]): String =
-    Blocks.write(doc.blocks, Inlines.Markup).mkString("\n")
+    Blocks.write(doc.blocks, Inlines.Markup, Newline.Space).mkString("\n")
 
   /** A chart as a model writes one, [[write]]'s own form of it: the example [[chartGuide]]
     * refers to.

@@ -105,8 +105,12 @@ private[markdown] object Blocks {
     * it made them: a blank line between blocks, an item's lines under its marker's text, a
     * quote's behind `> `; their text as [[Inlines.write]] writes it under `markup`.
     */
-  def write(blocks: Vector[Block[Nothing]], markup: Char -> Boolean): Vector[String] =
-    blockLines(blocks, inItem = false, markup)
+  def write(
+      blocks: Vector[Block[Nothing]],
+      markup: Char -> Boolean,
+      newline: Markdown.Newline
+  ): Vector[String] =
+    blockLines(blocks, inItem = false, markup, newline)
 
   /** `blocks` one under another: a blank line between each pair, except that in an item a
     * list under a paragraph is tight when the parser reads it as nested there.
@@ -114,14 +118,15 @@ private[markdown] object Blocks {
   private def blockLines(
       blocks: Vector[Block[Nothing]],
       inItem: Boolean,
-      markup: Char -> Boolean
+      markup: Char -> Boolean,
+      newline: Markdown.Newline
   ): Vector[String] = {
     // Each of a run of lists of one kind under the other marker from the one before it.
     val written = blocks
       .foldLeft((Vector.empty[Vector[String]], Option.empty[(Int, Boolean)])) {
         case ((out, before), b) =>
           val apart = before.exists((kind, was) => kind == b.ordinal && !was)
-          (out :+ write(b, apart, markup), Some((b.ordinal, apart)))
+          (out :+ write(b, apart, markup, newline), Some((b.ordinal, apart)))
       }
       ._1
     written.zipWithIndex.foldLeft(Vector.empty[String]) { case (out, (ls, k)) =>
@@ -141,24 +146,34 @@ private[markdown] object Blocks {
     }
 
   /** `b`'s lines; `apart` writes a list under its other marker (`+`, or `)`). */
-  private def write(b: Block[Nothing], apart: Boolean, markup: Char -> Boolean): Vector[String] =
+  private def write(
+      b: Block[Nothing],
+      apart: Boolean,
+      markup: Char -> Boolean,
+      newline: Markdown.Newline
+  ): Vector[String] =
     b match {
       // A line break is a backslash at its line's end (markdown's hard break), which the reader
-      // strips; an empty line is a lone backslash.
+      // strips, or under Newline.Break a bare newline; an empty line is a lone backslash, which
+      // a blank line would end the paragraph at.
       case Block.Paragraph(t) =>
         val lines = Inlines.write(t, Inlines.Place.Lines, markup).split("\n", -1).toVector
-        lines.zipWithIndex.map((l, k) => if (k < lines.length - 1 || l.isEmpty) l + "\\" else l)
+        val bare = newline == Markdown.Newline.Break
+        lines.zipWithIndex.map((l, k) =>
+          if (l.isEmpty || (!bare && k < lines.length - 1)) l + "\\" else l
+        )
       case Block.Heading(level, t) =>
         val text = Inlines.write(t, Inlines.Place.Heading, markup)
         Vector("#" * level.value + (if (text.isEmpty) "" else " " + text))
-      case Block.Bullets(items) => items.flatMap(item(if (apart) "+" else "-", _, markup))
+      case Block.Bullets(items) =>
+        items.flatMap(item(if (apart) "+" else "-", _, markup, newline))
       case Block.Numbered(start, items) =>
         items.zipWithIndex.flatMap { (i, k) =>
           val n = if (start.toLong + k <= 999999999L) start + k else start
-          item(s"$n${if (apart) ")" else "."}", i, markup)
+          item(s"$n${if (apart) ")" else "."}", i, markup, newline)
         }
       case Block.Quote(bs) =>
-        val inner = write(bs, markup)
+        val inner = write(bs, markup, newline)
         if (inner.isEmpty) Vector(">") else inner.map(l => if (l.isEmpty) ">" else "> " + l)
       case Block.Code(language, lines) =>
         val fence =
@@ -182,12 +197,17 @@ private[markdown] object Blocks {
           c.values.map(v => s" values=${quoted(v)}").getOrElse("") + "}"
         // A backtick fence's info may hold no backtick (CommonMark); a tilde fence's may.
         val fence = if (info.contains('`')) "~~~" else "```"
-        (fence + info) +: write(c.table, apart = false, markup) :+ fence
+        (fence + info) +: write(c.table, apart = false, markup, newline) :+ fence
     }
 
   /** An item under `marker`, its lines after the first indented to the marker's text. */
-  private def item(marker: String, i: Item[Nothing], markup: Char -> Boolean): Vector[String] = {
-    val body = blockLines(i.blocks, inItem = true, markup)
+  private def item(
+      marker: String,
+      i: Item[Nothing],
+      markup: Char -> Boolean,
+      newline: Markdown.Newline
+  ): Vector[String] = {
+    val body = blockLines(i.blocks, inItem = true, markup, newline)
     val indent = " " * (marker.length + 1)
     body.headOption match {
       case None => Vector(marker)
