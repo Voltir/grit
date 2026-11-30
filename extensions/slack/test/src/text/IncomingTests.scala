@@ -137,15 +137,39 @@ object IncomingTests extends TestSuite {
         "hi @Ana Lima, **see** *this*\nthe plan (https://example.com/q3)"
     }
 
-    test("a person's numbered lines stay lines, and a quoted line before words is a quote") {
+    test("a person's numbered lines are a numbered list, and a quoted line before words a quote") {
       stored(
         "<@UBOT> two things:\n1. the *Q3 plan*: <https://example.com/q3|plan>\n2. ask <@UANA>",
         bot,
         names,
         channels
-      ) ==> "two things:\n1\\. the **Q3 plan**: plan (https://example.com/q3)\n2\\. ask @Ana Lima"
+      ) ==> "two things:\n\n1. the **Q3 plan**: plan (https://example.com/q3)\n2. ask @Ana Lima"
       stored("&gt; [record] closed today\nwhy did this close?", bot, names, channels) ==>
         "> [record] closed today\n\nwhy did this close?"
+    }
+
+    test("bullet lines are a list: a line under an item joins it, one indented two nests") {
+      stored(
+        "to do:\n• call _Ana_\n  about the plan\n• ship it\n    - the api\n    - the docs\n- then rest\nthat's all",
+        bot,
+        names,
+        channels
+      ) ==> Vector(
+        "to do:",
+        "",
+        "- call *Ana*",
+        "  about the plan",
+        "- ship it",
+        "  - the api",
+        "  - the docs",
+        "- then rest",
+        "  that's all"
+      ).mkString("\n")
+    }
+
+    test("a number inside a line, or a star or dash with no space after, is no list") {
+      stored("launched\nin 2024. we grew\n*-x* and -y", bot, names, channels) ==>
+        "launched\nin 2024. we grew\n**-x** and -y"
     }
 
     test("a paragraph of grit's mention alone leaves no blank lines, and one it starts no space") {

@@ -2,7 +2,7 @@ package grit.slack.text
 
 import grit.prose.form.{Block, Cell, Column, Doc, Item, Level, Mark, Span, Text}
 
-import Mrkdwn.{literal, paragraphs}
+import Mrkdwn.{Listed, literal, nest, paragraphs}
 
 /** A Slack message's blocks and legacy attachments as prose: the inverse of [[RichText]]. */
 object Blocks {
@@ -81,9 +81,9 @@ object Blocks {
   private def rich(elements: List[ujson.Value]): Vector[Block[Nothing]] = elements match {
     case Nil => Vector.empty
     case e :: rest =>
-      depth(e) match {
-        case Some(d) =>
-          val (lists, after) = nest(elements, d)
+      listed(e) match {
+        case Some(l) =>
+          val (lists, after) = nest(elements, l.depth, listed)
           lists ++ rich(after)
         case None =>
           val one: Vector[Block[Nothing]] = string(e, "type") match {
@@ -101,57 +101,16 @@ object Blocks {
       }
   }
 
-  /** The indent of a rich text list; `None` for any other element. */
-  private def depth(e: ujson.Value): Option[Int] =
-    Option.when(string(e, "type").contains("rich_text_list"))(number(e, "indent"))
-
-  /** The lists at the front of `elements` at `at` and deeper, as list blocks: those of one
-    * style at `at` in a row as one list, each deeper one inside the item before it; and what
-    * follows them.
-    */
-  private def nest(
-      elements: List[ujson.Value],
-      at: Int
-  ): (Vector[Block[Nothing]], List[ujson.Value]) = {
-    // Built in scoped locals: nested vectors folded in a lambda trip capture checking.
-    val done = Vector.newBuilder[Block[Nothing]]
-    var open: Option[(String, Int, Vector[Item[Nothing]])] = None
-    var rest = elements
-    var going = true
-    while (going) {
-      rest match {
-        case e :: tail if depth(e).contains(at) =>
-          val style = string(e, "style").getOrElse("bullet")
-          val items = array(e, "elements").map(s => Item(paragraphs(spans(array(s, "elements")))))
-          open match {
-            case Some((s, start, before)) if s == style => open = Some((s, start, before ++ items))
-            case _ =>
-              open.foreach(o => done += list(o))
-              open = Some((style, number(e, "offset"), items))
-          }
-          rest = tail
-        case e :: _ if depth(e).exists(_ > at) =>
-          val (nested, after) = nest(rest, depth(e).getOrElse(at))
-          open match {
-            case Some((s, start, before)) if before.nonEmpty =>
-              val last = before.length - 1
-              open = Some(
-                (s, start, before.updated(last, Item(before(last).blocks ++ nested)))
-              )
-            case _ => done ++= nested
-          }
-          rest = after
-        case _ => going = false
-      }
-    }
-    open.foreach(o => done += list(o))
-    (done.result(), rest)
-  }
-
-  private def list(open: (String, Int, Vector[Item[Nothing]])): Block[Nothing] = open match {
-    case ("ordered", offset, items) => Block.Numbered(offset + 1, items)
-    case (_, _, items) => Block.Bullets(items)
-  }
+  /** A rich text list, its items at its indent; `None` for any other element. */
+  private def listed(e: ujson.Value): Option[Listed] =
+    Option.when(string(e, "type").contains("rich_text_list"))(
+      Listed(
+        number(e, "indent"),
+        string(e, "style").contains("ordered"),
+        number(e, "offset"),
+        array(e, "elements").map(s => Item(paragraphs(spans(array(s, "elements")))))
+      )
+    )
 
   /** A table block's rows, the first its column names; nothing with no columns. */
   private def table(rows: Vector[Vector[ujson.Value]]): Vector[Block[Nothing]] = {
