@@ -77,12 +77,14 @@ deployment's own, operator, administering or conversing tools, and no subagent. 
 are offered only where an edge serves that repository, as any workspace's are. Its calls are made
 under its type's pins (`pin-models`), met with its room's clearances as every turn's are, and a
 child whose type is not declared ends at that first step (`TurnFailure.Undeclared`). Each round's
-gate admits its call under the spend cap its conversation's first turn recorded (`Payload.Spawn`),
-in every turn of that conversation: once its recorded calls reach the cap, or one was not priced,
-the turn ends before that call (`TurnFailure.OverCap`); a child whose note it cannot read, as under
-a clearance below the note's, ends there too, as the store's failure (`Rounding.CapUnread`), never
-uncapped. Only a conversation whose origin is `Origin.Spawned` has that note read. Its parent reads
-`OverCap` as
+gate admits its call under the spend cap its conversation's first entry recorded (`Payload.Spawn`,
+read by `SpawnNote`), in every turn of that conversation, whatever its origin: once its recorded
+calls reach the cap, or one was not priced, the turn ends before that call (`TurnFailure.OverCap`).
+A turn that reads no note ends there too, as the store's failure (`Rounding.CapUnread`), never
+uncapped, when its origin is `Origin.Spawned` or it reads none of its own entries (a note may be
+hidden from it). Any other turn that reads no note is not capped. So once a spawn-rooted run of
+work's first period is purged, its retention after it closes (`Windows`), it has lost its cap, its pin and its type's
+tools: whatever starts a later turn of such a run must refuse it. Its parent reads `OverCap` as
 `Delegated.Limited`, by the same `SpendCap.admits`. Once its flow returns, however it ended,
 `Turn.body` rings its parent with its ending (`SpawnInbox.returned`), outside any step: a rerun
 rings again and the ring's key keeps one. The parent takes the ending from the ring, since the

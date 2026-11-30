@@ -29,6 +29,10 @@ object TurnSpawnTests extends TestSuite {
   private val repository: Place = SubagentFixtures.scratch.place
   private val room: Place = Origin.Slack("T1", "C1", "1.0").place
 
+  /** A run of work in [[SubagentFixtures.scratch]]. */
+  private val work: Origin =
+    Origin.Work(SubagentFixtures.scratch, SubagentFixtures.ok(grit.core.place.WorkName.of("w1")))
+
   /** The tools grit may add to a child's turn. */
   private val every = Set("read_hidden", "extract", "task_status")
 
@@ -613,6 +617,54 @@ object TurnSpawnTests extends TestSuite {
       )
       (later.turnSeq == first.turnSeq, ran, provider.requests.size) ==>
         (false, "failed: OverCap(SpendCap(0.05))", 0)
+    }
+
+    test(
+      "a run of work begun by a spawn note whose spend reaches its cap mid-turn makes no further call and ends OverCap"
+    ) {
+      val entries = new InMemoryEntryStore
+      val turn = spawn(entries, SubagentFixtures.scholar, "Find the release date.")
+      val durable = new InMemoryDurable
+      val ledger = new InMemoryUsageLedger
+      // Each call costs 0.03 against the type's cap of 0.05: the third round's gate refuses.
+      val provider = new Scripted((_, _) => Right(costing("0.03", "c" -> "lookup")))
+      val ran = durable.run(turn.workflowId)(
+        spawnedBody(
+          entries,
+          provider,
+          edgeAt(durable, room),
+          new Files(Map.empty),
+          scholars,
+          work,
+          ledger = ledger,
+          routing = spendingFrom(ledger)
+        )
+      )
+      (ran, provider.requests.size) ==> ("failed: OverCap(SpendCap(0.05))", 2)
+    }
+
+    test(
+      "a run of work whose turn reads none of its conversation's entries makes no call, failing as the store's"
+    ) {
+      // Its entries are kept above the public clearance its turn reads at, so its note is hidden.
+      val entries = new InMemoryEntryStore(c =>
+        Some(
+          grit.core.store.Conversation(
+            c,
+            work,
+            grit.core.identity.Account.Local,
+            java.time.Instant.EPOCH,
+            Label.at(Level.Internal)
+          )
+        )
+      )
+      val turn = spawn(entries, SubagentFixtures.scholar, "Find the release date.")
+      val durable = new InMemoryDurable
+      val provider = model()
+      val ran = durable.run(turn.workflowId)(
+        spawnedBody(entries, provider, edgeAt(durable, room), new Files(Map.empty), scholars, work)
+      )
+      (ran, provider.requests.size) ==> (s"failed: Store(${Rounding.CapUnread})", 0)
     }
 
     test(
