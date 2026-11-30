@@ -4,16 +4,26 @@ import java.nio.file.{Files, Path}
 
 import scala.jdk.CollectionConverters.*
 
+import grit.core.agent.BranchState
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Route, ToolRequest}
+import grit.core.edge.{BranchRequest, Route, ToolRequest}
 import grit.core.host.{AbsPath, Allowlisted, Argv, HostError, RepositoryInstructions}
-import grit.core.place.{Directory, Repository}
+import grit.core.place.{Directory, Repository, WorkName}
+import grit.core.store.{Acceptance, WentOn}
 import grit.core.tool.{Outcome, SetRefusal, ToolSet}
-import grit.core.visibility.Clearances
+import grit.core.visibility.{Classification, Clearances}
 import grit.edge.desk.{Run, Tools}
-import grit.host.checkout.{LocalEdits, LocalReach, LocalRuns, LocalShell, LocalWorkspace, Redaction}
-import grit.host.git.{LocalStashes, LocalUncommitted, WorkingCopies}
+import grit.host.checkout.{
+  LocalEdits,
+  LocalProcesses,
+  LocalReach,
+  LocalRuns,
+  LocalShell,
+  LocalWorkspace,
+  Redaction
+}
+import grit.host.git.{BranchDiff, LocalStashes, LocalUncommitted, WorkingCopies}
 import grit.kit.deployment.Offered
 import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
 
@@ -31,7 +41,11 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * `redaction`, the deployment's one. A command an allowlisted `run` left going is one of its
   * directory's runs, which every later request routed there reaches, whichever conversation
   * sent it, until [[close]]. With `pushing`, a repository route's `offer_pull_request` offers
-  * its run's branch ([[grit.tools.Versioning]]); at a directory, that tool is no tool here.
+  * its run's branch ([[grit.tools.Versioning]]); at a directory, that tool is no tool here. A
+  * repository route's `branch_state` request at a turn's ending slot, grit's own and no
+  * model's ([[BranchRequest]]), is answered with its run's branch state: its copy's diff, and
+  * its check run as an allowlisted `run` starts one, given [[BranchRequest.CheckLongest]];
+  * `Unrun` under an offer with no allowlist.
   */
 final class LocalTools(
     offered: Offered,
@@ -107,6 +121,11 @@ final class LocalTools(
               e => Outcome.Failed(s"${e.message} Nothing ran."),
               copy =>
                 pushing match {
+                  // grit's own call as a turn of the run ends, at its slot alone: no model's.
+                  case _
+                      if request.tool == BranchRequest.Tool &&
+                        request.slot == BranchRequest.slot(request.slot.turn) =>
+                    branchAt(copy, work, request)
                   case Some(p) if request.tool == Versioning.Name =>
                     Versioning
                       .offered(p.branch(work), p.described)
@@ -123,6 +142,44 @@ final class LocalTools(
           )
       }
   }
+
+  /** What `work`'s branch holds in its copy `copy` ([[BranchRequest]]): its diff against
+    * origin's default branch, and the check `request` names run as any allowlisted command is,
+    * judged by the copy's machine guard at the request's classification.
+    */
+  private def branchAt(copy: Path, work: WorkName, request: ToolRequest): Outcome =
+    BranchRequest
+      .checkOf(request.arguments)
+      .fold(
+        why => Outcome.Failed(s"The branch's check does not read: $why; nothing ran."),
+        check => {
+          val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
+          val accepted = check.map(acceptance(copy, _, request.classification))
+          BranchRequest.answer(BranchState(work, diff, accepted))
+        }
+      )
+
+  /** `check` run in `copy` as an allowlisted `run` starts a command: only what its allowlist
+    * permits and its machine guard clears at `at`, given [[BranchRequest.CheckLongest]].
+    */
+  private def acceptance(copy: Path, check: Argv, at: Classification): Acceptance =
+    offered match {
+      case Offered.Allowlisted(allowlist) if allowlist.permits(check) =>
+        guardAt(copy, allowlist).judge(check, at).why match {
+          case Some(refused) => Acceptance.unrun(refused)
+          case None =>
+            WentOn.Command
+              .of(check.written)
+              .fold(
+                Acceptance.unrun,
+                named => Checks.accepted(runsAt(copy), check, named, BranchRequest.CheckLongest)
+              )
+        }
+      case Offered.Allowlisted(_) =>
+        Acceptance.unrun(s"`${check.written}` is not a command this run's allowlist permits.")
+      case Offered.Read | Offered.All =>
+        Acceptance.unrun("This run's tools run no allowlisted command.")
+    }
 
   private def over(root: Path, request: ToolRequest): Outcome = {
     val ws = new LocalWorkspace(root, redaction)

@@ -51,7 +51,10 @@ In dependency order:
   process running its own chat may be declared with fewer edges, and so trust fewer realms. Every way grit runs launches the same
   workflows, telling the time by the engine's clock, with declared schedules reconciled at
   start and grit's own tools (`about`, and `clearance` over the engine's askers, which the kit
-  alone holds) offered beside every plugin's. ← `deployment`, `environment`
+  alone holds) offered beside every plugin's. `Checks` runs a run's acceptance check as one of
+  its commands: `work`'s after a turn that answers, and `LocalTools`' `branch_state`, grit's own
+  call as each turn of a coding run ends, which answers its copy's diff and its check's verdict.
+  ← `deployment`, `environment`
 - **`rehearse`**: seeing what a shipped workflow body would do, without running it on the engine
   (ADR 0041).
   `Rehearsal` runs a body once and tells each step as it goes; nothing replays, and it is never

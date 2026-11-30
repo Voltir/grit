@@ -5,13 +5,14 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.DurationInt
 
+import grit.core.agent.BranchState
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Edges, Permit, Registration, ToolRequest}
+import grit.core.edge.{BranchRequest, Edges, Permit, Registration, ToolRequest}
 import grit.core.host.{Allowlist, Argv, HostError}
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
 import grit.core.place.{Directory, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{TestSecrets, Variable}
-import grit.core.store.Origin
+import grit.core.store.{Acceptance, CheckoutState, Origin, WentOn}
 import grit.core.tool.{CallError, Outcome, Retry, ToolName}
 import grit.host.checkout.Redaction
 import grit.host.git.{GitFixture, WorkingCopies}
@@ -143,6 +144,61 @@ object LocalToolsTests extends TestSuite {
 
   /** The coding tools' writes and runs, asking no one. */
   private val writing = Offered.Allowlisted(Offered.ReferenceAllowlist)
+
+  /** What `tools` answer grit's own call for `run`'s branch in its copy, its check `check`: the
+    * branch state its answer holds, else that answer.
+    */
+  private def branchOf(
+      tools: LocalTools^,
+      run: WorkName,
+      check: Option[Argv]
+  ): Either[Outcome, BranchState] = {
+    val turn = TurnRef(ConversationId("c"), TurnSeq.First)
+    val q = ToolRequest(
+      BranchRequest.slot(turn),
+      ToolRequest.Protocol,
+      turn.conversationId,
+      GitFixture.repository.place,
+      PrincipalId.Local,
+      BranchRequest.Tool,
+      Permit.Free,
+      Retry.Rerun,
+      BranchRequest.arguments(check),
+      Set.empty,
+      None,
+      grit.dbos.sql.TestTx.atPublic
+    )
+    val route = Edges
+      .authorize(
+        q,
+        Registration(EdgeId("e"), PrincipalId.Local, Set(q.workspace)),
+        Some(Origin.Work(GitFixture.repository, run))
+      )
+      .fold(r => throw new java.lang.AssertionError(r.toString), identity)
+    tools.run(route, q, _ => ()) match {
+      case Outcome.Done(_, _, _, _, Some(facts)) =>
+        BranchState.read(facts.json).left.map(Outcome.Failed(_))
+      case other => Left(other)
+    }
+  }
+
+  /** `body` over `run`'s copy held in a fresh repository, its tools writing and running there. */
+  private def inCopy[A](run: WorkName)(body: (LocalTools^, GitFixture.Repo^, Path) => A): A =
+    GitFixture.inRepository { repo =>
+      val copies =
+        new WorkingCopies(
+          GitFixture.repository,
+          repo.source,
+          repo.root,
+          repo.processes,
+          Clock.system()
+        )
+      offering(writing, Some(copies)) { tools =>
+        right(copies.held(run)(copy => body(tools, repo, copy)).left.map(_.message))
+      }
+    }
+
+  private def argv(words: String*): Argv = right(Argv.of(words.head, words.tail*))
 
   private def made(text: String): ujson.Value =
     ujson.Obj("path" -> "made.txt", "content" -> text)
@@ -333,6 +389,85 @@ object LocalToolsTests extends TestSuite {
         )
       }
     }
+    test(
+      "branch_state reads a run's copy: its diff stat against origin's default branch and its untracked files; no check, no verdict"
+    ) {
+      val w = GitFixture.work("w-branch")
+      inCopy(w) { (tools, repo, copy) =>
+        val _ = Files.writeString(copy.resolve("a.txt"), "a\n")
+        val _ = GitFixture.git(repo, copy, "add", "a.txt")
+        val _ = Files.writeString(copy.resolve("b.txt"), "b\n")
+        branchOf(tools, w, None)
+      } ==> Right(
+        BranchState(
+          w,
+          Some(
+            CheckoutState.Diff
+              .of("origin/main", " a.txt | 1 +\n 1 file changed, 1 insertion(+)", Vector("b.txt"))
+          ),
+          None
+        )
+      )
+    }
+
+    test("branch_state's check passes on exit 0, and fails on another with its output's end") {
+      val w = GitFixture.work("w-check")
+      inCopy(w) { (tools, _, copy) =>
+        val _ = Files.writeString(copy.resolve("a.txt"), "a\n")
+        (
+          branchOf(tools, w, Some(argv("cat", "a.txt"))).map(_.accepted),
+          branchOf(tools, w, Some(argv("grep", "-q", "zzz", "a.txt"))).map(_.accepted)
+        )
+      } ==> (
+        Right(Some(Acceptance.Passed)),
+        Right(
+          Some(
+            Acceptance.Failed(
+              WentOn.failed(right(WentOn.Command.of("grep -q zzz a.txt")), Some(1), "")
+            )
+          )
+        )
+      )
+    }
+
+    test(
+      "branch_state's check the machine guard refuses, or its allowlist does not permit, is Unrun, and runs nothing"
+    ) {
+      val w = GitFixture.work("w-unrun")
+      inCopy(w) { (tools, _, copy) =>
+        val _ = Files.writeString(copy.resolve("a.txt"), "a\n")
+        (
+          branchOf(tools, w, Some(argv("cat", "/etc/hostname"))).map(_.accepted.collect {
+            case Acceptance.Unrun(_) => "unrun"
+          }),
+          branchOf(tools, w, Some(argv("rm", "a.txt"))).map(_.accepted),
+          Files.exists(copy.resolve("a.txt"))
+        )
+      } ==> (
+        Right(Some("unrun")),
+        Right(Some(Acceptance.Unrun("`rm a.txt` is not a command this run's allowlist permits."))),
+        true
+      )
+    }
+
+    test("branch_state's answer stays within its bound however much the copy and its check hold") {
+      val w = GitFixture.work("w-bound")
+      inCopy(w) { (tools, repo, copy) =>
+        (0 until 40).foreach(i => Files.writeString(copy.resolve(s"tracked-$i.txt"), "x\n" * 50))
+        val _ = GitFixture.git(repo, copy, "add", ".")
+        (0 until 30).foreach(i => Files.writeString(copy.resolve(s"loose-file-number-$i.txt"), ""))
+        val _ = Files.writeString(copy.resolve("big.txt"), ("a line of output " * 4 + "\n") * 600)
+        val check = argv("cat", "big.txt", "missing.txt")
+        branchOf(tools, w, Some(check)).map { s =>
+          (
+            s.diff.map(_.untracked.size),
+            s.accepted.exists(_.isInstanceOf[Acceptance.Failed]),
+            ujson.write(BranchState.json(s)).getBytes("UTF-8").length <= BranchState.MostBytes
+          )
+        }
+      } ==> Right((Some(CheckoutState.UntrackedFiles), true, true))
+    }
+
     test("tools once closed run nothing") {
       val root = Files.createTempDirectory("closed").toRealPath()
       val _ = Files.writeString(root.resolve("a.txt"), "a")

@@ -9,13 +9,13 @@ import scala.concurrent.duration.FiniteDuration
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Reply, TurnStatus}
-import grit.core.host.{Branch, Clipped, HostError, Processes, RunId, RunStatus, Runs}
+import grit.core.host.{Branch, Clipped, HostError, Processes, Runs}
 import grit.core.id.{Sha256, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, TurnEnding}
 import grit.core.message.Message
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.{CheckoutState, Entry, Origin, Payload, WentOn}
+import grit.core.store.{Acceptance, CheckoutState, Entry, Origin, Payload, WentOn}
 import grit.core.visibility.Subject
 import grit.dbos.sql.DbConfig
 import grit.host.checkout.{LocalProcesses, LocalRuns, LocalShell, Redaction}
@@ -23,7 +23,7 @@ import grit.host.git.{BranchDiff, WorkingCopies}
 import grit.kit.deployment.Deployment
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
-import grit.kit.run.{Kit, Pushing}
+import grit.kit.run.{Checks, Kit, Pushing}
 import grit.tools.FailedRuns
 import grit.turn.TurnStream
 
@@ -267,30 +267,12 @@ object Work {
     LocalShell.command(check.text) match {
       case Left(why) => Verdict.Unrun(why)
       case Right(argv) =>
-        work.start(argv, within, within).flatMap((id, status) => ended(work, id, status)) match {
-          case Right((Some(0), _)) => Verdict.Passed(None)
-          case Right((exit, output)) => Verdict.Failed(WentOn.failed(check, exit, output))
-          case Left(refused) => Verdict.Unrun(refused.message)
+        Checks.accepted(work, argv, check, within) match {
+          case Acceptance.Passed => Verdict.Passed(None)
+          case Acceptance.Failed(failed) => Verdict.Failed(failed)
+          case Acceptance.Unrun(why) => Verdict.Unrun(why)
         }
     }
-
-  /** The run `id` of `work`, standing as `status`, waited for until it ends: its exit, `None`
-    * when it was killed, and its output.
-    */
-  @tailrec private def ended(
-      work: Runs^,
-      id: RunId,
-      status: RunStatus
-  ): Either[HostError, (Option[Int], String)] = status match {
-    case RunStatus.Going(_, _, _) =>
-      work.tail(id, Runs.Wait) match {
-        case Right((_, next)) => ended(work, id, next)
-        case Left(refused) => Left(refused)
-      }
-    case RunStatus.Ended(exit, output) => Right((Some(exit), output.text))
-    case RunStatus.TimedOut(_, output) => Right((None, output.text))
-    case RunStatus.Stopped(_, output) => Right((None, output.text))
-  }
 
   /** The most lines of a failed check's output `grit work` prints. */
   val PrintedLines: Int = 20
