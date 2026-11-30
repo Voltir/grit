@@ -38,7 +38,17 @@ import grit.core.tool.{Outcome, ToolSet, ToolSetId}
 import grit.core.visibility.{RoomAccess, Subject, Visibility}
 import grit.dbos.sql.TestTx
 import grit.slack.client.{AppToken, BotToken, FakeSlack, Slack, SlackError}
-import grit.slack.event.{ChannelId, Clicked, Listed, Payloads, ResponseUrl, TeamId, Ts, UserId}
+import grit.slack.event.{
+  ChannelId,
+  Clicked,
+  Listed,
+  Payloads,
+  ResponseUrl,
+  TeamId,
+  Ts,
+  UserId,
+  Writer
+}
 
 import utest.*
 
@@ -442,9 +452,11 @@ object ServedTests extends TestSuite {
       w.clock.at = Instant.ofEpochSecond(1000L)
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("900.000000"), None, Some(UserId(Ana)), false, None, "standup moved")
+          Listed(Ts("900.000000"), None, Some(Writer.Person(UserId(Ana))), None, "standup moved")
         ),
-        Ops -> Vector(Listed(Ts("950.000000"), None, Some(UserId(Ana)), false, None, "deploy at 3"))
+        Ops -> Vector(
+          Listed(Ts("950.000000"), None, Some(Writer.Person(UserId(Ana))), None, "deploy at 3")
+        )
       )
       val open = w.openAt(w.clock)
       val atOpen = w.inbox.conversations.all.map(_.origin.room)
@@ -497,7 +509,7 @@ object ServedTests extends TestSuite {
     test("serving with a review posts its prompts, with their reactions, as it delivers") {
       val w = new World
       w.slack.histories =
-        Map(C -> Vector(Listed(Ts("1.0"), None, Some(UserId(Ana)), false, None, "hm")))
+        Map(C -> Vector(Listed(Ts("1.0"), None, Some(Writer.Person(UserId(Ana))), None, "hm")))
       val entry = w.picks.pick(Origin.Slack(Team, "C123ABC456", "1.0"), "1.0", Reason.Both)
       val review = reviewAt(Team, "C0REVIEW1")
       val open =
@@ -868,7 +880,7 @@ object ServedTests extends TestSuite {
     test("a backfill hears each author once Slack has answered for them") {
       val w = new World(attests = true)
       w.slack.histories =
-        Map(C -> Vector(Listed(Ts("1.0"), None, Some(UserId(Ana)), false, None, "hm")))
+        Map(C -> Vector(Listed(Ts("1.0"), None, Some(Writer.Person(UserId(Ana))), None, "hm")))
       val open =
         Served
           .backfill(3, Conversations.PerThread, w.connect)
@@ -928,11 +940,17 @@ object ServedTests extends TestSuite {
       w.slack.listing = Vector(C, First)
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("1.0"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "is the freeze on?"),
-          Listed(Ts("1.1"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "it is"),
-          Listed(Ts("2.0"), None, Some(UserId(Ana)), false, None, "lunch?")
+          Listed(
+            Ts("1.0"),
+            Some(Ts("1.0")),
+            Some(Writer.Person(UserId(Ana))),
+            None,
+            "is the freeze on?"
+          ),
+          Listed(Ts("1.1"), Some(Ts("1.0")), Some(Writer.Person(UserId(Ana))), None, "it is"),
+          Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ana))), None, "lunch?")
         ),
-        First -> Vector(Listed(Ts("3.0"), None, Some(UserId(Ana)), false, None, "hello"))
+        First -> Vector(Listed(Ts("3.0"), None, Some(Writer.Person(UserId(Ana))), None, "hello"))
       )
       val now = Instant.ofEpochSecond(86_400 * 3)
       val open =
@@ -967,7 +985,7 @@ object ServedTests extends TestSuite {
     test("backfill of a channel Slack will not read is refused by it, and closes the connection") {
       val w = new World
       w.slack.histories =
-        Map(C -> Vector(Listed(Ts("1.0"), None, Some(UserId(Ana)), false, None, "hi")))
+        Map(C -> Vector(Listed(Ts("1.0"), None, Some(Writer.Person(UserId(Ana))), None, "hi")))
       w.slack.channelNames = w.slack.channelNames + (First -> "general")
       w.slack.unreachable = Set(First)
       refusal(

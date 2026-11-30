@@ -8,7 +8,7 @@ import utest.*
 object EventsTests extends TestSuite {
   import Payloads.*
 
-  private val bot = UserId(Bot)
+  private val bot = Own(UserId(Bot), BotId(OwnBot))
 
   /** Said at `ts`'s whole seconds: every ts below but the first names no fraction. */
   private def said(ts: String, thread: String, text: String, mentions: Boolean): Event =
@@ -18,7 +18,7 @@ object EventsTests extends TestSuite {
       ChannelId("C123ABC456"),
       Ts(ts),
       Ts(thread),
-      UserId(Ana),
+      Writer.Person(UserId(Ana)),
       text,
       mentions,
       Instant.ofEpochSecond(ts.takeWhile(_ != '.').toLong)
@@ -131,7 +131,7 @@ object EventsTests extends TestSuite {
             ChannelId("C123ABC456"),
             Ts("7.0"),
             Ts("7.0"),
-            UserId(Ana),
+            Writer.Person(UserId(Ana)),
             "see [file: q3.pdf]",
             false,
             Instant.ofEpochSecond(7),
@@ -143,13 +143,56 @@ object EventsTests extends TestSuite {
     }
 
     test(
-      "a post grit's bot made at a channel's top level is a bot's message, as a message and as a mention of grit"
+      "a post grit's bot made at a channel's top level is grit's own message, as a message and as a mention of grit"
     ) {
       val text = s"<@$Bot> the build is green"
       Events.read(botPost("8.0", text, mention = false), bot) ==>
-        Right(Event.Ignored("a bot's message"))
+        Right(Event.Ignored("grit's own message"))
       Events.read(botPost("8.0", text, mention = true), bot) ==>
-        Right(Event.Ignored("a bot's message"))
+        Right(Event.Ignored("grit's own message"))
+    }
+
+    test(
+      "an incoming webhook's bot_message is said by its app, its bot alone, its blocks carried"
+    ) {
+      val blocks = ujson.Arr(
+        ujson.Obj("type" -> "section", "text" -> ujson.Obj("type" -> "mrkdwn", "text" -> "*green*"))
+      )
+      Events.read(webhookPost("8.0", "the build is green", Some(blocks)), bot) ==> Right(
+        Event.Said(
+          TeamId(Team),
+          TeamId(Team),
+          ChannelId("C123ABC456"),
+          Ts("8.0"),
+          Ts("8.0"),
+          Writer.App(BotId(Webhook), None),
+          "the build is green",
+          false,
+          Instant.ofEpochSecond(8),
+          Some(ujson.Obj("blocks" -> blocks))
+        )
+      )
+    }
+
+    test(
+      "another app's post is said by its bot and its bot user, of the team its bot_profile names; its mention of grit is addressed, as a message and as a mention"
+    ) {
+      def app(m: String) = Event.Said(
+        TeamId(Team),
+        TeamId("T0THEIRS"),
+        ChannelId("C123ABC456"),
+        Ts("8.0"),
+        Ts("8.0"),
+        Writer.App(BotId(AppBot), Some(UserId(AppUser))),
+        m,
+        m.contains(Bot),
+        Instant.ofEpochSecond(8)
+      )
+      Events.read(appPost("8.0", "deployed", team = "T0THEIRS"), bot) ==> Right(app("deployed"))
+      Events.read(appPost("8.0", s"<@$Bot> deployed", team = "T0THEIRS"), bot) ==>
+        Right(app(s"<@$Bot> deployed"))
+      Events.read(appPost("8.0", s"<@$Bot> deployed", mention = true, team = "T0THEIRS"), bot) ==>
+        Right(app(s"<@$Bot> deployed"))
     }
 
     test("a message in a private channel is said as one in a public channel is") {
@@ -174,7 +217,7 @@ object EventsTests extends TestSuite {
             ChannelId(AnasDm),
             Ts("9.0"),
             Ts("9.0"),
-            UserId(Ana),
+            Writer.Person(UserId(Ana)),
             "hi grit",
             Instant.ofEpochSecond(9)
           )
@@ -186,7 +229,7 @@ object EventsTests extends TestSuite {
             ChannelId(AnasDm),
             Ts("9.2"),
             Ts("9.0"),
-            UserId(Ana),
+            Writer.Person(UserId(Ana)),
             "more",
             Instant.ofEpochSecond(9, 200000000)
           )
@@ -194,21 +237,21 @@ object EventsTests extends TestSuite {
       )
     }
 
-    test("grit's own direct message, and a bot's, are ignored, as in a channel") {
+    test("grit's own direct message is ignored, by its bot user or its bot, as in a channel") {
       (
         Events.read(direct("9.3", "reply", user = Bot), bot),
-        Events.read(direct("9.4", "beep", extra = Seq("bot_id" -> "B1")), bot)
-      ) ==> (Right(Event.Ignored("a bot's message")), Right(Event.Ignored("a bot's message")))
+        Events.read(direct("9.4", "beep", user = "U0OTHER01", extra = Seq("bot_id" -> OwnBot)), bot)
+      ) ==> (Right(Event.Ignored("grit's own message")), Right(Event.Ignored("grit's own message")))
     }
 
     test(
-      "grit's own messages, other bots', edits, a group direct message, and messages outside a channel (an app's home) are ignored"
+      "grit's own messages, by its bot user or its bot, edits, a group direct message, and messages outside a channel (an app's home) are ignored"
     ) {
       Events.read(message("4.0", "reply", user = Bot), bot) ==> Right(
-        Event.Ignored("a bot's message")
+        Event.Ignored("grit's own message")
       )
-      Events.read(message("4.1", "beep", extra = Seq("bot_id" -> "B1")), bot) ==>
-        Right(Event.Ignored("a bot's message"))
+      Events.read(webhookPost("4.1", "beep").replace(Webhook, OwnBot), bot) ==>
+        Right(Event.Ignored("grit's own message"))
       Events.read(message("4.2", "x", extra = Seq("subtype" -> "message_changed")), bot) ==>
         Right(Event.Ignored("a message's message_changed"))
       Events.read(message("4.4", "x", extra = Seq("channel_type" -> "mpim")), bot) ==>
@@ -218,32 +261,54 @@ object EventsTests extends TestSuite {
     }
 
     test(
-      "a listed message is read as a live one: bots', grit's and joins ignored, a broadcast and a mention said"
+      "a listed message is read as a live one: grit's and joins ignored, an app's, a broadcast and a mention said"
     ) {
       def listed(
           ts: String,
           text: String = "hi",
           thread: Option[String] = None,
-          user: Option[String] = Some(Ana),
-          fromBot: Boolean = false,
+          writer: Option[Writer] = Some(Writer.Person(UserId(Ana))),
           subtype: Option[String] = None
       ) = Events.listed(
-        Listed(Ts(ts), thread.map(Ts(_)), user.map(UserId(_)), fromBot, subtype, text),
+        Listed(Ts(ts), thread.map(Ts(_)), writer, subtype, text),
         TeamId(Team),
         ChannelId("C123ABC456"),
         bot
       )
-      listed("4.0", fromBot = true) ==> Right(Event.Ignored("a bot's message"))
-      listed("4.1", user = Some(Bot)) ==> Right(Event.Ignored("a bot's message"))
+      val hook = Writer.App(BotId(Webhook), None)
+      listed("4.0", writer = Some(hook), subtype = Some("bot_message")) ==> Right(
+        Event.Said(
+          TeamId(Team),
+          TeamId(Team),
+          ChannelId("C123ABC456"),
+          Ts("4.0"),
+          Ts("4.0"),
+          hook,
+          "hi",
+          false,
+          Instant.ofEpochSecond(4)
+        )
+      )
+      listed("4.1", writer = Some(Writer.Person(UserId(Bot)))) ==>
+        Right(Event.Ignored("grit's own message"))
+      listed("4.11", writer = Some(Writer.App(BotId(OwnBot), None))) ==>
+        Right(Event.Ignored("grit's own message"))
       listed("4.2", subtype = Some("channel_join")) ==>
         Right(Event.Ignored("a message's channel_join"))
-      listed("4.3", user = None) ==> Left("a message event without user")
+      listed("4.3", writer = None) ==> Left("a message event without user or bot_id")
       listed("3.0", "also", Some("1.0"), subtype = Some("thread_broadcast")) ==>
         Right(said("3.0", "1.0", "also", false))
       listed("6.0", s"hey <@$Bot>") ==> Right(said("6.0", "6.0", s"hey <@$Bot>", true))
       Events
         .listed(
-          Listed(Ts("7.0"), None, Some(UserId(Ana)), false, None, "hi", Some(TeamId("T0THEIRS"))),
+          Listed(
+            Ts("7.0"),
+            None,
+            Some(Writer.Person(UserId(Ana))),
+            None,
+            "hi",
+            Some(TeamId("T0THEIRS"))
+          ),
           TeamId(Team),
           ChannelId("C123ABC456"),
           bot
@@ -375,7 +440,7 @@ object EventsTests extends TestSuite {
           )
           .render(),
         bot
-      ) ==> Left("an app_mention event without user")
+      ) ==> Left("an app_mention event without user or bot_id")
     }
   }
 }

@@ -14,6 +14,18 @@ object Payloads {
   /** grit's bot user. */
   val Bot = "U0LAN0Z89"
 
+  /** The bot grit's app posts as. */
+  val OwnBot = "B0LAN0Z89"
+
+  /** Another app's bot, with a bot user ([[AppUser]]). */
+  val AppBot = "B0APP0001"
+
+  /** [[AppBot]]'s bot user. */
+  val AppUser = "U0APP0001"
+
+  /** An incoming webhook's bot, with no bot user. */
+  val Webhook = "B0HOOK001"
+
   /** A person. */
   val Ana = "U061F7AUR"
 
@@ -210,7 +222,7 @@ object Payloads {
     val event = ujson.Obj(
       "type" -> (if (mention) "app_mention" else "message"),
       "user" -> Bot,
-      "bot_id" -> "B0LAN0Z89",
+      "bot_id" -> OwnBot,
       "app_id" -> "A123ABC456",
       "text" -> text,
       "ts" -> ts,
@@ -218,6 +230,62 @@ object Payloads {
       "event_ts" -> ts
     )
     if (!mention) event("channel_type") = "channel"
+    callback(event)
+  }
+
+  /** A message another app sent, as Slack delivers it: by its bot user [[AppUser]], with its
+    * bot's and app's ids, its `bot_profile` of `team` (`chat.postMessage` with its bot token);
+    * as an `app_mention` when `mention`.
+    */
+  def appPost(
+      ts: String,
+      text: String,
+      mention: Boolean = false,
+      team: String = Team,
+      thread: Option[String] = None
+  ): String = {
+    val event = ujson.Obj(
+      "type" -> (if (mention) "app_mention" else "message"),
+      "user" -> AppUser,
+      "bot_id" -> AppBot,
+      "app_id" -> "A0APP0001",
+      "bot_profile" -> ujson.Obj(
+        "id" -> AppBot,
+        "app_id" -> "A0APP0001",
+        "name" -> "deploy-bot",
+        "team_id" -> team
+      ),
+      "text" -> text,
+      "ts" -> ts,
+      "channel" -> "C123ABC456",
+      "event_ts" -> ts
+    )
+    if (!mention) event("channel_type") = "channel"
+    thread.foreach(t => event("thread_ts") = t)
+    callback(event)
+  }
+
+  /** An incoming webhook's message, as Slack delivers one: a `bot_message` of [[Webhook]], with
+    * no user and no `bot_profile`, its text and blocks.
+    */
+  def webhookPost(
+      ts: String,
+      text: String,
+      blocks: Option[ujson.Value] = None,
+      thread: Option[String] = None
+  ): String = {
+    val event = ujson.Obj(
+      "type" -> "message",
+      "subtype" -> "bot_message",
+      "bot_id" -> Webhook,
+      "text" -> text,
+      "ts" -> ts,
+      "channel" -> "C123ABC456",
+      "channel_type" -> "channel",
+      "event_ts" -> ts
+    )
+    thread.foreach(t => event("thread_ts") = t)
+    blocks.foreach(b => event("blocks") = b)
     callback(event)
   }
 

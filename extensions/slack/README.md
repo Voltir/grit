@@ -21,7 +21,10 @@ In dependency order:
 - **`event`**: what Slack says, as grit reads it, live or listed from a channel's history under
   the same rules. A message's author is a user of their own team (its `user_team`, else its
   `team`, else the installing workspace), so a user of a workspace sharing a channel is never
-  spelled as one of grit's. A group direct message is ignored. Imports nothing in slack.
+  spelled as one of grit's. A message's writer is a person, or an app (it has a `bot_id`) by
+  its bot and its bot user when Slack names one; an app's message is read as a person's, but
+  grit's own, known by its bot user or its bot. A group direct message is ignored. Imports
+  nothing in slack.
 - **`text`**: Slack's text, both ways: a message as grit stores it, always read into prose and
   written as markdown (its blocks and attachments when it has any grit reads, tables included,
   else its mrkdwn text; mentions and links as names), and a reply's prose as rich-text posts, a
@@ -31,7 +34,8 @@ In dependency order:
   Mode behind it. A user's standing is read by one function for `users.info` and `users.list`
   alike: a full member of the team asked about (not a guest, a member of another organisation,
   a bot or an app, invited or deactivated), with the address Slack verified when the app may
-  read emails; outside otherwise, and when Slack knows no such user. ← `event`, `text`
+  read emails; a program the team installed when a bot or an app's user of that team, not
+  deactivated; outside otherwise, and when Slack knows no such user. ← `event`, `text`
 - **`edge`**: `SlackEdge`, the edge itself, over core's traits and a `Slack`.
   - **Membership** (ADR 0033): it hears every channel its bot is a member of, changed only by
     what `grit.core.edge.Joins` returns. At open it reconciles with Slack's list; joins and
@@ -128,7 +132,8 @@ edge calls or is sent:
   cards (`chat.postEphemeral`);
 - `reactions:read`, `reactions:write`: a rater's reactions (events `reaction_added`,
   `reaction_removed`), and the `:eyes:` mark and a prompt's reactions it adds and removes;
-- `users:read`, `users:read.email`: who an author is, and whether a full member, for the names
+- `users:read`, `users:read.email`: who an author is (a person's or a bot user's `users.info`,
+  an app's bot's `bots.info`), and whether a full member or an app, for the names
   windows show and for attesting (event `user_change`); without `users:read.email` no account is
   linked to another by email;
 - `commands`: its slash command, registered under the name the deployment gives it (Socket

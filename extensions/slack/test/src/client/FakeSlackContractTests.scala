@@ -10,10 +10,14 @@ object FakeSlackContractTests extends SlackContract {
 
   private def fake(limited: Int, down: Boolean): FakeSlack = {
     val slack = new FakeSlack
-    slack.me = Self(Team, Bot, Href.of(Address))
+    slack.me = Self(Team, Bot, OwnBot, Href.of(Address))
     slack.domain = Domain
     slack.names = Map(Ana -> Some("Ana"), Bot -> Some("grit"), Gia -> Some("Gia"))
-    slack.standings = Map(Ana -> AnaStanding, Bot -> Standing.Outside, Gia -> Standing.Outside)
+    slack.standings = Map(Ana -> AnaStanding, Bot -> Standing.Automated, Gia -> Standing.Outside)
+    slack.bots = Map(
+      Webhook -> BotInfo(None, Some("report-script"), false),
+      OwnBot -> BotInfo(Some(Bot), Some("grit"), false)
+    )
     slack.channelNames =
       Map(Public -> "grit-contract", Private -> "grit-private", Outside -> "grit-outside")
     slack.privateChannels = Set(Private)

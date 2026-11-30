@@ -42,7 +42,7 @@ import grit.core.visibility.{
   Visibility
 }
 import grit.slack.client.{FakeSlack, Self, SlackError}
-import grit.slack.event.{Payloads, ResponseUrl, TeamId, UserId}
+import grit.slack.event.{BotId, Payloads, ResponseUrl, TeamId, UserId}
 
 import utest.*
 
@@ -155,7 +155,12 @@ object SlackCommandingTests extends TestSuite {
     val edge: SlackEdge^ =
       new SlackEdge(
         slack,
-        Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of("https://acme.slack.com/")),
+        Self(
+          TeamId(Team),
+          UserId(Bot),
+          BotId(OwnBot),
+          grit.core.id.Href.of("https://acme.slack.com/")
+        ),
         EdgeStores(
           inbox,
           if (failing) down else recording,

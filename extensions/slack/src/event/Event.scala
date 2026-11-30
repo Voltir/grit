@@ -8,9 +8,10 @@ import grit.core.store.Payload
 /** What Slack told grit, as grit acts on it. */
 enum Event {
 
-  /** A person's message `ts` in `channel` of `team`, the workspace grit's app is installed in,
-    * in the thread rooted at `thread` (its own `ts` when it is in none), by `user` of their own
-    * team `author` (another workspace's in a channel shared with it), with `text` as Slack
+  /** A message `ts` in `channel` of `team`, the workspace grit's app is installed in, in the
+    * thread rooted at `thread` (its own `ts` when it is in none), by `writer`, a person or an
+    * app, of their own team `author` (another workspace's in a channel shared with it), with
+    * `text` as Slack
     * sent it (mrkdwn escapes and `<@U…>` mentions, [[grit.slack.text.Incoming]]), then each
     * file it shares as [[grit.core.store.Payload.attached]] names it, a space between;
     * `mentions` when it mentions grit; said `at`, the time its `ts` names; `blocks`, the
@@ -23,16 +24,16 @@ enum Event {
       channel: ChannelId,
       ts: Ts,
       thread: Ts,
-      user: UserId,
+      writer: Writer,
       text: String,
       mentions: Boolean,
       at: Instant,
       blocks: Option[ujson.Value] = None
   )
 
-  /** A person's direct message to grit (`channel_type` `im`): `ts` in the direct-message
-    * channel `channel` of `team`, in the thread rooted at `thread` (its own `ts` when in none),
-    * by `user` of their own team `author` (the event's `user_team`, else `team`), with `text`
+  /** A direct message to grit (`channel_type` `im`): `ts` in the direct-message channel
+    * `channel` of `team`, in the thread rooted at `thread` (its own `ts` when in none), by
+    * `writer` of their own team `author`, as in [[Said]], with `text`
     * as Slack sent it, said `at`, and `blocks` as in [[Said]]. Always addressed to grit.
     */
   case Told(
@@ -41,7 +42,7 @@ enum Event {
       channel: ChannelId,
       ts: Ts,
       thread: Ts,
-      user: UserId,
+      writer: Writer,
       text: String,
       at: Instant,
       blocks: Option[ujson.Value] = None
@@ -75,8 +76,7 @@ enum Event {
   /** grit's bot left `channel` of `team`, or was removed from it, at `at`. */
   case Left(team: TeamId, channel: ChannelId, at: Instant)
 
-  /** Something grit does not act on, and why: a bot's message (grit's own included), an
-    * edit or another change to a message, a message outside a channel or a direct message with
+  /** Something grit does not act on, and why: grit's own message, an edit or another change to a message, a message outside a channel or a direct message with
     * grit (a group direct message included), a reaction to anything but a message, an event of
     * another type.
     */
@@ -85,14 +85,13 @@ enum Event {
 
 /** A message as a channel's history lists it, before grit reads it ([[Events.listed]]): its
   * `ts`, the thread it is in (`None` when it is in none), who wrote it (`None` for a message
-  * with no user, as some bots' and Slack's own are), whether a bot sent it, its `subtype`, its
-  * text as Slack sent it, and the team its author is of, when the listing says.
+  * naming neither a user nor a bot, as Slack's own are), its `subtype`, its text as Slack sent
+  * it, and the team its author is of, when the listing says.
   */
 final case class Listed(
     ts: Ts,
     thread: Option[Ts],
-    user: Option[UserId],
-    bot: Boolean,
+    writer: Option[Writer],
     subtype: Option[String],
     text: String,
     team: Option[TeamId] = None
@@ -101,10 +100,10 @@ final case class Listed(
 object Events {
 
   /** `m`, listed in `channel` of `team`, read by [[read]]'s rules for a `message` event in a
-    * channel, grit's own bot user being `bot`, its author of the team it names, else of `team`;
-    * why not, as [[read]] says.
+    * channel, grit being `own`, its author of the team it names, else of `team`; why not, as
+    * [[read]] says.
     */
-  def listed(m: Listed, team: TeamId, channel: ChannelId, bot: UserId): Either[String, Event] = {
+  def listed(m: Listed, team: TeamId, channel: ChannelId, own: Own): Either[String, Event] = {
     // The live event this listing would have been, so both are read by one set of rules.
     val event = ujson.Obj(
       "type" -> "message",
@@ -114,26 +113,34 @@ object Events {
       "text" -> m.text
     )
     m.thread.foreach(t => event("thread_ts") = Ts.value(t))
-    m.user.foreach(u => event("user") = UserId.value(u))
+    m.writer.flatMap(_.asUser).foreach(u => event("user") = UserId.value(u))
+    m.writer.foreach {
+      case Writer.App(b, _) => event("bot_id") = BotId.value(b)
+      case Writer.Person(_) => ()
+    }
     m.subtype.foreach(st => event("subtype") = st)
     m.team.foreach(t => event("team") = TeamId.value(t))
-    if (m.bot) event("bot_id") = "listed"
-    said(event, team, bot)
+    said(event, team, own)
   }
 
-  /** The event an Events API payload (a Socket Mode envelope's `payload`) carries, grit's own
-    * bot user being `bot`: `app_mention` and `message` events as [[Event.Said]] (a `message`
-    * only from a person, in a channel, public or private, new or broadcast from a thread, or sharing a file),
-    * a person's `message` in a direct message with grit (`im`) as [[Event.Told]], one in a group
-    * direct message (`mpim`) [[Event.Ignored]],
+  /** The event an Events API payload (a Socket Mode envelope's `payload`) carries, grit being
+    * `own`: `app_mention` and `message` events as [[Event.Said]] (a `message` in a channel,
+    * public or private, new or broadcast from a thread, sharing a file, or an app's), a
+    * `message` in a direct message with grit (`im`) as [[Event.Told]], one in a group direct
+    * message (`mpim`) [[Event.Ignored]], and grit's own [[Event.Ignored]], by its bot user or its
+    * bot. A message with a `bot_id` is an app's, its bot user its `user`, else its
+    * `bot_profile`'s `user_id`, when either is given; one with none, its `user`'s.
     * `reaction_added` and `reaction_removed` on a message as [[Event.Reacted]], `user_change`
     * as [[Event.UserChanged]], grit's bot joining or leaving a channel as [[Event.Joined]] or
-    * [[Event.Left]] (another member's [[Event.Ignored]]), everything else [[Event.Ignored]]. A message's author is of the team its `user_team` names, else its
-    * `team`, else the callback's `team_id`, the workspace grit's app is installed in. Why not, when it is not an event callback, or an event
-    * grit reads lacks a field it needs, has a ts or event_ts that names no time, or is a join or
-    * leave with neither an event_ts nor the callback's event_time.
+    * [[Event.Left]] (another member's [[Event.Ignored]]), everything else [[Event.Ignored]]. A
+    * message's author is of the team its `user_team` names, else (an app's) its
+    * `bot_profile`'s `team_id`, else its `team`, else the callback's `team_id`, the workspace
+    * grit's app is installed in. Why not, when it is not an event callback, or an event grit
+    * reads lacks a field it needs (a message, both `user` and `bot_id`), has a ts or event_ts
+    * that names no time, or is a join or leave with neither an event_ts nor the callback's
+    * event_time.
     */
-  def read(payload: String, bot: UserId): Either[String, Event] =
+  def read(payload: String, own: Own): Either[String, Event] =
     scala.util
       .Try(ujson.read(payload))
       .toEither
@@ -145,8 +152,8 @@ object Events {
             for {
               team <- str(outer, "team_id").toRight("an event callback without team_id")
               event <- outer.obj.get("event").toRight("an event callback without an event")
-              read <- membership(event, outer, TeamId(team), bot)
-                .getOrElse(said(event, TeamId(team), bot))
+              read <- membership(event, outer, TeamId(team), own.user)
+                .getOrElse(said(event, TeamId(team), own))
             } yield read
           case other => Left(s"not an event callback: ${other.getOrElse("no type")}")
         }
@@ -186,21 +193,22 @@ object Events {
     */
   private val Channels = Set("channel", "group")
 
-  /** The subtypes of a `message` that are a person saying something new. */
-  private val Spoken = Set("thread_broadcast", "file_share")
+  /** The subtypes of a `message` that are someone saying something new: a person, or an app
+    * (`bot_message`, as an incoming webhook's is).
+    */
+  private val Spoken = Set("thread_broadcast", "file_share", "bot_message")
 
-  private def said(event: ujson.Value, team: TeamId, bot: UserId): Either[String, Event] =
+  private def said(event: ujson.Value, team: TeamId, own: Own): Either[String, Event] =
     str(event, "type") match {
-      case Some("app_mention") => message(event, team, bot, mention = true)
+      case Some("app_mention") => message(event, team, own, mention = true)
       case Some(kind @ ("reaction_added" | "reaction_removed")) => reaction(event, team, kind)
       case Some("user_change") => userChanged(event, team)
       case Some("message") =>
-        (str(event, "subtype"), str(event, "bot_id"), str(event, "channel_type")) match {
-          case (Some(sub), _, _) if !Spoken.contains(sub) =>
+        (str(event, "subtype"), str(event, "channel_type")) match {
+          case (Some(sub), _) if !Spoken.contains(sub) =>
             Right(Event.Ignored(s"a message's $sub"))
-          case (_, Some(_), _) => Right(Event.Ignored("a bot's message"))
-          case (_, _, Some("im")) =>
-            message(event, team, bot, mention = false).map {
+          case (_, Some("im")) =>
+            message(event, team, own, mention = false).map {
               case m: Event.Said =>
                 Event.Told(
                   m.team,
@@ -208,17 +216,17 @@ object Events {
                   m.channel,
                   m.ts,
                   m.thread,
-                  m.user,
+                  m.writer,
                   m.text,
                   m.at,
                   m.blocks
                 )
               case other => other
             }
-          case (_, _, Some("mpim")) => Right(Event.Ignored("a group direct message is not heard"))
-          case (_, _, Some(kind)) if !Channels.contains(kind) =>
+          case (_, Some("mpim")) => Right(Event.Ignored("a group direct message is not heard"))
+          case (_, Some(kind)) if !Channels.contains(kind) =>
             Right(Event.Ignored(s"a message outside a channel ($kind)"))
-          case _ => message(event, team, bot, mention = false)
+          case _ => message(event, team, own, mention = false)
         }
       case other => Right(Event.Ignored(s"an event of type ${other.getOrElse("none")}"))
     }
@@ -226,14 +234,22 @@ object Events {
   private def message(
       event: ujson.Value,
       team: TeamId,
-      bot: UserId,
+      own: Own,
       mention: Boolean
   ): Either[String, Event] = {
     val (article, kind) = if (mention) ("an", "app_mention") else ("a", "message")
     def field(name: String): Either[String, String] =
       str(event, name).toRight(s"$article $kind event without $name")
+    val profile = event.objOpt.flatMap(_.get("bot_profile"))
     for {
-      user <- field("user")
+      writer <- (str(event, "bot_id"), str(event, "user")) match {
+        case (Some(b), user) =>
+          Right(
+            Writer.App(BotId(b), user.orElse(profile.flatMap(str(_, "user_id"))).map(UserId(_)))
+          )
+        case (None, Some(u)) => Right(Writer.Person(UserId(u)))
+        case (None, None) => Left(s"$article $kind event without user or bot_id")
+      }
       channel <- field("channel")
       ts <- field("ts")
       at <- time(ts).toRight(s"$article $kind event whose ts names no time: $ts")
@@ -244,17 +260,20 @@ object Events {
         Vector("blocks", "attachments", "files").flatMap(k => o.get(k).map(k -> _))
       )
     } yield
-      if (UserId(user) == bot || str(event, "bot_id").nonEmpty) Event.Ignored("a bot's message")
+      if (own.wrote(writer)) Event.Ignored("grit's own message")
       else
         Event.Said(
           team,
-          str(event, "user_team").orElse(str(event, "team")).fold(team)(TeamId(_)),
+          str(event, "user_team")
+            .orElse(profile.flatMap(str(_, "team_id")))
+            .orElse(str(event, "team"))
+            .fold(team)(TeamId(_)),
           ChannelId(channel),
           Ts(ts),
           Ts(str(event, "thread_ts").getOrElse(ts)),
-          UserId(user),
+          writer,
           text,
-          mention || text.contains(s"<@${UserId.value(bot)}>"),
+          mention || text.contains(s"<@${UserId.value(own.user)}>"),
           at,
           Option.when(held.exists((k, _) => k != "files"))(ujson.Obj.from(held))
         )

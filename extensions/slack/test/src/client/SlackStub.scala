@@ -21,8 +21,9 @@ import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer}
   * (`users.conversations`), checked against a live workspace's answers by shape only (the
   * last two against Slack's docs alone), `051` and `052` (`chat.postEphemeral`), from
   * Slack's docs alone, and `053` (`conversations.history` with metadata), from Slack's docs
-  * and `039`'s post; and `is_member` was added by hand to `032`–`034`
-  * (`conversations.info`). It also answers slash commands' response urls ([[commands]]), by
+  * and `039`'s post; `054`–`056` (`bots.info`), `054` cut down from a live incoming webhook's
+  * answer, the others from Slack's docs; and `is_member` was added by hand to `032`–`034`
+  * (`conversations.info`), and `bot_id` to `000` (`auth.test`). It also answers slash commands' response urls ([[commands]]), by
   * hand as well: `live` takes every answer (`200`, `ok`) and keeps it ([[responses]]), and
   * `expired` refuses each (`404`, `expired_url`), as a url past its 30 minutes is refused.
   */
@@ -124,6 +125,7 @@ object SlackStub {
     "inclusive",
     "cursor",
     "user",
+    "bot",
     "timestamp",
     "message_ts",
     "name",

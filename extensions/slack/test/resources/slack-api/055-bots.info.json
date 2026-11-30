@@ -1,0 +1,22 @@
+{
+  "method": "bots.info",
+  "params": {
+    "bot": "B0000000001"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "ok": true,
+    "bot": {
+      "id": "B0000000001",
+      "deleted": false,
+      "name": "grit",
+      "updated": 1789773846,
+      "app_id": "A0000000001",
+      "user_id": "U0000000002"
+    }
+  },
+  "source": "hand-written from Slack's bots.info docs, not yet captured"
+}

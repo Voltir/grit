@@ -1,0 +1,21 @@
+{
+  "method": "bots.info",
+  "params": {
+    "bot": "B0000000003"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "ok": true,
+    "bot": {
+      "id": "B0000000003",
+      "deleted": false,
+      "name": "report-script",
+      "updated": 1789773846,
+      "app_id": "A0000000003"
+    }
+  },
+  "source": "hand-written from a live incoming webhook's bots.info answer, its ids replaced and its icons cut, not yet captured"
+}

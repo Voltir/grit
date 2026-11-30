@@ -6,7 +6,7 @@ import scala.concurrent.duration.FiniteDuration
 
 import grit.core.id.Href
 import grit.core.identity.Standing
-import grit.slack.event.{ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Listed, Own, ResponseUrl, TeamId, Ts, UserId}
 import grit.slack.text.Post
 
 /** Slack's bot token, `xoxb-…`. It shows only as `BotToken(****)`. */
@@ -45,11 +45,15 @@ object AppToken {
       .toRight("an app-level token starts xapp-")
 }
 
-/** Who grit is in its workspace: the team, grit's bot user, and the address its messages'
-  * links begin with (`auth.test`'s `url`, [[grit.slack.event.MessageLink.to]]), `None` when
-  * Slack gave none.
+/** Who grit is in its workspace: the team, grit's bot user, the bot its app posts as, and the
+  * address its messages' links begin with (`auth.test`'s `url`,
+  * [[grit.slack.event.MessageLink.to]]), `None` when Slack gave none.
   */
-final case class Self(team: TeamId, bot: UserId, workspace: Option[Href])
+final case class Self(team: TeamId, bot: UserId, app: BotId, workspace: Option[Href]) {
+
+  /** grit as a message's writer: its bot user, or its bot. */
+  def own: Own = Own(bot, app)
+}
 
 /** What a post of grit's carries (Slack message metadata), to be found again. */
 enum Tag {
@@ -78,6 +82,11 @@ enum Tag {
   */
 final case class Member(name: Option[String], standing: Standing, zone: Option[ZoneId])
 
+/** An app's bot as [[Slack.bot]] reads it: its bot user, when it has one, the name it posts
+  * under, and whether it was deleted.
+  */
+final case class BotInfo(user: Option[UserId], name: Option[String], deleted: Boolean)
+
 /** The message a thread begins with, as [[Slack.root]] reads it: who wrote it (`None` for one
   * with no user), the [[Tag]] grit posted it with, if any, and its text as Slack gives it,
   * escaped as Slack escapes it.
@@ -97,7 +106,7 @@ enum Respond {
 /** Slack as grit uses it: one workspace, through grit's bot. */
 trait Slack extends caps.SharedCapability {
 
-  /** Who grit is. */
+  /** Who grit is; `Refused` when Slack names no bot for its token. */
   def self(): Either[SlackError, Self]
 
   /** Hands each Events API payload to `events`, possibly several at once on the client's
@@ -163,7 +172,8 @@ trait Slack extends caps.SharedCapability {
     * else their real name; and [[Standing.Full]] when they are a full member of `team` (of that
     * team, and not a guest, a member of another organisation, a bot or an app, invited or
     * deactivated), with the email Slack verified for them when the address is confirmed and the
-    * app may read emails (`users:read.email`), whatever its domain; [[Standing.Outside]]
+    * app may read emails (`users:read.email`), whatever its domain; [[Standing.Automated]]
+    * when they are a bot or an app's user of `team`, not deactivated; [[Standing.Outside]]
     * otherwise, and when Slack knows no such user (`user_not_found`). `Left` only when Slack
     * could not be asked: a rate limit, a scope or token it refuses, the network.
     */
@@ -174,6 +184,11 @@ trait Slack extends caps.SharedCapability {
     * [[history]]. `Left` when any page could not be read, never part of the listing.
     */
   def members(team: TeamId): Either[SlackError, Map[UserId, Member]]
+
+  /** `bot` as `bots.info` says. `Left` when Slack could not be asked, or knows no such bot
+    * (`Refused("bot_not_found")`).
+    */
+  def bot(bot: BotId): Either[SlackError, BotInfo]
 
   /** What `channel` is to grit ([[ChannelKind]]), grit's bot a member of it or not
     * (`conversations.info`); Slack being unreachable is still `Unreachable`.

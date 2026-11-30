@@ -27,8 +27,8 @@ import grit.core.store.{Origin, StoreError, Tx}
 import grit.core.visibility.Subject
 import grit.prose.form.{Block, Doc, Mark, Span, Text}
 import grit.prose.markdown.Markdown
-import grit.slack.client.{AppToken, BotToken, Root, Self, Slack, SocketSlack, Tag}
-import grit.slack.event.{ChannelId, Event, Events, MessageLink, TeamId, Ts, UserId}
+import grit.slack.client.{AppToken, BotToken, Root, Self, Slack, SlackError, SocketSlack, Tag}
+import grit.slack.event.{BotId, ChannelId, Event, Events, MessageLink, TeamId, Ts, UserId, Writer}
 import grit.slack.text.{Blocks, Incoming, RichText}
 
 /** The Slack edge (ADR 0002, 0019): Slack's messages in as turns, grit's replies out, through
@@ -135,10 +135,10 @@ final class SlackEdge(
     * wins on a later try). Which conversation a message is recorded in, and what a join, a leave,
     * a reaction and a user's change do: the module's README, `edge`.
     *
-    * A person's message in a member channel, addressed to grit, is recorded as a turn of its
-    * conversation, in the person's
-    * words ([[Incoming]]), written through their account in their own team
-    * ([[SlackAccounts.account]], [[Event.Said.author]]), named as Slack names them; its turn is
+    * A message in a member channel, a person's or an app's, addressed to grit, is recorded as a
+    * turn of its conversation, in its writer's words ([[Incoming]]), written through their
+    * account in their own team ([[SlackAccounts.account]], [[Event.Said.author]]), named as
+    * Slack names them; its turn is
     * started, its reply awaited, and the message marked `:eyes:` until the reply is posted. A new
     * message the inbox refuses over the day's cap is not recorded, and is answered once, in its
     * thread, as [[InboxError.told]] tells it. Not addressed, it is heard ([[grit.core.inbox.Inbox.hear]])
@@ -154,7 +154,7 @@ final class SlackEdge(
     * answer; one Slack cannot answer for and never has is not recorded.
     */
   def receive(payload: String): Boolean =
-    Events.read(payload, self.bot) match {
+    Events.read(payload, self.own) match {
       case Left(why) =>
         said(s"slack: an event grit cannot read, acknowledged: $why")
         true
@@ -205,20 +205,44 @@ final class SlackEdge(
     commanding.command(registered)(payload)
 
   /** What Slack says of the accounts of grit's own team, `slack:{self.team}/…`, and nothing of
-    * any other's: each user as [[Slack.member]] reads them, an account of another team outside
-    * without asking, and the team's listing as [[Slack.members]] reads it, any other realm's
-    * empty. A failure to ask is [[Asked.Unreached]]. The name an answer gives is kept as the
-    * user's name and zone ([[Names.namedOf]]), so a new author costs one `users.info`.
+    * any other's: each user as [[Slack.member]] reads them, each app's bot as [[Slack.bot]]
+    * reads it, an account of another team outside without asking, and the team's listing as
+    * [[Slack.members]] reads it (its users alone: a bot with no bot user is asked alone), any
+    * other realm's empty. A failure to ask is [[Asked.Unreached]]. The name an answer gives is
+    * kept as the user's name and zone ([[Names.namedOf]]), or the bot's ([[Names.botNameOf]]),
+    * so a new author costs one `users.info` or `bots.info`.
     */
   private val source: RealmSource^{slack, names} = new RealmSource {
     def ask(account: Account): Asked =
-      SlackAccounts.user(account, self.team).fold(Asked.Said(Standing.Outside)) { user =>
-        slack.member(self.team, user) match {
-          case Right(m) =>
-            m.name.foreach(n => names.remember(user, Profile(n, m.zone)))
-            Asked.Said(m.standing)
-          case Left(e) => Asked.Unreached(e.toString)
-        }
+      SlackAccounts
+        .bot(account, self.team)
+        .map(asBot)
+        .orElse(SlackAccounts.user(account, self.team).map(asUser))
+        .getOrElse(Asked.Said(Standing.Outside))
+
+    /** `user` as [[Slack.member]] reads them, their name kept. */
+    private def asUser(user: UserId): Asked =
+      slack.member(self.team, user) match {
+        case Right(m) =>
+          m.name.foreach(n => names.remember(user, Profile(n, m.zone)))
+          Asked.Said(m.standing)
+        case Left(e) => Asked.Unreached(e.toString)
+      }
+
+    /** `bot` as `bots.info` reads it, its name kept: outside when deleted, or when Slack knows
+      * no such bot; else its bot user's standing when it has one, and automated when not.
+      */
+    private def asBot(bot: BotId): Asked =
+      slack.bot(bot) match {
+        case Right(info) =>
+          info.name.foreach(names.rememberBot(bot, _))
+          (info.deleted, info.user) match {
+            case (true, _) => Asked.Said(Standing.Outside)
+            case (false, Some(user)) => asUser(user)
+            case (false, None) => Asked.Said(Standing.Automated)
+          }
+        case Left(SlackError.Refused("bot_not_found")) => Asked.Said(Standing.Outside)
+        case Left(e) => Asked.Unreached(e.toString)
       }
 
     def all(realm: Realm): Either[Asked.Unreached, Map[Account, Standing]] =
@@ -284,7 +308,7 @@ final class SlackEdge(
   private def listed(channel: ChannelId, since: Instant): Either[String, Vector[Event.Said]] =
     slack.history(channel, since).left.map(_.toString).map { listed =>
       listed.flatMap(l =>
-        Events.listed(l, self.team, channel, self.bot) match {
+        Events.listed(l, self.team, channel, self.own) match {
           case Right(m: Event.Said) => Some(m)
           case Right(
                 Event.Ignored(_) | Event.Reacted(_, _, _, _, _, _, _) | Event.UserChanged(_, _) |
@@ -492,9 +516,7 @@ final class SlackEdge(
           )
         )
         for {
-          asked <- Mentioned
-            .findAllMatchIn(m.text)
-            .map(x => UserId(x.group(1)))
+          asked <- mentions(m.text, m.blocks)
             .filterNot(_ == self.bot)
             .foldLeft[Either[String, Set[Account]]](Right(Set.empty))((read, u) =>
               read.flatMap(as => SlackAccounts.account(m.team, u).map(as + _))
@@ -520,41 +542,47 @@ final class SlackEdge(
     */
   private def spoken(m: Event.Said): Either[String, Option[(Account, String)]] =
     served(m.channel, m.at).flatMap { open =>
-      if (!open) Right(None) else voiced(m.author, m.user, m.text, m.blocks).map(Some(_))
+      if (!open) Right(None) else voiced(m.author, m.writer, m.text, m.blocks).map(Some(_))
     }
 
-  /** The account of `user` of `team`, checked first ([[Attesting.before]]), named as Slack
-    * names them and placed in the zone Slack places them in, when it names one; and what they
-    * wrote, `text` and `blocks` as [[Incoming.message]] reads them, in their words.
+  /** The account `writer` of `team` writes through ([[SlackAccounts.account]]), checked first
+    * ([[Attesting.before]]), named as Slack names them (an app with no bot user by the name its
+    * bot posts under) and placed in the zone Slack places them in, when it names one; and what
+    * they wrote, `text` and `blocks` as [[Incoming.message]] reads them, in their words.
     */
   private def voiced(
       team: TeamId,
-      user: UserId,
+      writer: Writer,
       text: String,
       blocks: Option[ujson.Value]
   ): Either[String, (Account.Sourced, String)] =
     for {
-      author <- SlackAccounts.account(team, user)
+      author <- SlackAccounts.account(team, writer)
       _ <- stores.attesting.before(source, author).left.map {
         case Attesting.Unchecked.Unattested(_, why) =>
           s"${Account.written(author)} was never attested and Slack could not be asked: $why"
         case Attesting.Unchecked.Store(e) => e.toString
       }
-      // Who and which channels the blocks name too, still in Slack's form.
-      sent = text + blocks.flatMap(Blocks.read).fold("")(d => "\n" + Markdown.write(d))
-      mentioned = Mentioned.findAllMatchIn(sent).map(x => UserId(x.group(1))).toVector
-      known = (user +: mentioned).distinct.flatMap(u => names.namedOf(u).map(u -> _)).toMap
+      mentioned = mentions(text, blocks)
+      known = (writer.asUser.toVector ++ mentioned).distinct
+        .flatMap(u => names.namedOf(u).map(u -> _))
+        .toMap
       linked = Incoming
-        .channels(sent)
+        .channels(sent(text, blocks))
         .collect { case (c, None) => c }
         .distinct
         .flatMap(c => names.channelNameOf(c).map(c -> _))
         .toMap
-      theirs = known.get(user)
+      // Named by its id when Slack gives no name.
+      (theirs, id) = writer match {
+        case Writer.App(b, None) => (names.botNameOf(b).map(Profile(_, None)), BotId.value(b))
+        case Writer.App(_, Some(u)) => (known.get(u), UserId.value(u))
+        case Writer.Person(u) => (known.get(u), UserId.value(u))
+      }
       _ <- stores.jot
         .write(Subject.Public)(
           stores.principals
-            .name(author, theirs.fold(UserId.value(user))(_.name))
+            .name(author, theirs.fold(id)(_.name))
             .flatMap(_ =>
               theirs.flatMap(_.zone).fold(Right(()))(z => stores.principals.zoned(author, z))
             )
@@ -570,7 +598,7 @@ final class SlackEdge(
     * [[receive]] says.
     */
   private def told(m: Event.Told): Either[String, Unit] =
-    voiced(m.author, m.user, m.text, m.blocks).flatMap { (author, text) =>
+    voiced(m.author, m.writer, m.text, m.blocks).flatMap { (author, text) =>
       ingest(
         Origin.Direct(author, Ts.value(m.thread)),
         Address(m.channel, Some(m.thread), m.ts),
@@ -1074,6 +1102,16 @@ object SlackEdge {
 
   /** `<@U…>` in a message's text. */
   private[edge] val Mentioned = "<@([A-Z0-9]+)(?:\\|[^>]*)?>".r
+
+  /** What a message names, still in Slack's form: its `text`, then its `blocks` as
+    * [[Incoming.message]] reads them, written as markdown.
+    */
+  private def sent(text: String, blocks: Option[ujson.Value]): String =
+    text + blocks.flatMap(Blocks.read).fold("")(d => "\n" + Markdown.write(d))
+
+  /** Each user a message mentions ([[sent]]), in the order named. */
+  private def mentions(text: String, blocks: Option[ujson.Value]): Vector[UserId] =
+    Mentioned.findAllMatchIn(sent(text, blocks)).map(x => UserId(x.group(1))).toVector
 
   /** A link as Slack escapes one in a message's text, `<https://…>` or `<https://…|label>`. */
   private[edge] val Linked = "<(https?://[^|>]+)(?:\\|[^>]*)?>".r

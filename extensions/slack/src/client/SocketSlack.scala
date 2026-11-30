@@ -9,10 +9,11 @@ import scala.util.control.NonFatal
 
 import grit.core.id.Href
 import grit.core.identity.{Email, Standing}
-import grit.slack.event.{ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId, Writer}
 import grit.slack.text.{Post, RichText}
 
 import com.slack.api.methods.request.auth.AuthTestRequest
+import com.slack.api.methods.request.bots.BotsInfoRequest
 import com.slack.api.methods.request.chat.{
   ChatGetPermalinkRequest,
   ChatPostEphemeralRequest,
@@ -65,7 +66,19 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
 
   def self(): Either[SlackError, Self] =
     call(methods.authTest(AuthTestRequest.builder().build()))
-      .map(r => Self(TeamId(r.getTeamId), UserId(r.getUserId), Option(r.getUrl).flatMap(Href.of)))
+      .flatMap(r =>
+        // A bot token's auth.test names its bot; grit is never run on another kind of token.
+        Option(r.getBotId)
+          .toRight(SlackError.Refused("auth.test named no bot_id"))
+          .map(app =>
+            Self(
+              TeamId(r.getTeamId),
+              UserId(r.getUserId),
+              BotId(app),
+              Option(r.getUrl).flatMap(Href.of)
+            )
+          )
+      )
 
   def listen[C^](
       events: String ->{C} Boolean,
@@ -258,6 +271,20 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
       _.flatMap(u => Option(u.getId).map(id => UserId(id) -> SocketSlack.member(team, u))).toMap
     )
   }
+
+  def bot(bot: BotId): Either[SlackError, BotInfo] =
+    call(methods.botsInfo(BotsInfoRequest.builder().bot(BotId.value(bot)).build())).flatMap(r =>
+      Option(r.getBot)
+        .map(b =>
+          BotInfo(
+            Option(b.getUserId).filter(_.nonEmpty).map(UserId(_)),
+            Option(b.getName).filter(_.trim.nonEmpty),
+            b.isDeleted
+          )
+        )
+        // An answer that names no bot is about none Slack knows.
+        .toRight(SlackError.Refused("bot_not_found"))
+    )
 
   def kind(channel: ChannelId): Either[SlackError, ChannelKind] =
     call(
@@ -543,16 +570,21 @@ object SocketSlack {
     val profile = Option(user.getProfile)
     val display = profile.flatMap(p => Option(p.getDisplayName)).filter(_.trim.nonEmpty)
     val name = display.orElse(Option(user.getRealName).filter(_.trim.nonEmpty))
-    val full = Option(user.getTeamId).contains(TeamId.value(team)) &&
-      !(user.isRestricted || user.isUltraRestricted || user.isStranger || user.isBot ||
-        user.isAppUser || user.isInvitedUser || user.isDeleted)
+    val ours = Option(user.getTeamId).contains(TeamId.value(team)) && !user.isDeleted
+    val app = user.isBot || user.isAppUser
+    val full = ours && !(app || user.isRestricted || user.isUltraRestricted ||
+      user.isStranger || user.isInvitedUser)
     // Confirmed by its user: an address an admin changed stays unconfirmed until then.
     val email =
       if (!user.isEmailConfirmed) None
       else profile.flatMap(p => Option(p.getEmail)).flatMap(Email.of(_).toOption)
     // An id this JVM's zone rules lack is no zone, as is none.
     val zone = Option(user.getTz).flatMap(tz => Try(ZoneId.of(tz)).toOption)
-    Member(name, if (full) Standing.Full(email) else Standing.Outside, zone)
+    val standing =
+      if (full) Standing.Full(email)
+      else if (ours && app) Standing.Automated
+      else Standing.Outside
+    Member(name, standing, zone)
   }
 
   /** What `c` is to grit's bot, a `member` of it or not: a channel's kind, else unseen. A
@@ -577,8 +609,18 @@ object SocketSlack {
     Listed(
       Ts(m.getTs),
       Option(m.getThreadTs).map(Ts(_)),
-      Option(m.getUser).map(UserId(_)),
-      Option(m.getBotId).nonEmpty,
+      Option(m.getBotId).filter(_.nonEmpty) match {
+        case Some(b) =>
+          Some(
+            Writer.App(
+              BotId(b),
+              Option(m.getUser)
+                .orElse(Option(m.getBotProfile).flatMap(p => Option(p.getUserId)))
+                .map(UserId(_))
+            )
+          )
+        case None => Option(m.getUser).map(u => Writer.Person(UserId(u)))
+      },
       Option(m.getSubtype),
       Option(m.getText).getOrElse(""),
       Option(m.getTeam).filter(_.nonEmpty).map(TeamId(_))

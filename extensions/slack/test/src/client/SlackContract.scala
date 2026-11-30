@@ -7,7 +7,7 @@ import scala.concurrent.duration.Duration
 import grit.core.id.{Href, ToolCallId, WorkflowId}
 import grit.core.identity.{Email, Standing}
 import grit.prose.form.{Block, Doc, Text}
-import grit.slack.event.{ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId, Writer}
 import grit.slack.text.{Post, RichText}
 
 import utest.*
@@ -56,7 +56,7 @@ abstract class SlackContract extends TestSuite {
   val tests = Tests {
     test("self is the workspace's team and grit's bot user") {
       withSlack() { slack =>
-        slack.self() ==> Right(Self(Team, Bot, Href.of(Address)))
+        slack.self() ==> Right(Self(Team, Bot, OwnBot, Href.of(Address)))
       }
     }
 
@@ -184,13 +184,31 @@ abstract class SlackContract extends TestSuite {
     }
 
     test(
-      "member: a full member with a confirmed address has it, grit's bot is outside, and no such user is outside with no name"
+      "member: a full member with a confirmed address has it, a bot user of the team is automated, and no such user is outside with no name"
     ) {
       withSlack() { slack =>
         (slack.member(Team, Ana), slack.member(Team, Bot), slack.member(Team, Nobody)) ==> (
           Right(Member(Some("Ana"), AnaStanding, None)),
-          Right(Member(Some("grit"), Standing.Outside, None)),
+          Right(Member(Some("grit"), Standing.Automated, None)),
           Right(Member(None, Standing.Outside, None))
+        )
+      }
+    }
+
+    test("member of another team than a bot user's is outside, under the same name") {
+      withSlack() { slack =>
+        slack.member(OtherTeam, Bot) ==> Right(Member(Some("grit"), Standing.Outside, None))
+      }
+    }
+
+    test(
+      "bot: an app's bot with no bot user names none, one with a bot user names it, each with the name it posts under; no such bot is Refused(bot_not_found)"
+    ) {
+      withSlack() { slack =>
+        (slack.bot(Webhook), slack.bot(OwnBot), slack.bot(NoBot)) ==> (
+          Right(BotInfo(None, Some("report-script"), false)),
+          Right(BotInfo(Some(Bot), Some("grit"), false)),
+          Left(SlackError.Refused("bot_not_found"))
         )
       }
     }
@@ -212,7 +230,7 @@ abstract class SlackContract extends TestSuite {
         slack.members(Team) ==> Right(
           Map(
             Ana -> Member(Some("Ana"), AnaStanding, None),
-            Bot -> Member(Some("grit"), Standing.Outside, None),
+            Bot -> Member(Some("grit"), Standing.Automated, None),
             Gia -> Member(Some("Gia"), Standing.Outside, None)
           )
         )
@@ -378,6 +396,15 @@ object SlackContract {
   val Address = s"https://$Domain.slack.com/"
   val Ana = UserId("U0000000001")
   val Bot = UserId("U0000000002")
+
+  /** The bot grit's app posts as, [[Bot]] its bot user. */
+  val OwnBot = BotId("B0000000001")
+
+  /** An incoming webhook's bot, with no bot user. */
+  val Webhook = BotId("B0000000003")
+
+  /** No bot at all. */
+  val NoBot = BotId("B0000000000")
   val Nobody = UserId("U0000000000")
 
   /** A guest of the workspace, listed but not a full member. */
@@ -462,7 +489,7 @@ object SlackContract {
           Option.when(messages.exists(_.root.contains(m.name)))(m.ts)
         }
         val subtype = Option.when(m.broadcast)("thread_broadcast")
-        Listed(m.ts, thread, Some(Bot), true, subtype, m.text)
+        Listed(m.ts, thread, Some(Writer.App(OwnBot, Some(Bot))), subtype, m.text)
       }
       val history = messages.filter(m => m.root.isEmpty || m.broadcast).reverse
       val threads = messages.filter(m => m.root.isEmpty).flatMap { root =>

@@ -31,6 +31,16 @@ object UserId {
   def value(id: UserId): String = id
 }
 
+/** An app's bot id (`B…`): what its messages are sent as, an incoming webhook's included, with a
+  * bot user or without one.
+  */
+opaque type BotId = String
+
+object BotId {
+  def apply(value: String): BotId = value
+  def value(id: BotId): String = id
+}
+
 /** A message's timestamp: its id within its channel, and a thread's id is its root's. */
 opaque type Ts = String
 

@@ -30,7 +30,7 @@ import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
 import grit.prose.markdown.Markdown
 import grit.slack.client.{FakeSlack, Self, Tag}
 import grit.slack.edge.{SlackAccounts, SlackEdge}
-import grit.slack.event.{ChannelId, Listed, Payloads, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 import grit.slack.text.RichText
 import grit.turn.Turn
 
@@ -44,7 +44,7 @@ object SlackEdgeLiveTests extends TestSuite {
   import Payloads.*
 
   private val self =
-    Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of("https://acme.slack.com/"))
+    Self(TeamId(Team), UserId(Bot), BotId(OwnBot), grit.core.id.Href.of("https://acme.slack.com/"))
 
   private def edge(engine: Engine^, slack: FakeSlack): SlackEdge^ =
     new SlackEdge(
@@ -365,7 +365,7 @@ object SlackEdgeLiveTests extends TestSuite {
       val slack = new FakeSlack
       slack.standings = Map(UserId(Ana) -> Standing.Outside)
       slack.histories =
-        Map(C -> Vector(Listed(Ts("1.0"), None, Some(UserId(Ana)), false, None, "hm")))
+        Map(C -> Vector(Listed(Ts("1.0"), None, Some(Writer.Person(UserId(Ana))), None, "hm")))
       val engine = LiveEngine.open(config, Turn.Epoch, visibility = Staff)
       val (heard, standing) =
         try {

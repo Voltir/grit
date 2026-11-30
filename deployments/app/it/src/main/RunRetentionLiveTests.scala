@@ -37,7 +37,7 @@ import grit.kit.run.Launch
 import grit.remind.Reminders
 import grit.slack.client.{FakeSlack, Self}
 import grit.slack.edge.{SlackAccounts, SlackEdge}
-import grit.slack.event.{Payloads, TeamId, UserId}
+import grit.slack.event.{BotId, Payloads, TeamId, UserId}
 import grit.turn.{Turn, TurnLoop}
 
 import utest.*
@@ -150,7 +150,12 @@ object RunRetentionLiveTests extends TestSuite {
         engine,
         new SlackEdge(
           slack,
-          Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of("https://acme.slack.com/")),
+          Self(
+            TeamId(Team),
+            UserId(Bot),
+            BotId(OwnBot),
+            grit.core.id.Href.of("https://acme.slack.com/")
+          ),
           EdgeStores(
             engine.inbox,
             engine.administration,

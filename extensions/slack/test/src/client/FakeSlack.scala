@@ -7,6 +7,7 @@ import scala.concurrent.duration.Duration
 import grit.core.id.Href
 import grit.core.identity.Standing
 import grit.slack.event.{
+  BotId,
   ChannelId,
   Event,
   Events,
@@ -59,7 +60,7 @@ final class FakeSlack extends Slack {
 
   /** Who grit is. */
   @caps.unsafe.untrackedCaptures
-  var me = Self(TeamId(Payloads.Team), UserId(Payloads.Bot), Href.of(Payloads.Workspace))
+  var me = FakeSlack.Me
 
   /** The people in the workspace, each with the name they show in Slack, if any; anyone else
     * is no such user.
@@ -144,7 +145,7 @@ final class FakeSlack extends Slack {
 
   /** Hands `payload` to the listening handler; whether it was acknowledged. */
   def deliver(payload: String): Boolean = {
-    Events.read(payload, me.bot) match {
+    Events.read(payload, me.own) match {
       case Right(said: Event.Said) =>
         delivered = delivered + ((said.channel, said.ts)) + ((said.channel, said.thread))
       case Right(told: Event.Told) =>
@@ -291,7 +292,7 @@ final class FakeSlack extends Slack {
         val listed = histories
           .getOrElse(channel, Vector.empty)
           .find(_.ts == thread)
-          .map(l => Root(l.user, None, l.text))
+          .map(l => Root(l.writer.flatMap(_.asUser), None, l.text))
         Right(posted.orElse(listed))
       }
     }
@@ -343,6 +344,14 @@ final class FakeSlack extends Slack {
         names.map((u, _) => u -> known(team, u))
       }
     }
+
+  def bot(bot: BotId): Either[SlackError, BotInfo] =
+    request(bots.get(bot).toRight(SlackError.Refused("bot_not_found")))
+
+  /** The apps' bots in the workspace, as `bots.info` reads each; any other is no such bot. */
+  // Set by the test before the calls it makes, on its one thread; read by bot there.
+  @caps.unsafe.untrackedCaptures
+  var bots: Map[BotId, BotInfo] = Map.empty
 
   /** `user` as [[member]] reads them in `team`. */
   private def known(team: TeamId, user: UserId): Member =
@@ -462,4 +471,12 @@ object FakeSlack {
 
   /** One microsecond, as a ts counts it. */
   private val Micro = BigDecimal("0.000001")
+
+  /** grit in [[Payloads]]' workspace. */
+  private val Me = Self(
+    TeamId(Payloads.Team),
+    UserId(Payloads.Bot),
+    BotId(Payloads.OwnBot),
+    Href.of(Payloads.Workspace)
+  )
 }

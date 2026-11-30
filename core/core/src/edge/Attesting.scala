@@ -31,9 +31,10 @@ trait RealmSource {
     */
   def ask(account: Account): Asked
 
-  /** What the source says now of every account it knows in `realm`, read whole: an account it
-    * does not list is one it does not know. `Left` when any part of the listing could not be
-    * read, never a partial list.
+  /** What the source says now of the accounts it lists in `realm`, read whole: an account it
+    * does not list is asked about alone ([[ask]]), so a listing may leave out a kind of account
+    * it cannot list. `Left` when any part of the listing could not be read, never a partial
+    * list.
     */
   def all(realm: Realm): Either[Asked.Unreached, Map[Account, Standing]]
 }
@@ -90,8 +91,10 @@ final class Attesting(voucher: Voucher, jot: Jot, report: Attesting.Report => Un
   /** One look: for each realm this edge attests where an account seen was never answered for,
     * or was last answered [[Attesting.Due]] ago or more, lists the realm once
     * ([[RealmSource.all]]) and records every account seen there as listed, one not listed as
-    * [[Standing.Outside]], in the order of their spelling; an account listed but never seen is
-    * not recorded. When `source` cannot list a realm, nothing of it is recorded, and its due
+    * `source` answers when asked about it alone ([[RealmSource.ask]]; one it cannot be asked
+    * about is reported and keeps what was said before), in the order of their spelling; an
+    * account listed but never seen is not recorded. When `source` cannot list a realm, nothing
+    * of it is recorded, and its due
     * accounts are reported, with an alarm when any has gone unanswered `2 × Due` or more, or
     * never; the next look asks again. How many accounts it recorded; a store failure stops the
     * look, keeping what it recorded before.
@@ -121,8 +124,13 @@ final class Attesting(voucher: Voucher, jot: Jot, report: Attesting.Report => Un
               .sortBy(Account.written)
               .foldLeft[Either[StoreError, Int]](Right(0)) { (so, account) =>
                 so.flatMap { n =>
-                  recorded(Vouched(account, listed.getOrElse(account, Standing.Outside)))
-                    .map(_ => n + 1)
+                  listed.get(account).map(Asked.Said(_)).getOrElse(source.ask(account)) match {
+                    case Asked.Said(standing) =>
+                      recorded(Vouched(account, standing)).map(_ => n + 1)
+                    case Asked.Unreached(why) =>
+                      report(Attesting.Report.Unreached(realm, 1, why))
+                      Right(n)
+                  }
                 }
               }
         }

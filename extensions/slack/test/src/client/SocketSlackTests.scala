@@ -7,10 +7,10 @@ import scala.jdk.CollectionConverters.*
 import grit.core.id.{ToolCallId, WorkflowId}
 import grit.core.identity.{Email, Standing}
 import grit.prose.form.{Block, Doc, Text}
-import grit.slack.event.{ChannelId, Clicked, Listed, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Clicked, Listed, TeamId, Ts, UserId, Writer}
 import grit.slack.text.RichText
 
-import com.slack.api.model.{Message, User}
+import com.slack.api.model.{BotProfile, Message, User}
 import utest.*
 
 /** What [[SocketSlack]] builds and reads without Slack: the post's request, the tag it carries,
@@ -120,7 +120,7 @@ object SocketSlackTests extends TestSuite {
     }
 
     test(
-      "a user is a full member with their confirmed address, whatever its domain, only of their own team and when none of guest, stranger, bot, app, invited or deactivated"
+      "a user is a full member with their confirmed address, whatever its domain, only of their own team and when none of guest, stranger, bot, app, invited or deactivated; a bot or an app's user of their own team, not deactivated, is automated"
     ) {
       def standing(change: User -> Unit): Standing = SocketSlack.member(Ours, user(change)).standing
       val outside = Vector[(String, User -> Unit)](
@@ -129,12 +129,14 @@ object SocketSlackTests extends TestSuite {
         "a stranger" -> (_.setStranger(true)),
         "another team's user" -> (_.setTeamId("T2")),
         "a user of no team" -> (_.setTeamId(null)),
-        "a bot" -> (_.setBot(true)),
-        "an app's user" -> (_.setAppUser(true)),
+        "another team's bot" -> { u => u.setBot(true); u.setTeamId("T2") },
+        "a deactivated bot" -> { u => u.setBot(true); u.setDeleted(true) },
         "an invited user" -> (_.setInvitedUser(true)),
         "a deactivated user" -> (_.setDeleted(true))
       ).map((who, change) => who -> standing(change))
       outside.filter(_._2 != Standing.Outside) ==> Vector.empty
+      (standing(_.setBot(true)), standing(_.setAppUser(true))) ==>
+        (Standing.Automated, Standing.Automated)
       (
         standing(_ => ()),
         standing(_.setEmailConfirmed(false)),
@@ -181,7 +183,7 @@ object SocketSlackTests extends TestSuite {
     }
 
     test(
-      "a listed message keeps its ts, thread, user, subtype, text and its author's team, and whether a bot sent it"
+      "a listed message keeps its ts, thread, subtype, text and its author's team, and its writer: a person, or an app by its bot and its bot user, its own or its profile's"
     ) {
       val reply = new Message()
       reply.setTs("2.0")
@@ -190,20 +192,27 @@ object SocketSlackTests extends TestSuite {
       reply.setSubtype("thread_broadcast")
       reply.setText("also")
       reply.setTeam("T0THEIRS")
-      val bots = new Message()
-      bots.setTs("3.0")
-      bots.setBotId("B1")
-      (SocketSlack.listed(reply), SocketSlack.listed(bots)) ==> (
+      val hook = new Message()
+      hook.setTs("3.0")
+      hook.setBotId("B1")
+      hook.setSubtype("bot_message")
+      val app = new Message()
+      app.setTs("4.0")
+      app.setBotId("B2")
+      val profile = new BotProfile()
+      profile.setUserId("U2")
+      app.setBotProfile(profile)
+      (SocketSlack.listed(reply), SocketSlack.listed(hook), SocketSlack.listed(app)) ==> (
         Listed(
           Ts("2.0"),
           Some(Ts("1.0")),
-          Some(UserId("U1")),
-          false,
+          Some(Writer.Person(UserId("U1"))),
           Some("thread_broadcast"),
           "also",
           Some(TeamId("T0THEIRS"))
         ),
-        Listed(Ts("3.0"), None, None, true, None, "")
+        Listed(Ts("3.0"), None, Some(Writer.App(BotId("B1"), None)), Some("bot_message"), ""),
+        Listed(Ts("4.0"), None, Some(Writer.App(BotId("B2"), Some(UserId("U2")))), None, "")
       )
     }
 

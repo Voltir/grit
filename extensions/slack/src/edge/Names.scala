@@ -4,9 +4,9 @@ import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
 import grit.slack.client.{Member, Slack}
-import grit.slack.event.{ChannelId, TeamId, UserId}
+import grit.slack.event.{BotId, ChannelId, TeamId, UserId}
 
-/** The Slack names of grit's team's users and of channels, as an edge shows them: each asked of
+/** The Slack names of grit's team's users, of apps' bots and of channels, as an edge shows them: each asked of
   * Slack once and kept, what Slack could not say said through `said`.
   */
 private[slack] final class Names(slack: Slack, team: TeamId, said: String => Unit) {
@@ -20,6 +20,28 @@ private[slack] final class Names(slack: Slack, team: TeamId, said: String => Uni
 
   @caps.unsafe.untrackedCaptures
   private val channelNames = new ConcurrentHashMap[ChannelId, String]()
+  @caps.unsafe.untrackedCaptures
+  private val botNames = new ConcurrentHashMap[BotId, String]()
+
+  /** Keeps `name` as the name `bot` posts under, as Slack gave it in another answer. */
+  def rememberBot(bot: BotId, name: String): Unit = {
+    val _ = botNames.put(bot, name)
+  }
+
+  /** The name `bot` posts under (`bots.info`), asked of Slack once per bot; `None` when it has
+    * none, or Slack could not say (the id stands in, and it is asked again next time).
+    */
+  def botNameOf(bot: BotId): Option[String] =
+    Option(botNames.get(bot)).orElse {
+      slack.bot(bot) match {
+        case Right(info) =>
+          info.name.foreach(rememberBot(bot, _))
+          info.name
+        case Left(e) =>
+          said(s"slack: no name for ${BotId.value(bot)}: $e")
+          None
+      }
+    }
 
   /** Keeps `named` as `user`'s name and zone, as Slack gave them in another answer. */
   def remember(user: UserId, named: Profile): Unit = {

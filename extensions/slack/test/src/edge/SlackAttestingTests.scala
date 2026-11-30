@@ -24,8 +24,8 @@ import grit.core.spend.Budget
 import grit.core.store.{InMemoryVoucher, Origin, TestJot}
 import grit.core.visibility.Visibility
 import grit.dbos.sql.TestTx
-import grit.slack.client.{FakeSlack, Self, SlackError}
-import grit.slack.event.{ChannelId, Listed, Payloads, TeamId, Ts, UserId}
+import grit.slack.client.{BotInfo, FakeSlack, Self, SlackError}
+import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 
 import utest.*
 
@@ -79,7 +79,12 @@ object SlackAttestingTests extends TestSuite {
     val edge: SlackEdge^ =
       new SlackEdge(
         slack,
-        Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of("https://acme.slack.com/")),
+        Self(
+          TeamId(Team),
+          UserId(Bot),
+          BotId(OwnBot),
+          grit.core.id.Href.of("https://acme.slack.com/")
+        ),
         EdgeStores(
           inbox,
           InMemoryAdministration.none(),
@@ -236,6 +241,46 @@ object SlackAttestingTests extends TestSuite {
     }
 
     test(
+      "an incoming webhook's message is recorded through its bot's account, attested automated by one bots.info, never users.info"
+    ) {
+      val w = new World
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      w.slack.deliver(webhookPost("1.0", "the nightly report")) ==> true
+      (w.voucher.vouched, w.slack.asked, w.kept("1.0")) ==>
+        (Vector(Vouched(of(Webhook), Standing.Automated)), Vector.empty, true)
+    }
+
+    test(
+      "a bot Slack says has a bot user is that user's standing; a deleted one, or one Slack knows not, is outside"
+    ) {
+      val w = new World
+      w.slack.names = w.slack.names + (UserId(AppUser) -> Some("deploy-bot"))
+      w.slack.standings = Map(UserId(AppUser) -> Standing.Automated)
+      w.slack.bots = Map(
+        BotId(AppBot) -> BotInfo(Some(UserId(AppUser)), Some("deploy-bot"), false),
+        BotId(Webhook) -> BotInfo(None, Some("report-script"), true)
+      )
+      Vector(AppBot, Webhook, "B0NOBODY1").foreach(b => w.voucher.saw(of(b)))
+      w.edge.attest() ==> Right(3)
+      w.voucher.vouched.toSet ==> Set(
+        Vouched(of(AppBot), Standing.Automated),
+        Vouched(of(Webhook), Standing.Outside),
+        Vouched(of("B0NOBODY1"), Standing.Outside)
+      )
+    }
+
+    test(
+      "a look leaves a webhook's bot automated: the listing of the team's users leaves it out, so it is asked alone"
+    ) {
+      val w = new World
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      w.voucher.saw(of(Webhook))
+      w.edge.attest() ==> Right(1)
+      (w.slack.listings, w.voucher.vouched) ==>
+        (1, Vector(Vouched(of(Webhook), Standing.Automated)))
+    }
+
+    test(
       "a look lists grit's team once and records only the accounts grit has seen, never enrolling the rest"
     ) {
       val w = new World
@@ -261,8 +306,8 @@ object SlackAttestingTests extends TestSuite {
       val w = new World
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("1.0"), None, Some(UserId(Ana)), false, None, "earlier"),
-          Listed(Ts("2.0"), None, Some(UserId(Ben)), false, None, "later")
+          Listed(Ts("1.0"), None, Some(Writer.Person(UserId(Ana))), None, "earlier"),
+          Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ben))), None, "later")
         )
       )
       val unheard = w.edge.unheard(C, java.time.Instant.EPOCH).fold(sys.error, identity)

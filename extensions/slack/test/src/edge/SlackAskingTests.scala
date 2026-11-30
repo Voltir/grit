@@ -24,7 +24,7 @@ import grit.core.store.{Entry, InMemoryVoucher, Jot, Origin, Payload, StoreError
 import grit.core.visibility.{Subject, Visibility}
 import grit.dbos.sql.TestTx
 import grit.slack.client.{Card, FakeSlack, Self, Tag}
-import grit.slack.event.{ChannelId, Clicked, Payloads, ResponseUrl, TeamId, Ts, UserId}
+import grit.slack.event.{BotId, ChannelId, Clicked, Payloads, ResponseUrl, TeamId, Ts, UserId}
 
 import utest.*
 
@@ -101,7 +101,7 @@ object SlackAskingTests extends TestSuite {
     def opened(): SlackEdge^{this} = {
       val edge = new SlackEdge(
         slack,
-        Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of(Workspace)),
+        Self(TeamId(Team), UserId(Bot), BotId(OwnBot), grit.core.id.Href.of(Workspace)),
         stores,
         None,
         ReplyNote.Off,

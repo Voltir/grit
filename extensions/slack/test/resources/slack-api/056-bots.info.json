@@ -1,0 +1,15 @@
+{
+  "method": "bots.info",
+  "params": {
+    "bot": "B0000000000"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "ok": false,
+    "error": "bot_not_found"
+  },
+  "source": "hand-written from Slack's bots.info docs, not yet captured"
+}

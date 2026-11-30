@@ -49,8 +49,8 @@ import grit.core.visibility.{
 }
 import grit.dbos.sql.TestTx
 import grit.prose.markdown.Markdown
-import grit.slack.client.{FakeSlack, Self, Tag}
-import grit.slack.event.{ChannelId, Listed, Payloads, TeamId, Ts, UserId}
+import grit.slack.client.{BotInfo, FakeSlack, Self, Tag}
+import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 import grit.slack.text.RichText
 
 import utest.*
@@ -120,6 +120,12 @@ object SlackEdgeTests extends TestSuite {
     private val voucher =
       if (staff) new InMemoryVoucher(Set(Ours), Set.empty, Staff) else InMemoryVoucher.none()
     private val visibility = if (staff) Staff else Visibility.Shipped
+
+    /** Writes each answer the voucher was given where the principals read it, as the SQL
+      * stores share one table; the in-memory ones share none.
+      */
+    def shareAttested(): Unit =
+      voucher.vouched.foreach(v => inbox.principals.attested(v.account, v.standing.membership))
     val inbox: InMemoryInbox =
       if (staff) InMemoryInbox.fresh(budget, Staff, voucher.principal, voucher.records)
       else InMemoryInbox.fresh(budget, records = voucher.records)
@@ -171,7 +177,12 @@ object SlackEdgeTests extends TestSuite {
     def edge(conversations: Conversations = conversations): SlackEdge^{this} =
       new SlackEdge(
         slack,
-        Self(TeamId(Team), UserId(Bot), grit.core.id.Href.of("https://acme.slack.com/")),
+        Self(
+          TeamId(Team),
+          UserId(Bot),
+          BotId(OwnBot),
+          grit.core.id.Href.of("https://acme.slack.com/")
+        ),
         EdgeStores(
           inbox,
           admin,
@@ -376,11 +387,23 @@ object SlackEdgeTests extends TestSuite {
   private val Older = "1515449000.000000"
   private val After = "1515449700.000000"
   private val History: Vector[Listed] = Vector(
-    Listed(Ts(TooOld), None, Some(UserId(Ana)), false, None, "standup moved"),
-    Listed(Ts(Older), None, Some(UserId(Ana)), false, None, "lunch?"),
-    Listed(Ts(Asked), None, Some(UserId(Ana)), false, None, s"<@$Bot> is the freeze on Thursday?"),
-    Listed(Ts("1515449500.000000"), Some(Ts(Asked)), Some(UserId(Ana)), false, None, "it is"),
-    Listed(Ts(After), None, Some(UserId(Ana)), false, None, "hello, grit")
+    Listed(Ts(TooOld), None, Some(Writer.Person(UserId(Ana))), None, "standup moved"),
+    Listed(Ts(Older), None, Some(Writer.Person(UserId(Ana))), None, "lunch?"),
+    Listed(
+      Ts(Asked),
+      None,
+      Some(Writer.Person(UserId(Ana))),
+      None,
+      s"<@$Bot> is the freeze on Thursday?"
+    ),
+    Listed(
+      Ts("1515449500.000000"),
+      Some(Ts(Asked)),
+      Some(Writer.Person(UserId(Ana))),
+      None,
+      "it is"
+    ),
+    Listed(Ts(After), None, Some(Writer.Person(UserId(Ana))), None, "hello, grit")
   )
 
   /** A backfill of the day before a join, its newest two messages at most. */
@@ -407,7 +430,14 @@ object SlackEdgeTests extends TestSuite {
       w.slack.deliver(message("4.0", "just us", extra = Seq("user_team" -> Theirs))) ==> true
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("5.0"), None, Some(UserId(Ana)), false, None, "earlier", Some(TeamId(Theirs)))
+          Listed(
+            Ts("5.0"),
+            None,
+            Some(Writer.Person(UserId(Ana))),
+            None,
+            "earlier",
+            Some(TeamId(Theirs))
+          )
         )
       )
       w.first.unheard(C, java.time.Instant.EPOCH).flatMap(w.first.backfill) ==> Right(())
@@ -422,11 +452,23 @@ object SlackEdgeTests extends TestSuite {
       val w = new World
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("1.0"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "is the freeze on?"),
-          Listed(Ts("1.1"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "it is"),
-          Listed(Ts("1.2"), Some(Ts("1.0")), None, true, None, "beep"),
-          Listed(Ts("1.3"), None, Some(UserId(Ana)), false, Some("channel_join"), "joined"),
-          Listed(Ts("2.0"), None, Some(UserId(Ana)), false, None, s"<@$Bot> lunch?")
+          Listed(
+            Ts("1.0"),
+            Some(Ts("1.0")),
+            Some(Writer.Person(UserId(Ana))),
+            None,
+            "is the freeze on?"
+          ),
+          Listed(Ts("1.1"), Some(Ts("1.0")), Some(Writer.Person(UserId(Ana))), None, "it is"),
+          Listed(
+            Ts("1.2"),
+            Some(Ts("1.0")),
+            Some(Writer.App(BotId(OwnBot), Some(UserId(Bot)))),
+            None,
+            "beep"
+          ),
+          Listed(Ts("1.3"), None, Some(Writer.Person(UserId(Ana))), Some("channel_join"), "joined"),
+          Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ana))), None, s"<@$Bot> lunch?")
         )
       )
       w.slack.deliver(message("1.1", "it is", Some("1.0"))) ==> true
@@ -439,7 +481,9 @@ object SlackEdgeTests extends TestSuite {
     ) {
       val w = new World
       w.slack.histories = Map(
-        C -> Vector(Listed(Ts("2.0"), None, Some(UserId(Ana)), false, None, s"<@$Bot> lunch?"))
+        C -> Vector(
+          Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ana))), None, s"<@$Bot> lunch?")
+        )
       )
       val unheard = w.first.unheard(C, java.time.Instant.EPOCH)
       unheard.flatMap(w.first.backfill) ==> Right(())
@@ -472,6 +516,20 @@ object SlackEdgeTests extends TestSuite {
           )
         )
       )
+    }
+
+    test("whom a heard message names counts those its blocks alone name, as an app's report does") {
+      val w = new World
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      val blocks = ujson.Arr(
+        ujson.Obj(
+          "type" -> "section",
+          "text" -> ujson.Obj("type" -> "mrkdwn", "text" -> s"on call: <@$Ben>")
+        )
+      )
+      w.slack.deliver(webhookPost("2.0", "the nightly report", Some(blocks))) ==> true
+      w.reached("2.0").flatten.map(_.asked) ==>
+        Vector(Set(TestAccounts.account(s"slack:$Team/$Ben")))
     }
 
     test(
@@ -742,8 +800,14 @@ object SlackEdgeTests extends TestSuite {
       val w = new World(conversations = Conversations.PerRoom)
       w.slack.histories = Map(
         C -> Vector(
-          Listed(Ts("1.0"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "is the freeze on?"),
-          Listed(Ts("1.1"), Some(Ts("1.0")), Some(UserId(Ana)), false, None, "it is")
+          Listed(
+            Ts("1.0"),
+            Some(Ts("1.0")),
+            Some(Writer.Person(UserId(Ana))),
+            None,
+            "is the freeze on?"
+          ),
+          Listed(Ts("1.1"), Some(Ts("1.0")), Some(Writer.Person(UserId(Ana))), None, "it is")
         )
       )
       w.first.unheard(C, java.time.Instant.EPOCH).flatMap(w.first.backfill) ==> Right(())
@@ -767,7 +831,7 @@ object SlackEdgeTests extends TestSuite {
     test("a reply under a person's message, or under grit's reply, records nothing before it") {
       val w = new World
       w.slack.histories = Map(
-        C -> Vector(Listed(Ts("5.0"), None, Some(UserId(Ana)), false, None, "a person's"))
+        C -> Vector(Listed(Ts("5.0"), None, Some(Writer.Person(UserId(Ana))), None, "a person's"))
       )
       w.slack.deliver(mentionIn("5.0", "5.1", s"<@$Bot> and this?")) ==> true
       w.written("5.0") ==> Vector(Payload.Message(Message.User("and this?")))
@@ -797,7 +861,9 @@ object SlackEdgeTests extends TestSuite {
       val w = new World
       val root = w.post(Asking)
       w.slack.histories = Map(
-        C -> Vector(Listed(Ts("9.1"), Some(Ts(root)), Some(UserId(Ana)), false, None, "why?"))
+        C -> Vector(
+          Listed(Ts("9.1"), Some(Ts(root)), Some(Writer.Person(UserId(Ana))), None, "why?")
+        )
       )
       w.first.unheard(C, java.time.Instant.EPOCH).flatMap(w.first.backfill) ==> Right(())
       w.written(root) ==> Vector(Payload.Posted("The engine's open issues."), Payload.Heard("why?"))
@@ -1292,6 +1358,35 @@ object SlackEdgeTests extends TestSuite {
       ) ==> (
         Vector(Right(true), Right(true)),
         Vector(Vector(StaffGrant), Vector(grit.core.visibility.Label.Public))
+      )
+    }
+
+    test(
+      "an app's mention of grit starts a turn as a person's does, believed at member when grit's own team installed it and at outside when another did, its writer named as an app"
+    ) {
+      val w = new World(staff = true)
+      w.slack.names = w.slack.names + (UserId(AppUser) -> Some("deploy-bot"))
+      w.slack.standings = Map(UserId(AppUser) -> Standing.Automated)
+      w.slack.deliver(appPost("1.0", s"<@$Bot> deployed", mention = true)) ==> true
+      w.slack.deliver(
+        appPost("2.0", s"<@$Bot> deployed", mention = true, team = "T0THEIRS")
+      ) ==> true
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      w.slack.deliver(webhookPost("3.0", "the nightly report")) ==> true
+      w.shareAttested()
+      (
+        Vector("1.0", "2.0").map(ts =>
+          w.turnOf(ts, ts).map(t => w.inbox.entries.believed(t)(using TestTx.fake))
+        ),
+        w.stored("1.0", "1.0").flatMap(_._2),
+        w.heard("3.0")
+      ) ==> (
+        Vector(
+          Some(Right(grit.core.visibility.Integrity.Member)),
+          Some(Right(grit.core.visibility.Integrity.Outside))
+        ),
+        Some("deploy-bot (an app)"),
+        Vector(("the nightly report", Some("report-script (an app)")))
       )
     }
 
