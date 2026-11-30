@@ -15,7 +15,7 @@ import grit.core.identity.Account
 import grit.core.inbox.InboxError
 import grit.core.message.Message
 import grit.core.model.ModelId
-import grit.core.place.Directory
+import grit.core.place.{Directory, WorkName}
 import grit.core.recipe.TurnRecipe
 import grit.core.store.Origin
 import grit.dbos.engine.{Engine, Link, NotTaken, Unopened}
@@ -194,7 +194,7 @@ import Backfills.*
   *     first model call as a dry rehearsal shows it ([[Work.shown]]), every part whole, over the
   *     same composition; it is refused while a model key is set, so it cannot spend. With
   *     `--in <repository>`, the text is said as a run of work in that repository
-  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else [[Work.named]] of
+  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else [[grit.core.place.WorkName.named]] of
   *     the text, so the same text said again resumes it. The repository is one
   *     `GRIT_REPOSITORIES` declares (`name=path`, its clone on this machine; [[RepositoriesEnv]]),
   *     and the run works in its own working copy of the clone, on the branch `grit/<run>` under
@@ -488,7 +488,7 @@ object Main {
                 },
                 line => println(line)
               )
-              val work = in.run.getOrElse(Work.named(text))
+              val work = in.run.getOrElse(WorkName.named(text))
               exitOnLeft(
                 ChatEdges
                   .serving(

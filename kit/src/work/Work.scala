@@ -24,7 +24,6 @@ import grit.kit.deployment.Deployment
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
 import grit.kit.run.{Kit, Pushing}
-import grit.std.either.Proven
 import grit.tools.FailedRuns
 import grit.turn.TurnStream
 
@@ -45,16 +44,9 @@ object Work {
   )
 
   /** The run of work `--in` asks for: in `repository`, as the run `--run` names, or, when it
-    * names none, as [[named]] names the text's.
+    * names none, as [[WorkName.named]] names the text's.
     */
   final case class InRepository(repository: Repository, run: Option[WorkName])
-
-  /** The run a text is when `--run` names none: `w` and the first 11 hex digits of its UTF-8
-    * SHA-256, so the same text said again is the same run.
-    */
-  def named(text: String): WorkName =
-    // `w` then 11 lowercase hex digits: a lowercase letter, then 11 of the rule's characters.
-    Proven.right(WorkName.of("w" + Sha256.text(text).hex.take(11)))
 
   /** Why `<program> work`'s arguments are refused: its form, as `program` (`grit`) is run. */
   def usage(program: String): String =

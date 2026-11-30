@@ -8,16 +8,7 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.host.{Argv, Branch, HostError, Processes, RelPath}
-import grit.core.id.{
-  ConversationId,
-  EntryId,
-  EntrySeq,
-  Sha256,
-  SourceId,
-  ToolCallId,
-  TurnSeq,
-  WorkflowId
-}
+import grit.core.id.{ConversationId, EntryId, EntrySeq, SourceId, ToolCallId, TurnSeq, WorkflowId}
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message}
 import grit.core.place.{Repository, WorkName}
@@ -208,15 +199,6 @@ object WorkTests extends TestSuite {
         Left("--in"),
         Left("--run")
       )
-    }
-
-    test(
-      "a text with no --run is the run w and its SHA-256's first 11 hex digits, the same each time"
-    ) {
-      val text = "fix the typo"
-      val hex = Sha256.text(text).hex
-      (WorkName.value(Work.named(text)), Work.named(text) == Work.named(text + " ")) ==>
-        (s"w${hex.take(11)}", false)
     }
 
     test("work's form and refusals name the program it runs under") {
