@@ -1,13 +1,14 @@
 package grit.core.act
 
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.*
 
 import grit.core.agent.BranchState
 import grit.core.flow.{Tainted, Trusted}
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.message.Cost
+import grit.core.place.{Repository, WorkName}
 import grit.core.prompt.{Fenced, Tag}
-import grit.core.store.Acceptance
+import grit.core.store.{Acceptance, Origin}
 import grit.core.tool.Outcome
 import grit.core.visibility.Integrity
 
@@ -66,8 +67,27 @@ object Delegated {
     * that shows its change, and its cost when every call was priced, believed at
     * [[believedAt]]; `Failed` saying why no reply came, where the caller can act on it.
     */
-  def said(agent: AgentType, came: Delegated): Outcome = {
-    val run = s"The ${AgentType.value(agent)} run"
+  def said(agent: AgentType, came: Delegated): Outcome =
+    told(s"The ${AgentType.value(agent)} run", came, None)
+
+  /** [[said]] as a status of `run` reads it: the run named `<repository>/<run>` rather than by
+    * its type; `Unspawned` saying there is no such run to report, and `Failed` naming the
+    * branch its work would be on.
+    */
+  def said(run: Origin.Work, came: Delegated): Outcome =
+    told(s"The run ${written(run)}", came, Some(run))
+
+  /** A coding type as a tool that starts its runs lists it: `<agent>: writes code in the
+    * repository <name>`.
+    */
+  def codingKind(agent: AgentType, repository: Repository): String =
+    s"${AgentType.value(agent)}: writes code in the repository ${repository.name}"
+
+  /** `run` as delegation's tools write it: `<repository>/<run>`. */
+  def written(run: Origin.Work): String = s"${run.repository.name}/${WorkName.value(run.work)}"
+
+  /** What [[said]] tells of `came`, the run called `run`, read as a status of `status` when one. */
+  private def told(run: String, came: Delegated, status: Option[Origin.Work]): Outcome = {
     // What it spent, when every call of it was priced; nothing, when one was not.
     def priced(spent: Cost, said: String -> String): String = spent match {
       case Cost.Exact(_) => said(spent.written)
@@ -126,6 +146,12 @@ object Delegated {
           s"No run was started: you have already started $most runs while replying to this " +
             "message, the most allowed."
         )
+      // A status of a run that is not the caller's, or not there: told why, in words a person
+      // may be shown, as a run of another's and no run at all are told alike.
+      case Unspawned(why) if status.nonEmpty =>
+        Outcome.Failed(
+          s"There is no run ${status.fold("")(written)} to report: $why."
+        )
       // A turn is offered no delegate in a direct message's room, nor held to a spend cap;
       // whatever else kept it from starting is journaled, never shown.
       case Refused(Delegation.Refused.Direct(_)) | Refused(Delegation.Refused.OverCap(_, _, _)) |
@@ -135,17 +161,29 @@ object Delegated {
         )
       case Waiting(_, waited) =>
         Outcome.Failed(
-          s"$run has not started yet: it has waited ${waited.toMinutes} minutes for its " +
-            "machine. Starting it again would start a second run."
+          s"$run has not started yet: it has waited ${age(waited)} for its machine. Starting " +
+            "it again would start a second run."
         )
       case Unanswered(_) =>
         Outcome.Failed(
           s"$run has not finished yet, so this call has no reply. It may still be working; " +
             "starting it again would start a second run."
         )
-      case Unread(_) | Failed(_, _) =>
+      case Failed(_, _) =>
+        Outcome.Failed(
+          (s"$run ended without a reply." +: status.toVector.map(w =>
+            s"If it made the branch ${WorkName.branch(w.work)}, its work so far is there."
+          )).mkString(" ")
+        )
+      case Unread(_) =>
         Outcome.Failed(s"$run ended without a reply.")
     }
+  }
+
+  /** `waited` in seconds under two minutes, else in whole minutes. */
+  private def age(waited: FiniteDuration): String = {
+    def count(n: Long, unit: String) = if (n == 1) s"1 $unit" else s"$n ${unit}s"
+    if (waited < 2.minutes) count(waited.toSeconds, "second") else count(waited.toMinutes, "minute")
   }
 
   /** What a call's result is believed at when its run replied `reply` and grit read `branch`:

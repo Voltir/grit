@@ -4,8 +4,9 @@ import grit.core.act.{Delegated, Delegation}
 import grit.core.agent.SubagentFixtures.{coder, coding, ok, scholar, scratch, services, subagent}
 import grit.core.agent.Subagents
 import grit.core.host.Argv
+import grit.core.id.AgentType
 import grit.core.identity.TestAccounts
-import grit.core.place.WorkName
+import grit.core.place.{Repository, WorkName}
 import grit.core.store.Origin
 import grit.core.visibility.Integrity
 
@@ -67,6 +68,48 @@ object EdgeSpawnsTests extends TestSuite {
       (asked(check = Some(listed)).isRight, asked(check = Some(unlisted))) ==> (
         true,
         Left(Delegated.Refused(Delegation.Refused.Unlisted(unlisted)))
+      )
+    }
+
+    test(
+      "a type is listed as coding exactly when asking for it is refused neither Unspawned nor NotWorking"
+    ) {
+      val other = ok(Repository.of("other"))
+      val elsewhere = ok(AgentType.of("elsewhere"))
+      val poet = ok(AgentType.of("poet"))
+      val mixed = ok(
+        Subagents.of(
+          Vector(
+            ok(subagent(coder, coding, Integrity.WritesOut)),
+            ok(subagent(elsewhere, coding.copy(repository = other), Integrity.WritesOut)),
+            ok(subagent(scholar, services, Integrity.Outside))
+          )
+        )
+      )
+      for (hosted <- Vector(Set(scratch), Set(scratch, other), Set.empty[Repository])) {
+        val listed = EdgeSpawns.codingOf(mixed, hosted)
+        for (agent <- Vector(coder, elsewhere, scholar, poet)) {
+          val startable =
+            EdgeSpawns.asked(
+              mixed,
+              hosted,
+              ana,
+              Integrity.WritesOut,
+              agent,
+              "Fix it.",
+              None,
+              None
+            ) match {
+              case Left(Delegated.Unspawned(_)) => false
+              case Left(Delegated.Refused(Delegation.Refused.NotWorking(_))) => false
+              case _ => true
+            }
+          assert(listed.exists(_._1 == agent) == startable)
+        }
+      }
+      EdgeSpawns.codingOf(mixed, Set(scratch, other)) ==> Vector(
+        coder -> scratch,
+        elsewhere -> other
       )
     }
 

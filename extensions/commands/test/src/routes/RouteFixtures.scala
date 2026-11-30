@@ -10,6 +10,7 @@ import grit.core.edge.{
   CommandError,
   EdgeContracts,
   EdgeSessions,
+  EdgeSpawns,
   EdgeWatch,
   ScriptedCommands,
   ScriptedSessions
@@ -98,7 +99,7 @@ object RouteFixtures {
 
   /** The routes over `commands`, `watch` and the sessions `script` holds for [[Owner]] (or for no
     * one, unless `vouched`), joined by `adapters`, `callers` on loopback, at [[Now]] in
-    * [[EdgeContracts.Room]], with `own` commands and `holding`'s watch.
+    * [[EdgeContracts.Room]], with `own` commands, `holding`'s watch and `spawns`' runs.
     */
   def routed(
       commands: ScriptedCommands = scripted(Vector.empty)(Unrun),
@@ -108,13 +109,15 @@ object RouteFixtures {
       callers: Callers = Owners,
       own: Vector[OwnCommand] = Vector.empty,
       watch: EdgeWatch = Unwatched,
-      holding: Option[HoldingWatch] = None
+      holding: Option[HoldingWatch] = None,
+      spawns: EdgeSpawns = EdgeSpawns.Refusing
   ): Routes^ =
     got(
       Routes.of(
         commands,
         watch,
         new ScriptedSessions(if (vouched) Set(Owner.account) else Set.empty, script),
+        spawns,
         new SetClock(Now),
         EdgeContracts.Room,
         Hosts.loopback,

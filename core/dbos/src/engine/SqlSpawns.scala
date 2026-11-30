@@ -57,6 +57,8 @@ final class SqlSpawns private[dbos] (
         }
     }
 
+  val coding: Vector[(AgentType, Repository)] = EdgeSpawns.codingOf(subagents, hosted)
+
   def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =
     asPerson(by, run)(_ => Right(())) match {
       case Left(told) => told

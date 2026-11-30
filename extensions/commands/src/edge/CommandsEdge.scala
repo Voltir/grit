@@ -2,7 +2,7 @@ package grit.commands.edge
 
 import grit.commands.caller.Callers
 import grit.commands.declare.{HoldingWatch, OwnCommand}
-import grit.commands.routes.Routes
+import grit.commands.routes.{DelegationTools, Routes}
 import grit.core.clock.Clock
 import grit.core.edge.Adapter
 import grit.core.edge.{Attesting, EdgeRefusal, EdgeStores, RealmSource, ServedEdge, Variable}
@@ -23,8 +23,11 @@ import grit.std.collect.Collect.firstRepeat
   *     `Grit-Session: <harness>:<local>` header names (none without one; two, or one naming no
   *     session, 400), whose writes of a key another session's claim works are refused
   *     ([[grit.core.plugin.KeepingCommand.run]]);
-  *   - `POST /mcp` takes one MCP message: `tools/list` lists the plugins' offered commands,
-  *     `tools/call` runs one as `/command` would;
+  *   - `POST /mcp` takes one MCP message: `tools/list` lists the plugins' offered commands and,
+  *     when its stores' `spawns` lists a coding type, `delegate` and `delegate_status`;
+  *     `tools/call` runs an offered command as `/command` would, or starts or reads one of those
+  *     runs, refused to a caller believed below member, as
+  *     [[grit.commands.routes.DelegationTools]] says;
   *   - `POST /wait` waits on the store for a commit, or for what `holding` reads, blocking for the
   *     whole wait, a body it does not read 400 ([[grit.commands.routes.Waited.watchOf]]);
   *   - `GET /holder?harness=&dir=[&session=&type=]` answers the claim holder a session in `dir`,
@@ -56,8 +59,8 @@ import grit.std.collect.Collect.firstRepeat
   * A request with no caller ([[Callers.from]]) is 401, carrying its challenge; another verb than its route's 405, so no
   * GET runs, waits on or writes anything; a query parameter its route does not read (on
   * `/command`, `/mcp`, `/wait` and `/join`, any) 400, naming it; any other path 404. It attests `realm` as `attester`,
-  * saying each of `callers`' accounts is a full member. It holds no conversation, so it asks
-  * nothing, and delivers nothing.
+  * saying each of `callers`' accounts is a full member. The coding runs it starts hold their own
+  * conversations; it holds none, so it asks nothing, and delivers nothing.
   */
 final class CommandsEdge private (
     val name: EdgeName,
@@ -80,8 +83,9 @@ final class CommandsEdge private (
   override def attester: Option[AttesterName] = Some(attesterName)
 
   /** Listens at `at` once each caller's account is vouched. `Refused` when a guarding own command
-    * names no offered plugin command, an added one names an offered command, or an offered
-    * command cannot be listed at `/mcp`, each before any account is vouched, or when `at` cannot
+    * names no offered plugin command, an added one names an offered command, an own or offered
+    * command is named `delegate` or `delegate_status`, or an offered command cannot be listed at
+    * `/mcp`, each before any account is vouched, or when `at` cannot
     * be listened on; `Failed` when a caller's account cannot be
     * vouched. When the deployment does not trust `attester` for `realm`, nothing is vouched and
     * it listens all the same: a caller's account no person is linked to is then 403 on every
@@ -101,6 +105,8 @@ final class CommandsEdge private (
             s"the own command ${ToolName.value(o.name)} guards no offered command"
           case o if !o.guards && offered.contains(ToolName.value(o.name)) =>
             s"the own command ${ToolName.value(o.name)} is added, but a plugin offers it"
+          case o if DelegationTools.Names(o.name) =>
+            s"the own command ${ToolName.value(o.name)} is named as a tool of the edge's runs"
         }
         .map(EdgeRefusal.Refused(_))
         .toLeft(())
@@ -109,6 +115,7 @@ final class CommandsEdge private (
           stores.commands,
           stores.watch,
           stores.sessions,
+          stores.spawns,
           clock,
           room,
           hosts,

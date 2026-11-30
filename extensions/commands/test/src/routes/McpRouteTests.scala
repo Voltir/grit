@@ -1,8 +1,19 @@
 package grit.commands.routes
 
+import scala.concurrent.duration.*
+
+import grit.commands.caller.Callers
 import grit.commands.declare.OwnCommand
+import grit.core.act.{Delegated, Delegation}
 import grit.core.edge.{CommandError, ScriptedCommands}
+import grit.core.either.Got.got
+import grit.core.flow.TestTainted
+import grit.core.host.Argv
+import grit.core.id.{AgentType, ConversationId, TurnRef, TurnSeq}
+import grit.core.message.Cost
+import grit.core.place.{Repository, WorkName}
 import grit.core.plugin.CommandOutcome
+import grit.core.store.Origin
 import grit.core.tool.ToolName
 import grit.core.visibility.Integrity
 import grit.edge.http.Verb
@@ -45,6 +56,35 @@ object McpRouteTests extends TestSuite {
       case None =>
         Left(answer._2.objOpt.flatMap(_.get("error")).fold(answer._2.toString)(_("message").str))
     }
+
+  private val coder = got(AgentType.of("coder"))
+  private val fixTypo: Origin.Work =
+    Origin.Work(got(Repository.of("scratch")), got(WorkName.of("fix-typo")))
+
+  /** Spawns coding as `coder` in `scratch` and `fixer` in `tools`, answering as told. */
+  private def spawning(
+      onStart: Either[Delegated, Origin.Work] = Right(fixTypo),
+      onStatus: Delegated = Delegated.Unspawned("unasked")
+  ): ScriptedSpawns =
+    new ScriptedSpawns(
+      Vector(
+        coder -> got(Repository.of("scratch")),
+        got(AgentType.of("fixer")) -> got(Repository.of("tools"))
+      ),
+      onStart,
+      onStatus
+    )
+
+  /** `delegate`'s arguments asking a `coder` run on a task with a check and a name. */
+  private val Delegating = ujson.Obj(
+    "agent" -> "coder",
+    "task" -> "  Fix the typo. ",
+    "check" -> ujson.Arr("git", "status"),
+    "run" -> "fix-typo"
+  )
+
+  private def delegated(r: Routes^, args: ujson.Obj, name: String = "delegate") =
+    called(rpc(r, "tools/call", ujson.Obj("name" -> name, "arguments" -> args)))
 
   private def call(r: Routes^, name: String) =
     called(
@@ -106,6 +146,156 @@ object McpRouteTests extends TestSuite {
         Right(("did guarded", false))
       )
       (strict.ran.size, kept.ran.size) ==> (0, 1)
+    }
+
+    test(
+      "tools/list lists delegate and delegate_status after the offered commands, as their schemas say, delegate_status alone reading"
+    ) {
+      val (_, listed) = rpc(routed(offered, spawns = spawning()), "tools/list", ujson.Obj())
+      val tools = listed("result")("tools").arr.toVector
+      // The tools' wire form, which an outside harness and its model read: pinned whole.
+      (tools.map(_("name").str), tools.drop(2).map(ujson.write(_))) ==> (
+        Vector("done", "look", "delegate", "delegate_status"),
+        Vector(
+          """{"name":"delegate","description":"Start one of grit's coding runs on a task, in its own copy of the repository and on a branch of its own, and answer at once with the run's name. The run sees only the task you write, so say everything it needs. Ask delegate_status for its reply.","inputSchema":{"type":"object","additionalProperties":false,"required":["agent","task"],"properties":{"agent":{"type":"string","enum":["coder","fixer"],"description":"Which kind of run:\ncoder: writes code in the repository scratch\nfixer: writes code in the repository tools"},"task":{"type":"string","description":"The task, whole: the run reads nothing else."},"check":{"type":"array","items":{"type":"string"},"description":"A command, as its words, that grit runs in the run's copy after each of its turns, which must pass; it must be one the run's own commands allow."},"run":{"type":"string","description":"A name for the run, as a branch name's last part: lower-case letters, digits and -; by default one is made from the task."}}},"annotations":{"readOnlyHint":false}}""",
+          """{"name":"delegate_status","description":"How a run stands: waiting for its machine to start it, and for how long; still working; or its reply, its branch, how that differs from the default branch, its check's verdict and its cost. Read its change with the git command given.","inputSchema":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it: <repository>/<run>."},"within":{"type":"integer","minimum":0,"maximum":300,"description":"Seconds to wait for its turn to end; 60 when not given."}}},"annotations":{"readOnlyHint":true}}"""
+        )
+      )
+    }
+
+    test("tools/list lists no delegation tool where no coding type is") {
+      val (_, listed) = rpc(routed(offered), "tools/list", ujson.Obj())
+      listed("result")("tools").arr.toVector.map(_("name").str) ==> Vector("done", "look")
+    }
+
+    test("a caller believed below member is refused either tool, nothing started or asked") {
+      val spawns = spawning()
+      val r =
+        routed(spawns = spawns, callers = Callers.owner(Owner.copy(believed = Integrity.Outside)))
+      (
+        delegated(r, Delegating),
+        delegated(r, ujson.Obj("run" -> "scratch/fix-typo"), "delegate_status")
+      ) ==> (
+        Right(("delegate is given only by a caller believed at member", true)),
+        Right(("delegate_status is given only by a caller believed at member", true))
+      )
+      (spawns.started, spawns.asked) ==> (Vector.empty, Vector.empty)
+    }
+
+    test(
+      "delegate starts the run asked, as its caller is believed, and answers <repository>/<run>"
+    ) {
+      val spawns = spawning()
+      delegated(routed(spawns = spawns, callers = Callers.owner(Own)), Delegating) ==>
+        Right(("scratch/fix-typo", false))
+      spawns.started ==> Vector(
+        ScriptedSpawns.Start(
+          Own.account,
+          Integrity.Authority,
+          coder,
+          "Fix the typo.",
+          Some(got(Argv.of("git", "status"))),
+          Some(fixTypo.work)
+        )
+      )
+    }
+
+    test("delegate's arguments that do not read are refused unrun, saying why") {
+      val spawns = spawning()
+      val r = routed(spawns = spawns)
+      (
+        delegated(r, ujson.Obj("agent" -> "coder", "task" -> "  ")),
+        delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix it.", "run" -> "Fix It")),
+        delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix it.", "check" -> ujson.Arr())),
+        delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix it.", "branch" -> "main"))
+      ) ==> (
+        Right(("task: give the task, not blank", true)),
+        Right(
+          (
+            "run: a run of work's name holds 'F', not a lowercase letter, a digit or '-': Fix It",
+            true
+          )
+        ),
+        Right(("check: give a command's words, the program first", true)),
+        Right(("branch: not an argument of delegate", true))
+      )
+      spawns.started ==> Vector.empty
+    }
+
+    test("a refused start answers what said tells of it") {
+      val unlisted = got(Argv.of("git", "push"))
+      val r = routed(spawns =
+        spawning(onStart = Left(Delegated.Refused(Delegation.Refused.Unlisted(unlisted))))
+      )
+      delegated(r, Delegating) ==> Right(
+        (
+          "The coder run was not started: its check `git push` is not a command its kind of run " +
+            "may run.",
+          true
+        )
+      )
+    }
+
+    test("delegate_status waits between 0 and 300 seconds, 60 when not given") {
+      val spawns = spawning()
+      val r = routed(spawns = spawns)
+      def status(within: Option[Int]) = delegated(
+        r,
+        ujson.Obj.from(
+          Vector("run" -> ujson.Str("scratch/fix-typo")) ++ within.map(w =>
+            "within" -> ujson.Num(w)
+          )
+        ),
+        "delegate_status"
+      )
+      val _ = (status(Some(-5)), status(Some(900)), status(None), status(Some(7)))
+      spawns.asked ==> Vector(
+        (Owner.account, fixTypo, 0.seconds),
+        (Owner.account, fixTypo, 300.seconds),
+        (Owner.account, fixTypo, 60.seconds),
+        (Owner.account, fixTypo, 7.seconds)
+      )
+    }
+
+    test(
+      "delegate_status tells what said tells of a status: waiting with its age, a reply, no run"
+    ) {
+      def stood(d: Delegated) =
+        delegated(
+          routed(spawns = spawning(onStatus = d)),
+          ujson.Obj("run" -> "scratch/fix-typo"),
+          "delegate_status"
+        )
+      val turn = TurnRef(ConversationId("run"), TurnSeq.First)
+      val reply = TestTainted.at("Fixed.", Integrity.Member)
+      (
+        stood(Delegated.Waiting(turn, 45.seconds)),
+        stood(Delegated.Replied(turn, reply, Cost.AtLeast(BigDecimal(0)), None)),
+        stood(Delegated.Unspawned("no run of that name is yours"))
+      ) ==> (
+        Right(
+          (
+            "The run scratch/fix-typo has not started yet: it has waited 45 seconds for its " +
+              "machine. Starting it again would start a second run.",
+            true
+          )
+        ),
+        Right(("The run scratch/fix-typo replied:\n<reply>\nFixed.\n</reply>", false)),
+        Right(("There is no run scratch/fix-typo to report: no run of that name is yours.", true))
+      )
+    }
+
+    test("a run not written <repository>/<run> is a failure, nothing asked") {
+      val spawns = spawning()
+      val r = routed(spawns = spawns)
+      (
+        delegated(r, ujson.Obj("run" -> "fix-typo"), "delegate_status"),
+        delegated(r, ujson.Obj("run" -> "scratch/Fix"), "delegate_status")
+      ) ==> (
+        Right(("`fix-typo` is not a run as delegate answers one, <repository>/<run>.", true)),
+        Right(("`scratch/Fix` is not a run as delegate answers one, <repository>/<run>.", true))
+      )
+      spawns.asked ==> Vector.empty
     }
   }
 }

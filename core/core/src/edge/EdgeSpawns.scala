@@ -41,6 +41,11 @@ trait EdgeSpawns extends caps.SharedCapability {
     * a run that is not `by`'s or does not exist, and for an account no person is linked to.
     */
   def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated
+
+  /** The types a run may be started as, each with the repository it works in, by type: those
+    * `start` refuses as neither `Unspawned` nor `NotWorking`.
+    */
+  def coding: Vector[(AgentType, Repository)]
 }
 
 object EdgeSpawns {
@@ -50,6 +55,20 @@ object EdgeSpawns {
 
   /** 60 seconds: a status's wait when none is asked. */
   val Waited: FiniteDuration = 60.seconds
+
+  /** [[EdgeSpawns.coding]] of the types `subagents` declares, `hosted` the repositories a coding
+    * run is served in.
+    */
+  def codingOf(subagents: Subagents, hosted: Set[Repository]): Vector[(AgentType, Repository)] =
+    subagents.byType.toVector
+      .flatMap((agent, as) =>
+        as.tools match {
+          case Subagent.Tools.Coding(_, repository, _) if hosted(repository) =>
+            Some(agent -> repository)
+          case Subagent.Tools.Coding(_, _, _) | Subagent.Tools.Services(_) => None
+        }
+      )
+      .sortBy((agent, _) => AgentType.value(agent))
 
   /** How long a status given `within` waits: `within` clamped to [0, [[Longest]]]. */
   def bounded(within: FiniteDuration): FiniteDuration = within.max(Duration.Zero).min(Longest)
@@ -90,8 +109,8 @@ object EdgeSpawns {
         }
     }
 
-  /** Starts nothing: `start` refuses and `status` is `Unspawned`, each saying the edge was built
-    * without runs.
+  /** Starts nothing: it lists no coding type, `start` refuses and `status` is `Unspawned`, each
+    * saying the edge was built without runs.
     */
   def Refusing: EdgeSpawns = new EdgeSpawns {
     def start(
@@ -102,6 +121,7 @@ object EdgeSpawns {
         check: Option[Argv],
         run: Option[WorkName]
     ): Either[Delegated, Origin.Work] = Left(Delegated.Unspawned(Unbuilt))
+    def coding: Vector[(AgentType, Repository)] = Vector.empty
     def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =
       Delegated.Unspawned(Unbuilt)
   }

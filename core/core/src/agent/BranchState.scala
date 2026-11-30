@@ -14,8 +14,7 @@ final case class BranchState(
     accepted: Option[Acceptance]
 ) extends caps.Pure {
 
-  /** `grit/{run}`. */
-  def branch: String = s"grit/${WorkName.value(run)}"
+  def branch: String = WorkName.branch(run)
 }
 
 object BranchState {

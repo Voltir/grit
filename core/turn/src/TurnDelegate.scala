@@ -80,11 +80,9 @@ object TurnDelegate {
     def reads(services: Vector[Service]) =
       if (services.isEmpty) "reads no outside service"
       else s"reads ${services.map(_.name).mkString(", ")}"
-    val does = as.tools match {
-      case Subagent.Tools.Coding(_, repository, _) =>
-        s"writes code in the repository ${repository.name}"
-      case Subagent.Tools.Services(services) => reads(services)
+    as.tools match {
+      case Subagent.Tools.Coding(_, repository, _) => Delegated.codingKind(agent, repository)
+      case Subagent.Tools.Services(services) => s"${AgentType.value(agent)}: ${reads(services)}"
     }
-    s"${AgentType.value(agent)}: $does"
   }
 }

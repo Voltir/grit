@@ -90,7 +90,7 @@ final class LocalBranch(
 
   private val to = target.remote
   private val remoteRepository = target.repository
-  private val branch = s"grit/${WorkName.value(work)}"
+  private val branch = WorkName.branch(work)
   private val ref = s"refs/heads/$branch"
 
   def offer(title: String, body: String): Either[HostError, URI] =

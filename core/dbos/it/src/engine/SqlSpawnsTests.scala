@@ -5,20 +5,22 @@ import java.util.concurrent.atomic.AtomicReference
 
 import scala.annotation.unused
 import scala.concurrent.duration.*
+import scala.util.Using
 
 import grit.core.act.Delegated
 import grit.core.agent.SubagentFixtures.{coder, coding, ok, subagent}
-import grit.core.agent.Subagents
+import grit.core.agent.{BranchState, Subagents}
 import grit.core.durable.Durable
-import grit.core.edge.{EdgeSpawns, EdgeWatch}
-import grit.core.id.{ConversationId, SourceId, TurnRef, TurnSeq, WorkflowId}
+import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, OutcomeJson, Permit, ToolRequest}
+import grit.core.id.{ConversationId, PrincipalId, SourceId, TurnRef, TurnSeq, WorkflowId}
 import grit.core.identity.TestAccounts
 import grit.core.inbox.{InboxError, TurnEnding}
 import grit.core.message.Message
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.Origin
-import grit.core.visibility.Integrity
-import grit.dbos.sql.TestPostgres
+import grit.core.store.{Origin, Tx}
+import grit.core.tool.Retry
+import grit.core.visibility.{Integrity, Label, Level}
+import grit.dbos.sql.{LiveDb, SqlToolRequests, TestPostgres}
 
 import utest.*
 
@@ -263,6 +265,79 @@ object SqlSpawnsTests extends TestSuite {
         watch.close()
         engine.close()
       }
+    }
+
+    test("a status gives its run's branch only to a reader cleared for the run's room") {
+      val config = TestPostgres.freshDatabase("spawns_withheld")
+      val engine = LiveEngine.open(config, "test")
+      try {
+        // Each turn ends with its branch call answered, as a coding run's does.
+        def body(id: WorkflowId)(using @unused d: Durable^): String = {
+          val turn = turnOf(id)
+          val slot = BranchRequest.slot(turn)
+          val request = ToolRequest(
+            slot,
+            ToolRequest.Protocol,
+            turn.conversationId,
+            held.place,
+            PrincipalId.Local,
+            BranchRequest.Tool,
+            Permit.Free,
+            Retry.Rerun,
+            BranchRequest.arguments(None),
+            Set.empty,
+            None,
+            grit.dbos.sql.TestTx.atPublic
+          )
+          val answer = ujson.write(
+            OutcomeJson.answer(
+              BranchRequest.answer(BranchState(ok(WorkName.of("w-any")), None, None))
+            )
+          )
+          // Dispatched, then answered as an edge answers it ([[SqlDesk.answer]]), committed.
+          LiveDb.transaction(config) { (tx: Tx^) ?=>
+            new SqlToolRequests().dispatch(Vector(request)).map { _ =>
+              Using.resource(
+                Tx.connection(tx)
+                  .prepareStatement(
+                    "UPDATE grit.tool_requests SET state = 'answered', outcome = ?::jsonb, " +
+                      "answered_at = clock_timestamp() WHERE key = ?"
+                  )
+              ) { s =>
+                s.setString(1, answer)
+                s.setString(2, slot.key)
+                s.executeUpdate()
+              }
+            }
+          } ==> Right(1)
+          val _ = engine.returned(turn, TurnEnding.Answered)
+          s"${TurnEnding.Replied}: done"
+        }
+        engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
+        // What an ended run comes to here: its branch, as the reader's transaction read it.
+        def branched(
+            child: TurnRef,
+            @unused cap: grit.core.message.SpendCap,
+            @unused ended: TurnEnding,
+            @unused reply: grit.core.inbox.SpawnReply,
+            spent: grit.core.message.Cost,
+            branch: Option[BranchState]
+        ): Delegated = Delegated.Limited(child, None, spent, branch)
+        val spawns = engine.spawns(coders(held), Set(held), branched)
+        // Ana, cleared for public rooms alone: one run's room is public, the other's internal.
+        def stood(name: String, label: Label) = {
+          val _ = LiveDb.conversation(config, Origin.Work(held, ok(WorkName.of(name))), label)
+          val origin = spawns
+            .start(ana, Integrity.Member, coder, "Fix the typo.", None, run(name))
+            .fold(e => throw new java.lang.AssertionError(e), identity)
+          spawns.status(ana, origin, 1.minute) match {
+            case Delegated.Limited(_, _, _, branch) => branch.isDefined
+            case other => throw new java.lang.AssertionError(other.toString)
+          }
+        }
+        (stood("w-public", Label.Public), stood("w-internal", Label.at(Level.Internal))) ==>
+          (true, false)
+      } finally engine.close()
     }
   }
 }

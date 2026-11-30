@@ -35,11 +35,16 @@ In dependency order, each package importing only those before it:
   sees its `Authorization` header; no GET runs a command. A command posted to `/command` runs for
   the session its `Grit-Session` header names, so that a session whose claim was taken over
   cannot write what it claimed; `/mcp` carries no session, and runs every command for none. The listener's own answers, 413, 400
-  and 503, come before the caller is read.
+  and 503, come before the caller is read. `/mcp` also serves `delegate` and `delegate_status`
+  (`DelegationTools`) over core's `EdgeSpawns`, which starts coding runs (ADR 0068) and lists the
+  types the `agent` enum offers, so the list and a start cannot disagree. Their answers are
+  `Delegated.said`'s words, and what `said` believes a reply at is dropped: an MCP result carries no
+  integrity, and the harness that called keeps its own trust.
 - **`edge`**: `CommandsEdge`, the `ServedEdge` a deployment mounts: `of` refuses what cannot be
   served safely (two own commands of one name, a caller outside its realm, an address beyond
   loopback, and without credentials a name beyond loopback's), and `open` refuses own commands
-  that do not match the plugins' offered ones and an offered command `/mcp` cannot list, vouches
+  that do not match the plugins' offered ones, an own or offered command named as a delegation
+  tool, and an offered command `/mcp` cannot list, vouches
   each caller's account, and listens.
 
 No source file sits at the module's root. The test tree mirrors it.

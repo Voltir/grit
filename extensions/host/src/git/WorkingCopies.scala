@@ -559,7 +559,7 @@ final class WorkingCopies(
     * exists, else a new one cut from [[base]]. The lock beside it exists first.
     */
   private def made(work: WorkName, dir: Path): Either[HostError, Unit] = {
-    val branch = s"grit/${WorkName.value(work)}"
+    val branch = WorkName.branch(work)
     for {
       found <- ran(home, "rev-parse", "--verify", "--quiet", s"refs/heads/$branch")
       _ <-

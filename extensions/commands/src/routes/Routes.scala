@@ -6,7 +6,7 @@ import grit.commands.caller.{Caller, Callers}
 import grit.commands.declare.{HoldingWatch, OwnCommand, RunCommand}
 import grit.core.clock.Clock
 import grit.core.edge.Adapter
-import grit.core.edge.{EdgeSessions, EdgeWatch, PluginCommands}
+import grit.core.edge.{EdgeSessions, EdgeSpawns, EdgeWatch, PluginCommands}
 import grit.core.id.{ClaimHolder, Harness, SessionId}
 import grit.core.json.Fields
 import grit.core.place.Place
@@ -16,13 +16,15 @@ import grit.mcp.wire.{CallResult, Listing, McpTool, Posted, Rpc, ServerInfo}
 
 /** The commands edge's routes: each request admitted by `hosts`, its caller asked of `callers`,
   * and run in `room`, dated by `clock`, through `commands` or, by its name, one of `own`; a
-  * harness's sessions recorded and briefed through `sessions`, and its join script one of
-  * `adapters`; `tools`, every offered command as `/mcp` lists it.
+  * harness's sessions recorded and briefed through `sessions`, its coding runs started and read
+  * through `spawns` ([[DelegationTools]]), and its join script one of `adapters`; `tools`, every
+  * offered command and delegation tool as `/mcp` lists it.
   */
 private[commands] final class Routes private (
     commands: PluginCommands,
     watch: EdgeWatch,
     sessions: EdgeSessions,
+    spawns: EdgeSpawns,
     clock: Clock^,
     room: Place,
     hosts: Hosts,
@@ -91,15 +93,17 @@ private[commands] final class Routes private (
           else Listing.Tools(tools, None)
         )
       case call: Posted.Call =>
-        call.answered(
-          ToolName
-            .of(call.tool)
-            .toOption
-            .filter(n => commands.offered.exists(_.schema.name == ToolName.value(n))) match {
-            case None => CallResult.NoSuchTool
-            case Some(name) => RouteReply.call(run(caller, None, name, call.arguments))
-          }
-        )
+        call.answered(ToolName.of(call.tool).toOption match {
+          case None => CallResult.NoSuchTool
+          case Some(name) =>
+            DelegationTools
+              .called(spawns, caller, name, call.arguments)
+              .getOrElse(
+                if (commands.offered.exists(_.schema.name == ToolName.value(name)))
+                  RouteReply.call(run(caller, None, name, call.arguments))
+                else CallResult.NoSuchTool
+              )
+        })
     }
 
   private def holder(request: Request, caller: Caller): Response =
@@ -181,12 +185,13 @@ private[commands] final class Routes private (
 private[commands] object Routes {
 
   /** The routes, or why not: the first offered command `/mcp` cannot list
-    * ([[McpTool.described]]).
+    * ([[McpTool.described]]), or one named as a tool over `spawns`' runs.
     */
   def of(
       commands: PluginCommands,
       watch: EdgeWatch,
       sessions: EdgeSessions,
+      spawns: EdgeSpawns,
       clock: Clock^,
       room: Place,
       hosts: Hosts,
@@ -195,18 +200,26 @@ private[commands] object Routes {
       holding: Option[HoldingWatch],
       adapters: Vector[Adapter],
       server: ServerInfo
-  ): Either[String, Routes^{commands, watch, sessions, clock}] =
+  ): Either[String, Routes^{commands, watch, sessions, spawns, clock}] =
     commands.offered
-      .foldLeft[Either[String, Vector[ujson.Obj]]](Right(Vector.empty)) { (done, l) =>
-        done.flatMap(ts => McpTool.described(l.schema, l.reads).map(ts :+ _))
-      }
-      .left
-      .map(why => s"an offered command cannot be listed at /mcp: $why")
+      .find(l => DelegationTools.Names.exists(n => ToolName.value(n) == l.schema.name))
+      .map(l => s"an offered command is named ${l.schema.name}, as a tool of the edge's runs is")
+      .toLeft(())
+      .flatMap(_ =>
+        commands.offered
+          .foldLeft[Either[String, Vector[ujson.Obj]]](Right(Vector.empty)) { (done, l) =>
+            done.flatMap(ts => McpTool.described(l.schema, l.reads).map(ts :+ _))
+          }
+          .left
+          .map(why => s"an offered command cannot be listed at /mcp: $why")
+      )
+      .flatMap(offered => DelegationTools.listed(spawns.coding).map(offered ++ _))
       .map(tools =>
         new Routes(
           commands,
           watch,
           sessions,
+          spawns,
           clock,
           room,
           hosts,

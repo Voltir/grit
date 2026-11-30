@@ -1,0 +1,55 @@
+package grit.core.act
+
+import scala.concurrent.duration.*
+
+import grit.core.agent.SubagentFixtures.{ok, scratch}
+import grit.core.id.{ConversationId, TurnRef, TurnSeq}
+import grit.core.place.WorkName
+import grit.core.store.Origin
+import grit.core.tool.Outcome
+
+import utest.*
+
+/** What a status of a run is told, as an edge's caller reads it: model-read words, pinned whole. */
+object DelegatedTests extends TestSuite {
+  private val run: Origin.Work = Origin.Work(scratch, ok(WorkName.of("fix-parse")))
+  private val turn = TurnRef(ConversationId("run"), TurnSeq.First)
+
+  val tests = Tests {
+    test("a status names its run as <repository>/<run>") {
+      assert(
+        Delegated.said(run, Delegated.Unanswered(turn)) == Outcome.Failed(
+          "The run scratch/fix-parse has not finished yet, so this call has no reply. It may " +
+            "still be working; starting it again would start a second run."
+        )
+      )
+    }
+    test("a run waiting to start is told its wait in seconds under two minutes, else minutes") {
+      def waited(d: FiniteDuration) = Delegated.said(run, Delegated.Waiting(turn, d))
+      def told(age: String) = Outcome.Failed(
+        s"The run scratch/fix-parse has not started yet: it has waited $age for its machine. " +
+          "Starting it again would start a second run."
+      )
+      assert(waited(45.seconds) == told("45 seconds"))
+      assert(waited(1.second) == told("1 second"))
+      assert(waited(119.seconds) == told("119 seconds"))
+      assert(waited(150.seconds) == told("2 minutes"))
+    }
+    test("a status of no run of the caller's says there is none to report, and why") {
+      assert(
+        Delegated.said(run, Delegated.Unspawned("no run of that name is yours")) ==
+          Outcome.Failed(
+            "There is no run scratch/fix-parse to report: no run of that name is yours."
+          )
+      )
+    }
+    test("a failed run's status names the branch its work would be on") {
+      assert(
+        Delegated.said(run, Delegated.Failed(turn, "its workflow failed")) == Outcome.Failed(
+          "The run scratch/fix-parse ended without a reply. If it made the branch " +
+            "grit/fix-parse, its work so far is there."
+        )
+      )
+    }
+  }
+}

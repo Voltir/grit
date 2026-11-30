@@ -196,6 +196,73 @@ object CommandsEdgeTests extends TestSuite {
       assert(scala.util.Try(sent(port, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")).isFailure)
     }
 
+    test("open refuses an own or an offered command named as a tool of the edge's runs") {
+      val voucher = new InMemoryVoucher(Set(realm), Set.empty, Visibility.Shipped)
+      def opened(commands: ScriptedCommands, own: Vector[OwnCommand]) =
+        got(edge(own = own)).open(
+          stores(commands, voucher),
+          Map.empty,
+          new SetClock(Now),
+          _ => ()
+        ) match {
+          case Left(refusal) => Some(refusal)
+          case Right(open) => open.close(); None
+        }
+      val delegate = ToolName("delegate")
+      (
+        opened(
+          scripted(Vector.empty)((_, _) => Right(CommandOutcome.Done(""))),
+          Vector(OwnCommand.added(delegate, Integrity.Member, (ran, a) => ran(done, a)))
+        ),
+        opened(
+          scripted(Vector(listed("delegate_status", reads = true)))((_, _) =>
+            Right(CommandOutcome.Done(""))
+          ),
+          Vector.empty
+        )
+      ) ==> (
+        Some(EdgeRefusal.Refused("the own command delegate is named as a tool of the edge's runs")),
+        Some(
+          EdgeRefusal.Refused(
+            "an offered command is named delegate_status, as a tool of the edge's runs is"
+          )
+        )
+      )
+      voucher.vouched ==> Vector.empty
+    }
+
+    test("an edge built without runs answers delegate_status with their refusal") {
+      val commands = scripted(Vector.empty)((_, _) => Right(CommandOutcome.Done("")))
+      val voucher = new InMemoryVoucher(Set(realm), Set.empty, Visibility.Shipped)
+      val body = ujson.write(
+        ujson.Obj(
+          "jsonrpc" -> "2.0",
+          "id" -> 1,
+          "method" -> "tools/call",
+          "params" -> ujson.Obj(
+            "name" -> "delegate_status",
+            "arguments" -> ujson.Obj("run" -> "scratch/fix-typo")
+          )
+        )
+      )
+      served(got(edge()), stores(commands, voucher), new SetClock(Now)) { p =>
+        val (_, answer) = sent(
+          p,
+          s"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:$p\r\nConnection: close\r\n" +
+            "Content-Type: application/json\r\nMCP-Protocol-Version: 2025-11-25\r\n" +
+            s"Content-Length: ${body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length}" +
+            s"\r\n\r\n$body"
+        )
+        ujson
+          .read(answer)
+          .obj
+          .get("result")
+          .map(r => (r("content")(0)("text").str, r("isError").bool)) ==> Some(
+          ("There is no run scratch/fix-typo to report: this edge was built without runs.", true)
+        )
+      }
+    }
+
     test(
       "grit's own MCP client, bearing a credential, lists the edge's tools at /mcp and calls one; bearing another it is 401, and a request bearing none is 401"
     ) {
