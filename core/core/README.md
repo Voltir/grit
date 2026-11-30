@@ -144,8 +144,9 @@ In dependency order, each with the core packages it imports:
   Nothing in core imports it. ← `id`, `place`, `message`, `classify`, `period`, `store`,
   `triage`, `context`, `stitch`
 - **`act`**: what an actor may do, and under what (ADR 0068): who acts, its moves within their
-  limits, and what they come to; the acting a subagent is narrowed to from its parent's; and the
-  declassifying move's model-facing text. ← `id`, `place`, `visibility`, `message`, `classify`,
+  limits, and what they come to; the acting a subagent is narrowed to from its parent's, and how
+  a run started for one task came out (`Delegated`); and the declassifying move's model-facing
+  text. ← `id`, `place`, `visibility`, `message`, `classify`,
   `store`, `document`, `period`, `spend`, `durable`, `flow`, `provider`, `tool`, `schema`,
   `sanitise`, `stitch`, `screen`, `agent`
 - **`job`**: jobs and their schedules (ADRs 0021, 0029). ← `id`, `clock`, `visibility`,

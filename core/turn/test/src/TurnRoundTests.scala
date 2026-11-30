@@ -106,7 +106,7 @@ object TurnRoundTests extends TestSuite {
     )
     def delegated(
         asked: TurnRound.Delegation,
-        came: grit.act.phase.Delegated
+        came: grit.core.act.Delegated
     ): Either[TurnFailure, TurnTools.Settled] = Left(TurnFailure.Store("nothing delegates"))
     def settling: TurnTools.Settling^{this} = settlingIn(jot, entries)
     def now(): Instant = Instant.EPOCH

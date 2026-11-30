@@ -5,8 +5,8 @@ import java.time.Instant
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.DurationConverters.ScalaDurationOps
 
-import grit.act.phase.{Calling, Delegated, SpawnEnv, SpawnSteps, Spawning}
-import grit.core.act.{Acting, ActsFor, Allowance, Extraction, Gates}
+import grit.act.phase.{Calling, SpawnEnv, SpawnSteps, Spawning}
+import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Extraction, Gates}
 import grit.core.approval.Approval
 import grit.core.durable.{Flow, Observed, Step, StepName}
 import grit.core.edge.Permit

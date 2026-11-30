@@ -3,8 +3,8 @@ package grit.turn
 import java.time.Instant
 
 import grit.act.phase.Gated as CallGate
-import grit.act.phase.{Asking, Calling, Delegated, Shaped, Shaping, SpawnEnv}
-import grit.core.act.{Allowance, Extraction, Posed}
+import grit.act.phase.{Asking, Calling, Shaped, Shaping, SpawnEnv}
+import grit.core.act.{Allowance, Delegated, Extraction, Posed}
 import grit.core.approval.Approval
 import grit.core.context.{CarriedWindow, Window}
 import grit.core.durable.StreamWriter

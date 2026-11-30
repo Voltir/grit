@@ -1,6 +1,6 @@
 package grit.turn
 
-import grit.act.phase.Delegated
+import grit.core.act.Delegated
 import grit.core.durable.InMemoryDurable
 import grit.core.id.{AgentType, SourceId, ToolCallId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
@@ -373,6 +373,18 @@ object TurnDelegateTests extends TestSuite {
           "The scholar run stopped before finishing, at its spending or step limit, and handed " +
             "back nothing."
         )
+      )
+    }
+
+    test("a run still queued is told as one not yet finished, never as one that ended") {
+      val child =
+        grit.core.id.TurnRef(grit.core.id.ConversationId("c9"), grit.core.id.TurnSeq.First)
+      TurnDelegate.answer(
+        grit.core.agent.SubagentFixtures.scholar,
+        Delegated.Waiting(child, scala.concurrent.duration.DurationInt(3).minutes)
+      ) ==> grit.core.tool.Outcome.Failed(
+        "The scholar run has not finished after 30 minutes, so this call has no reply. It may " +
+          "still be working; starting it again would start a second run."
       )
     }
 

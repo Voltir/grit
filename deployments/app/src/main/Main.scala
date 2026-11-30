@@ -194,7 +194,7 @@ import Backfills.*
   *     first model call as a dry rehearsal shows it ([[Work.shown]]), every part whole, over the
   *     same composition; it is refused while a model key is set, so it cannot spend. With
   *     `--in <repository>`, the text is said as a run of work in that repository
-  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else [[grit.core.place.WorkName.named]] of
+  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else [[WorkName.named]] of
   *     the text, so the same text said again resumes it. The repository is one
   *     `GRIT_REPOSITORIES` declares (`name=path`, its clone on this machine; [[RepositoriesEnv]]),
   *     and the run works in its own working copy of the clone, on the branch `grit/<run>` under

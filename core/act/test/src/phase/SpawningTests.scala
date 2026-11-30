@@ -2,7 +2,7 @@ package grit.act.phase
 
 import scala.concurrent.duration.*
 
-import grit.core.act.{Acting, ActsFor, Allowance, Gates}
+import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Gates}
 import grit.core.agent.SubagentFixtures.{ok, scholar, services, subagent}
 import grit.core.agent.Subagents
 import grit.core.durable.{Flows, InMemoryDurable, StepName}

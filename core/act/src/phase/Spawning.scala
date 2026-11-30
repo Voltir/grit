@@ -2,10 +2,10 @@ package grit.act.phase
 
 import scala.concurrent.duration.*
 
-import grit.core.act.{Acting, Delegation}
+import grit.core.act.{Acting, Delegated, Delegation}
 import grit.core.agent.{Subagent, Subagents}
 import grit.core.durable.{Flow, Journaled, Step, StepName}
-import grit.core.flow.{Mint, Tainted}
+import grit.core.flow.Mint
 import grit.core.id.{AgentType, CallSlot, ConversationId, Sha256, TurnRef, TurnSeq}
 import grit.core.inbox.{InboxError, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.json.Fields
@@ -33,42 +33,6 @@ final case class SpawnSteps[I](
     ended: StepName[I],
     read: StepName[I]
 )
-
-/** How a spawn ended, as its parent reads it. */
-enum Delegated extends caps.Pure {
-
-  /** It answered; its reply as the parent's transaction read it. */
-  case Replied(child: TurnRef, reply: Tainted[String], spent: Cost)
-
-  /** Ended at its spend cap or its round limit; `reply` is what it said, if anything. */
-  case Limited(child: TurnRef, reply: Option[Tainted[String]], spent: Cost)
-
-  case Refused(why: Delegation.Refused)
-
-  /** Its turn had already spawned `most` children ([[Spawning.PerTurn]]). */
-  case OverLimit(most: Int)
-
-  /** No child was made or started: the inbox refused or failed, `why` saying so in words a person
-    * may be shown.
-    */
-  case Unspawned(why: String)
-
-  /** No child was made: the deployment's spend today reached its daily cap
-    * ([[InboxError.OverCap]]).
-    */
-  case OverDailyCap
-
-  /** Not ended within [[Spawning.Within]]. */
-  case Unanswered(child: TurnRef)
-
-  /** Ended, its reply unread: above what the parent's transaction may read, or that transaction
-    * knows more than the request's `bound`.
-    */
-  case Unread(child: TurnRef)
-
-  /** Ended without replying, or its reply could not be read; `why` says which. */
-  case Failed(child: TurnRef, why: String)
-}
 
 /** The steps that make a child turn and wait for its reply, over the [[SpawnInbox]] a run hands
   * them, which the turn and a rehearsal share. Their records are in this object's forms alone:
@@ -172,7 +136,7 @@ object Spawning {
         .foldLeft(rung)((f, _) => f.andThen(rung))
         .map(c => Delegated.Unanswered(c.child))
     val answered: Flow[SpawnEnv, Ended[I], Nothing, Delegated] =
-      Flow.decide(read)((e, r) => Right(delegated(e, r)))
+      Flow.decide(read)((e, r) => Right(came(e, r)))
     val whole: Flow[SpawnEnv, I, Delegated, Delegated] =
       Flow
         .decide(narrow) {
@@ -288,22 +252,36 @@ object Spawning {
     }
 
   /** What a child ended as `e`, capped at `e.cap`, comes to, its reply and spend `r`. */
-  private def delegated(e: Ended[?], r: Read): Delegated = r match {
+  private def came(e: Ended[?], r: Read): Delegated = r match {
     case Read.Beyond(_) => Delegated.Unread(e.child)
     case Read.Failed(why) => Delegated.Failed(e.child, why)
-    case Read.Kept(SpawnReply.Unread, _) => Delegated.Unread(e.child)
-    case Read.Kept(reply, spent) =>
-      val said = reply match {
-        case SpawnReply.Said(text, believed) => Some(Mint.tainted(text, believed))
-        case SpawnReply.Silent | SpawnReply.Unread => None
-      }
-      (e.ending, said) match {
-        case (TurnEnding.Answered, Some(text)) => Delegated.Replied(e.child, text, spent)
-        case (TurnEnding.AtLimit, _) => Delegated.Limited(e.child, said, spent)
-        case (_, _) if !e.cap.admits(spent) => Delegated.Limited(e.child, said, spent)
-        case (TurnEnding.Answered, None) => Delegated.Failed(e.child, NoReply)
-        case (TurnEnding.Otherwise, _) => Delegated.Failed(e.child, Unfinished)
-      }
+    case Read.Kept(reply, spent) => delegated(e.child, e.cap, e.ending, reply, spent)
+  }
+
+  /** What `child`, capped at `cap`, that ended as `ending` comes to, its reply and spend as one
+    * transaction read them: `Unread` for a reply above it; `Replied` when it answered with one;
+    * `Limited` at its limit or past its cap; else `Failed`, saying why no reply came. A reply is
+    * believed as its entry was written.
+    */
+  def delegated(
+      child: TurnRef,
+      cap: SpendCap,
+      ending: TurnEnding,
+      reply: SpawnReply,
+      spent: Cost
+  ): Delegated = {
+    val said = reply match {
+      case SpawnReply.Said(text, believed) => Some(Mint.tainted(text, believed))
+      case SpawnReply.Silent | SpawnReply.Unread => None
+    }
+    (reply, ending, said) match {
+      case (SpawnReply.Unread, _, _) => Delegated.Unread(child)
+      case (_, TurnEnding.Answered, Some(text)) => Delegated.Replied(child, text, spent)
+      case (_, TurnEnding.AtLimit, _) => Delegated.Limited(child, said, spent)
+      case (_, _, _) if !cap.admits(spent) => Delegated.Limited(child, said, spent)
+      case (_, TurnEnding.Answered, None) => Delegated.Failed(child, NoReply)
+      case (_, TurnEnding.Otherwise, _) => Delegated.Failed(child, Unfinished)
+    }
   }
 
   private val NoReply = "it ended saying nothing"

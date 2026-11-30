@@ -15,6 +15,7 @@ object SpawningCaptureTests extends TestSuite {
   private val prelude =
     """package probe
       |import grit.act.phase.*
+      |import grit.core.act.Delegated
       |import grit.core.durable.{Flow, StepName}
       |import grit.core.store.Tx
       |""".stripMargin

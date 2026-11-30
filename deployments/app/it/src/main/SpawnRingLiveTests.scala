@@ -5,8 +5,8 @@ import java.util.concurrent.{CountDownLatch, LinkedBlockingQueue, TimeUnit}
 
 import scala.concurrent.duration.DurationInt
 
-import grit.act.phase.{Delegated, SpawnEnv, SpawnSteps, Spawning}
-import grit.core.act.{Acting, ActsFor, Allowance, Gates}
+import grit.act.phase.{SpawnEnv, SpawnSteps, Spawning}
+import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Gates}
 import grit.core.agent.SubagentFixtures.{ok, scholar, services, subagent}
 import grit.core.agent.Subagents
 import grit.core.durable.{Durable, Flows, StepName}

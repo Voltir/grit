@@ -1,7 +1,7 @@
 package grit.turn
 
-import grit.act.phase.{Delegated, Spawning}
-import grit.core.act.Delegation
+import grit.act.phase.Spawning
+import grit.core.act.{Delegated, Delegation}
 import grit.core.agent.Subagent
 import grit.core.flow.{Tainted, Trusted}
 import grit.core.id.AgentType
@@ -82,7 +82,8 @@ object TurnDelegate {
         Outcome.Failed(
           s"$run could not be started. Do the task yourself, or say it could not be done."
         )
-      case Delegated.Unanswered(_) =>
+      // A parent's wait never sees its child queued, only unended: an edge's status alone does.
+      case Delegated.Unanswered(_) | Delegated.Waiting(_, _) =>
         Outcome.Failed(
           s"$run has not finished after ${Spawning.Within.toMinutes} minutes, so this call has " +
             "no reply. It may still be working; starting it again would start a second run."
