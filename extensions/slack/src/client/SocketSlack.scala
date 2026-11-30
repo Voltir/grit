@@ -615,7 +615,7 @@ object SocketSlack {
       str(m, "subtype"),
       str(m, "text").getOrElse(""),
       Events.held(m),
-      str(m, "team").filter(_.nonEmpty).map(TeamId(_))
+      Events.authorTeam(m)
     )
 
   /** `m`'s ts, as Slack lists it; empty when it has none. */

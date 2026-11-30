@@ -82,9 +82,7 @@ enum Tag {
   */
 final case class Member(name: Option[String], standing: Standing, zone: Option[ZoneId])
 
-/** An app's bot as [[Slack.bot]] reads it: its bot user, when it has one, the name it posts
-  * under, and whether it was deleted.
-  */
+/** An app's bot as [[Slack.bot]] reads it. */
 final case class BotInfo(user: Option[UserId], name: Option[String], deleted: Boolean)
 
 /** How [[Slack.respond]] answers at a response url. */

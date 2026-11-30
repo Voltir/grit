@@ -202,9 +202,7 @@ object SocketSlackTests extends TestSuite {
       ) ==> (Some(ZoneId.of("America/Los_Angeles")), None, None)
     }
 
-    test(
-      "a listed message keeps its ts, thread, subtype, text and its author's team, and its writer: a person, or an app by its bot and its bot user, its own or its profile's"
-    ) {
+    test("a listed message keeps what Slack lists of it, its author's team read as a live one's") {
       val reply = ujson.Obj(
         "ts" -> "2.0",
         "thread_ts" -> "1.0",
@@ -214,8 +212,12 @@ object SocketSlackTests extends TestSuite {
         "team" -> "T0THEIRS"
       )
       val hook = ujson.Obj("ts" -> "3.0", "bot_id" -> "B1", "subtype" -> "bot_message")
-      val app =
-        ujson.Obj("ts" -> "4.0", "bot_id" -> "B2", "bot_profile" -> ujson.Obj("user_id" -> "U2"))
+      val app = ujson.Obj(
+        "ts" -> "4.0",
+        "bot_id" -> "B2",
+        "team" -> "T0OURS",
+        "bot_profile" -> ujson.Obj("user_id" -> "U2", "team_id" -> "T0APPS")
+      )
       (SocketSlack.listed(reply), SocketSlack.listed(hook), SocketSlack.listed(app)) ==> (
         Listed(
           Ts("2.0"),
@@ -226,7 +228,14 @@ object SocketSlackTests extends TestSuite {
           team = Some(TeamId("T0THEIRS"))
         ),
         Listed(Ts("3.0"), None, Some(Writer.App(BotId("B1"), None)), Some("bot_message"), ""),
-        Listed(Ts("4.0"), None, Some(Writer.App(BotId("B2"), Some(UserId("U2")))), None, "")
+        Listed(
+          Ts("4.0"),
+          None,
+          Some(Writer.App(BotId("B2"), Some(UserId("U2")))),
+          None,
+          "",
+          team = Some(TeamId("T0APPS"))
+        )
       )
     }
 

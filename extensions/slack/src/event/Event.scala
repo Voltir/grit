@@ -14,8 +14,8 @@ enum Event {
     * `text` as Slack
     * sent it (mrkdwn escapes and `<@U…>` mentions, [[grit.slack.text.Incoming]]), then each
     * file it shares as [[grit.core.store.Payload.attached]] names it, a space between;
-    * `mentions` when Slack sent it as a mention of grit or its text names grit (a mention its
-    * blocks alone hold is read with them, [[grit.slack.text.Blocks]]); said `at`, the time its `ts` names; `blocks`, the
+    * `mentions` when Slack sent it as a mention of grit or its text names grit (not when its
+    * blocks alone do); said `at`, the time its `ts` names; `blocks`, the
     * message's `blocks`, `attachments` and `files` as Slack sent them, in one object, when it
     * has blocks or attachments ([[grit.slack.text.Incoming.message]] reads it).
     */
@@ -88,7 +88,7 @@ enum Event {
   * `ts`, the thread it is in (`None` when it is in none), who wrote it (`None` for a message
   * naming neither a user nor a bot, as Slack's own are), its `subtype`, its text as Slack sent
   * it, its blocks, attachments and files as [[Events.held]] reads them, and the team its author
-  * is of, when the listing says.
+  * is of, as [[Events.authorTeam]] reads it.
   */
 final case class Listed(
     ts: Ts,
@@ -141,6 +141,16 @@ object Events {
     }
   }
 
+  /** The team `message`'s author (a message's JSON, live or listed) is of: its `user_team`,
+    * else (an app's) its `bot_profile`'s `team_id`, else its `team`; `None` when it names none.
+    */
+  def authorTeam(message: ujson.Value): Option[TeamId] =
+    str(message, "user_team")
+      .orElse(message.objOpt.flatMap(_.get("bot_profile")).flatMap(str(_, "team_id")))
+      .orElse(str(message, "team"))
+      .filter(_.nonEmpty)
+      .map(TeamId(_))
+
   /** What of `message` (a message's JSON) grit reads besides its text: its `blocks`,
     * `attachments` and `files`, those it has, in one object; `None` when it has none.
     */
@@ -161,9 +171,8 @@ object Events {
     * `reaction_added` and `reaction_removed` on a message as [[Event.Reacted]], `user_change`
     * as [[Event.UserChanged]], grit's bot joining or leaving a channel as [[Event.Joined]] or
     * [[Event.Left]] (another member's [[Event.Ignored]]), everything else [[Event.Ignored]]. A
-    * message's author is of the team its `user_team` names, else (an app's) its
-    * `bot_profile`'s `team_id`, else its `team`, else the callback's `team_id`, the workspace
-    * grit's app is installed in. Why not, when it is not an event callback, or an event grit
+    * message's author is of the team [[authorTeam]] reads, else of the callback's `team_id`,
+    * the workspace grit's app is installed in. Why not, when it is not an event callback, or an event grit
     * reads lacks a field it needs (a message, both `user` and `bot_id`), has a ts or event_ts
     * that names no time, or is a join or leave with neither an event_ts nor the callback's
     * event_time.
@@ -268,7 +277,6 @@ object Events {
     val (article, kind) = if (mention) ("an", "app_mention") else ("a", "message")
     def field(name: String): Either[String, String] =
       str(event, name).toRight(s"$article $kind event without $name")
-    val profile = event.objOpt.flatMap(_.get("bot_profile"))
     for {
       writer <- writer(event).toRight(s"$article $kind event without user or bot_id")
       channel <- field("channel")
@@ -283,10 +291,7 @@ object Events {
       else
         Event.Said(
           team,
-          str(event, "user_team")
-            .orElse(profile.flatMap(str(_, "team_id")))
-            .orElse(str(event, "team"))
-            .fold(team)(TeamId(_)),
+          authorTeam(event).getOrElse(team),
           ChannelId(channel),
           Ts(ts),
           Ts(str(event, "thread_ts").getOrElse(ts)),

@@ -80,7 +80,7 @@ object Mrkdwn {
   /** One list item as a run of lists reads it: its depth, whether its list is ordered, its
     * list's first number less one, and the item.
     */
-  private[text] final case class Listed(
+  private[text] final case class ListRun(
       depth: Int,
       ordered: Boolean,
       offset: Int,
@@ -95,11 +95,11 @@ object Mrkdwn {
   private[text] def nest[E](
       elements: List[E],
       at: Int,
-      listed: E -> Option[Listed]
+      listed: E -> Option[ListRun]
   ): (Vector[Block[Nothing]], List[E]) = {
     // Built in scoped locals: nested vectors folded in a lambda trip capture checking.
     val done = Vector.newBuilder[Block[Nothing]]
-    var open: Option[Listed] = None
+    var open: Option[ListRun] = None
     var rest = elements
     var going = true
     while (going) {
@@ -131,7 +131,7 @@ object Mrkdwn {
     (done.result(), rest)
   }
 
-  private def list(l: Listed): Block[Nothing] =
+  private def list(l: ListRun): Block[Nothing] =
     if (l.ordered) Block.Numbered(l.offset + 1, l.items) else Block.Bullets(l.items)
 
   /** `text`, outside any fence, as paragraphs, quotes and lists: a run of lines starting
@@ -151,8 +151,8 @@ object Mrkdwn {
       val inner = if (quoted.isEmpty) Vector.empty else prose(quoted.mkString("\n"))
       if (inner.nonEmpty) done += Block.Quote(inner)
       quoted = Vector.empty
-      val read: List[Listed] = items.toList.map(t =>
-        Listed(t.depth, t.ordered, t.number - 1, Vector(Item(paragraphs(spans(t.text)))))
+      val read: List[ListRun] = items.toList.map(t =>
+        ListRun(t.depth, t.ordered, t.number - 1, Vector(Item(paragraphs(spans(t.text)))))
       )
       var rest = read
       while (rest.nonEmpty) {

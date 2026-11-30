@@ -2,9 +2,9 @@ package grit.slack.text
 
 import grit.prose.form.{Block, Cell, Column, Doc, Item, Level, Mark, Span, Text}
 
-import Mrkdwn.{Listed, literal, nest, paragraphs}
+import Mrkdwn.{ListRun, literal, nest, paragraphs}
 
-/** A Slack message's blocks and legacy attachments as prose: the inverse of [[RichText]]. */
+/** A Slack message's blocks and legacy attachments as prose, reading what [[RichText]] writes. */
 object Blocks {
 
   /** `message`'s `blocks`, then its legacy `attachments`, as prose; `None` when they hold
@@ -29,7 +29,7 @@ object Blocks {
     case Some("rich_text") => rich(array(b, "elements").toList)
     case Some("section") =>
       b.objOpt.flatMap(_.get("text")).flatMap(composed).toVector.flatMap(Mrkdwn.read) ++
-        listed(array(b, "fields").flatMap(composed))
+        bullets(array(b, "fields").flatMap(composed))
     case Some("context") =>
       Mrkdwn.read(array(b, "elements").flatMap(composed).mkString(" "))
     case Some("header") =>
@@ -55,7 +55,7 @@ object Blocks {
         Block.Paragraph(Text.of(Vector(Span(linked, Set(Mark.Strong)))))
       } ++
       string(a, "text").toVector.flatMap(Mrkdwn.read) ++
-      listed(array(a, "fields").map { f =>
+      bullets(array(a, "fields").map { f =>
         val value = string(f, "value").getOrElse("")
         string(f, "title").filter(_.trim.nonEmpty) match {
           case Some(t) => s"${RichText.escaped(t.trim)}: $value"
@@ -72,7 +72,7 @@ object Blocks {
   }
 
   /** Each mrkdwn text that is not blank an item of a bulleted list; nothing when none is. */
-  private def listed(texts: Vector[String]): Vector[Block[Nothing]] = {
+  private def bullets(texts: Vector[String]): Vector[Block[Nothing]] = {
     val items = texts.map(Mrkdwn.read).filter(_.nonEmpty).map(Item(_))
     if (items.isEmpty) Vector.empty else Vector(Block.Bullets(items))
   }
@@ -81,9 +81,9 @@ object Blocks {
   private def rich(elements: List[ujson.Value]): Vector[Block[Nothing]] = elements match {
     case Nil => Vector.empty
     case e :: rest =>
-      listed(e) match {
+      richList(e) match {
         case Some(l) =>
-          val (lists, after) = nest(elements, l.depth, listed)
+          val (lists, after) = nest(elements, l.depth, richList)
           lists ++ rich(after)
         case None =>
           val one: Vector[Block[Nothing]] = string(e, "type") match {
@@ -102,9 +102,9 @@ object Blocks {
   }
 
   /** A rich text list, its items at its indent; `None` for any other element. */
-  private def listed(e: ujson.Value): Option[Listed] =
+  private def richList(e: ujson.Value): Option[ListRun] =
     Option.when(string(e, "type").contains("rich_text_list"))(
-      Listed(
+      ListRun(
         number(e, "indent"),
         string(e, "style").contains("ordered"),
         number(e, "offset"),

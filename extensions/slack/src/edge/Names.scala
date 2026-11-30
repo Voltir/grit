@@ -90,8 +90,6 @@ private[slack] final class Names(slack: Slack, team: TeamId, said: String => Uni
 
 private[slack] object Names {
 
-  /** What the edge keeps of a Slack user it has asked about: the name they show, and the zone
-    * Slack places them in, if any.
-    */
+  /** What the edge keeps of a Slack user it has asked about. */
   final case class Profile(name: String, zone: Option[ZoneId])
 }

@@ -17,11 +17,9 @@ enum Writer {
 /** grit itself in its workspace: its bot user, and the bot its app posts as (`auth.test`'s
   * `user_id` and `bot_id`). A message written as either is grit's own.
   */
-final case class Own(user: UserId, bot: BotId) {
-
-  /** Whether `writer` is grit itself. */
+final case class Own(user: UserId, app: BotId) {
   def wrote(writer: Writer): Boolean = writer match {
     case Writer.Person(u) => u == user
-    case Writer.App(b, u) => b == bot || u.contains(user)
+    case Writer.App(b, u) => b == app || u.contains(user)
   }
 }
