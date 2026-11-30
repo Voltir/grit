@@ -25,7 +25,7 @@ object TurnDelegateTests extends TestSuite {
   /** A reply calling `delegate` with each of `args`, then, on every later call, answering
     * `done`.
     */
-  private def delegating(args: ujson.Value*): Scripted =
+  def delegating(args: ujson.Value*): Scripted =
     new Scripted((_, n) =>
       Right(
         if (n == 0)
@@ -38,7 +38,7 @@ object TurnDelegateTests extends TestSuite {
       )
     )
 
-  private def said(text: String, calls: AssistantBlock.ToolCall*): Message.Assistant =
+  def said(text: String, calls: AssistantBlock.ToolCall*): Message.Assistant =
     Message.Assistant(
       Vector(AssistantBlock.Text(text)).filter(_ => text.nonEmpty) ++ calls,
       if (calls.isEmpty) StopReason.EndTurn else StopReason.ToolUse,
@@ -46,7 +46,7 @@ object TurnDelegateTests extends TestSuite {
       "m"
     )
 
-  private val asked: ujson.Value = ujson.Obj("agent" -> "scholar", "task" -> "Find the paper.")
+  val asked: ujson.Value = ujson.Obj("agent" -> "scholar", "task" -> "Find the paper.")
 
   /** [[scholars]]' type requiring `requires` of its brief. */
   private def scholarsAt(requires: Integrity): Spawnable =
@@ -64,7 +64,7 @@ object TurnDelegateTests extends TestSuite {
     * once by `child`, unless `children` is false, and rings its parent; the first read of a
     * child's end dies when `crashing`, and the first read of its reply when `crashingAtReply`.
     */
-  private final class Parenting(
+  private[turn] final class Parenting(
       durable: InMemoryDurable,
       child: Scripted,
       origin: Origin = Origin.Task("delegating", "parent"),
@@ -76,7 +76,7 @@ object TurnDelegateTests extends TestSuite {
       by: Account = ana,
       workspace: Place = Place.Everywhere,
       visibility: grit.core.visibility.Visibility = grit.core.visibility.Visibility.Shipped
-  ) {
+  ) extends caps.SharedCapability {
     val inbox: InMemoryInbox = InMemoryInbox.fresh(budget = budget, visibility = visibility)
 
     /** The edge serving `workspace`, advertising [[hostedTools]], answering each call at once. */

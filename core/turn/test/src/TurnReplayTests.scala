@@ -56,6 +56,9 @@ object TurnReplayTests extends TestSuite {
     Turn.Step.Dispatch -> 64, // whether the request was sent
     Turn.Step.Expire -> 64, // whether the wait was given up
     Turn.Step.Abandon -> 64, // whether the wait was given up
+    Turn.Step.Narrow -> 160, // whether the child may be made: its room, label and cap
+    Turn.Step.Spawn -> 96, // the child made
+    Turn.Step.Read -> 256, // the child's reply and spend
     "DBOS.recv" -> 64, // a person's answer, or an edge's ring
     "DBOS.sleep" -> 64, // when the wait ends
     Turn.Step.RecordVerdict -> 64, // an entry id
@@ -152,7 +155,9 @@ object TurnReplayTests extends TestSuite {
       // A job's occasion at a room's top level: its needs gate unasked and drawn with no query.
       "occasion.json" -> reasoned,
       // A spawned child's first turn, recorded before a turn took its type's settings.
-      "spawned-untyped.json" -> reasoned
+      "spawned-untyped.json" -> reasoned,
+      // A parent whose delegate call's child replied, recorded after both patches.
+      "delegated-replied.json" -> reasoned
     )
   }
 
@@ -362,7 +367,8 @@ object TurnReplayTests extends TestSuite {
         "room-thread-asked.json",
         "room-carried-appended.json",
         "occasion.json",
-        "spawned-untyped.json"
+        "spawned-untyped.json",
+        "delegated-replied.json"
       )
       val failures = outputs.collect {
         case (file, InMemoryDurable.Outcome.Output(text))

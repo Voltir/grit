@@ -1152,6 +1152,18 @@ object RecordTurnHistories {
           )
         )
         recorded(durable, turn)
+      },
+      // A parent whose delegate call's child replied, its read recorded before a child's
+      // branch was read with it.
+      "delegated-replied" -> {
+        import TurnDelegateTests.{asked, delegating, said}
+        val durable = new InMemoryDurable
+        val world = new TurnDelegateTests.Parenting(
+          durable,
+          new Scripted((_, _) => Right(said("Found it.")))
+        )
+        val _ = world.run(delegating(asked))
+        recorded(durable, world.parent)
       }
     )
   }
