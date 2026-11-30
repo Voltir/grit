@@ -1,6 +1,6 @@
 package grit.core.visibility
 
-import grit.core.identity.{Principal, TestAccounts}
+import grit.core.identity.{Evidence, Membership, Principal, TestAccounts}
 
 import utest.*
 
@@ -90,6 +90,22 @@ object ExplanationTextTests extends TestSuite {
         Some(
           "I am acting on my own here, not for a person, so there is no person's clearance to tell."
         )
+      )
+    }
+
+    test("an account its source installed as a program is told as one") {
+      val app = Explanation.Shown(
+        Explanation.Namespace.of(TestAccounts.account("slack:T1/U-app")),
+        Evidence.Home,
+        Membership.Automated
+      )
+      val asker = Explanation.Asker.Person(Vector(app))
+      Explanation
+        .text(Explanation(Label.Public, Label.Public, asker, Vector()))
+        .linesIterator
+        .toVector
+        .lift(4) ==> Some(
+        "I know you by a slack account, your own, a program its source installed."
       )
     }
   }

@@ -1,6 +1,6 @@
 package grit.core.visibility
 
-import grit.core.identity.{Account, Evidence, Held, Principal, Realm, TestAccounts}
+import grit.core.identity.{Account, Evidence, Held, Membership, Principal, Realm, TestAccounts}
 import grit.core.model.{ModelId, Upstream}
 import grit.core.place.{Place, Service}
 import grit.core.store.Tx
@@ -51,11 +51,11 @@ object VisibilityTests extends TestSuite {
     Grant(group("t1-members"), Label.at(Level.Internal, trial))
   )
 
-  /** A person holding `accounts`, each its home, a full member of its realm when paired `true`. */
-  private def person(accounts: (Account, Boolean)*): Principal =
+  /** A person holding `accounts`, each its home, attested by its realm as paired. */
+  private def person(accounts: (Account, Membership)*): Principal =
     Principal.Person(
       TestAccounts.principalId(accounts.headOption.fold(ana)(_._1)),
-      accounts.map((a, member) => Held(a, Evidence.Home, member)).toSet
+      accounts.map((a, membership) => Held(a, Evidence.Home, membership)).toSet
     )
 
   private val visibility =
@@ -79,18 +79,25 @@ object VisibilityTests extends TestSuite {
 
     test("a person is cleared for the join of their groups' grants, and no one else for any") {
       Explained
-        .cleared(visibility, person(ana -> false)) ==> Label.at(Level.Confidential, trial, acme)
-      Explained.cleared(visibility, person(bo -> false)) ==> Label.at(Level.Confidential, acme)
+        .cleared(visibility, person(ana -> Membership.None)) ==> Label.at(
+        Level.Confidential,
+        trial,
+        acme
+      )
+      Explained.cleared(visibility, person(bo -> Membership.None)) ==> Label.at(
+        Level.Confidential,
+        acme
+      )
       Explained.cleared(
         visibility,
-        person(TestAccounts.account("test:cy") -> false)
+        person(TestAccounts.account("test:cy") -> Membership.None)
       ) ==> Label.Public
     }
 
     test("a person holding several accounts is cleared for the join over the groups of each") {
       (
-        Explained.cleared(visibility, person(bo -> false, anaAtWork -> false)),
-        Explained.cleared(visibility, person(anaAtWork -> false, bo -> false))
+        Explained.cleared(visibility, person(bo -> Membership.None, anaAtWork -> Membership.None)),
+        Explained.cleared(visibility, person(anaAtWork -> Membership.None, bo -> Membership.None))
       ) ==> (Label.at(Level.Restricted, acme), Label.at(Level.Restricted, acme))
     }
 
@@ -100,10 +107,18 @@ object VisibilityTests extends TestSuite {
     ) {
       val outsider = TestAccounts.account("slack:T10/U1")
       (
-        Explained.cleared(visibility, person(TestAccounts.account("slack:T1/U1") -> true)),
-        Explained.cleared(visibility, person(TestAccounts.account("slack:T1/U1") -> false)),
-        Explained.cleared(visibility, person(outsider -> true))
-      ) ==> (Label.at(Level.Internal, trial), Label.Public, Label.Public)
+        Explained.cleared(
+          visibility,
+          person(TestAccounts.account("slack:T1/U1") -> Membership.Full)
+        ),
+        Explained.cleared(
+          visibility,
+          person(TestAccounts.account("slack:T1/U1") -> Membership.None)
+        ),
+        Explained
+          .cleared(visibility, person(TestAccounts.account("slack:T1/U1") -> Membership.Automated)),
+        Explained.cleared(visibility, person(outsider -> Membership.Full))
+      ) ==> (Label.at(Level.Internal, trial), Label.Public, Label.Public, Label.Public)
     }
 
     test(
@@ -115,7 +130,10 @@ object VisibilityTests extends TestSuite {
         Map(group("trial-team") -> Set(bo), group("not-declared") -> Set(cy))
       )
       given Tx = TestTx.inForce(visibility, recorded)
-      (Tx.clearanceOf(person(bo -> false)), Tx.clearanceOf(person(cy -> false))) ==>
+      (
+        Tx.clearanceOf(person(bo -> Membership.None)),
+        Tx.clearanceOf(person(cy -> Membership.None))
+      ) ==>
         (Label.at(Level.Confidential, trial, acme), Label.Public)
     }
 
@@ -126,7 +144,7 @@ object VisibilityTests extends TestSuite {
 
     test("the shipped visibility clears no one beyond public and labels every room public") {
       (
-        Explained.cleared(Visibility.Shipped, person(ana -> false)),
+        Explained.cleared(Visibility.Shipped, person(ana -> Membership.None)),
         Tx.roomLabel(place("slack:acme/C1"))(using TestTx.inForce(Visibility.Shipped))
       ) ==> (Label.Public, Label.Public)
     }
@@ -614,12 +632,12 @@ object VisibilityTests extends TestSuite {
       given Tx = TestTx.inForce(declared, Recorded(Map.empty, Map(group("admins") -> Set(cy))))
       Vector(
         Principal.Grit,
-        person(Account.Local -> false),
-        person(bo -> false),
-        person(ana -> false),
-        person(TestAccounts.account("slack:T1/U1") -> true),
-        person(TestAccounts.account("slack:T1/U1") -> false),
-        person(cy -> false)
+        person(Account.Local -> Membership.None),
+        person(bo -> Membership.None),
+        person(ana -> Membership.None),
+        person(TestAccounts.account("slack:T1/U1") -> Membership.Full),
+        person(TestAccounts.account("slack:T1/U1") -> Membership.None),
+        person(cy -> Membership.None)
       ).map(Tx.integrityOf) ==> Vector(
         Integrity.at(Integrity.Level.Authority, trial, acme).join(TestLabels.unmappedIntegrity),
         Integrity.at(Integrity.Level.Authority),
@@ -629,6 +647,26 @@ object VisibilityTests extends TestSuite {
         Integrity.Outside,
         Integrity.Outside
       )
+    }
+
+    test(
+      "a program its realm installed is believed at member, then met with its room's cap; a person attested neither, outside"
+    ) {
+      val (team, guests) = (place("slack:acme/C-team"), place("slack:acme/C-guests"))
+      val v = Visibility
+        .of(
+          compartments,
+          RoomLabels.Public,
+          groups,
+          grants,
+          caps = Vector(Cap(team, Integrity.Member), Cap(guests, Integrity.Outside))
+        )
+        .fold(r => throw new java.lang.AssertionError(r.toString), identity)
+      given Tx = TestTx.inForce(v, Recorded.Empty)
+      val app = Tx.integrityOf(person(TestAccounts.account("test:app") -> Membership.Automated))
+      val stranger = Tx.integrityOf(person(TestAccounts.account("test:guest") -> Membership.None))
+      (v.believedIn(team, app), v.believedIn(guests, app), stranger) ==>
+        (Integrity.Member, Integrity.Outside, Integrity.Outside)
     }
   }
 }

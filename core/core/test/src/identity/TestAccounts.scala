@@ -36,6 +36,6 @@ object TestAccounts {
     else
       Principal.Person(
         principalId(account),
-        Set(Held(account, Evidence.Home, member = false))
+        Set(Held(account, Evidence.Home, Membership.None))
       )
 }

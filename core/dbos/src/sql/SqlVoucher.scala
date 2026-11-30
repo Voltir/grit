@@ -9,6 +9,7 @@ import grit.core.identity.{
   Email,
   Evidence,
   Held,
+  Membership,
   Principal,
   Realm,
   Standing,
@@ -34,16 +35,15 @@ private[dbos] final class SqlVoucher(
     val account = vouched.account
     if (!realms.exists(_.holds(account))) Right(Vector(Linking.Outside(account)))
     else {
-      val (kept, member, unclaimed) = vouched.standing match {
-        case Standing.Full(Some(e)) if domains.contains(Email.domain(e)) => (Some(e), true, false)
-        case Standing.Full(Some(_)) => (None, true, true)
-        case Standing.Full(None) => (None, true, false)
-        case Standing.Outside => (None, false, false)
+      val (kept, unclaimed) = vouched.standing match {
+        case Standing.Full(Some(e)) if domains.contains(Email.domain(e)) => (Some(e), false)
+        case Standing.Full(Some(_)) => (None, true)
+        case Standing.Full(None) | Standing.Automated | Standing.Outside => (None, false)
       }
       for {
         _ <- kept.fold[Either[StoreError, Unit]](Right(()))(personFor)
         _ <- SqlIdentities.enroll(Set(account))
-        row <- recorded(account, kept, member)
+        row <- recorded(account, kept, vouched.standing.membership)
         said <-
           if (row.old.contains(row.now)) Right(Vector.empty)
           else changes(account, row).map(c => if (unclaimed) c :+ Linking.Unclaimed(account) else c)
@@ -73,14 +73,14 @@ private[dbos] final class SqlVoucher(
     )
 
   /** Ends every attestation this voucher would not make now: of an account none of [[realms]]
-    * holds, or holding an email in none of its domains. Each is kept as no full member, with no
+    * holds, or holding an email in none of its domains. Each is kept as attested nothing, with no
     * email, answered when it was; one already so is not written. Each change, in the accounts'
     * order, is a [[Linking]] as [[vouch]] reports it.
     */
   def untrust(using tx: Tx^): Either[StoreError, Vector[Linking]] =
     many(
       """SELECT account, email FROM grit.attestations
-        | WHERE member OR email IS NOT NULL ORDER BY account""".stripMargin
+        | WHERE membership <> 'none' OR email IS NOT NULL ORDER BY account""".stripMargin
     )(_ => ())(rs => (rs.getString(1), Option(rs.getString(2))))
       .flatMap(live =>
         live.foldLeft[Either[StoreError, Vector[Linking]]](Right(Vector.empty)) {
@@ -97,18 +97,18 @@ private[dbos] final class SqlVoucher(
         }
       )
 
-  /** `account`'s attestation made no full member with no email, unless it is already. */
+  /** `account`'s attestation made to attest nothing, with no email, unless it is already. */
   private def ended(account: Account)(using tx: Tx^): Either[StoreError, Vector[Linking]] =
     many(
-      """UPDATE grit.attestations SET email = NULL, member = false
-        | WHERE account = ? AND (member OR email IS NOT NULL)
-        |RETURNING old.email, old.member, new.email, new.member""".stripMargin
+      """UPDATE grit.attestations SET email = NULL, membership = 'none'
+        | WHERE account = ? AND (membership <> 'none' OR email IS NOT NULL)
+        |RETURNING old.email, old.membership, new.email, new.membership""".stripMargin
     )(_.setString(1, SqlIdentities.written(account)))(rs =>
-      Row(
-        Some(Said(Option(rs.getString(1)), rs.getBoolean(2))),
-        Said(Option(rs.getString(3)), rs.getBoolean(4))
-      )
-    ).flatMap(_.headOption.fold(Right(Vector.empty))(changes(account, _)))
+      for {
+        was <- said(rs.getString(1), rs.getString(2))
+        now <- said(rs.getString(3), rs.getString(4))
+      } yield Row(Some(was), now)
+    ).flatMap(_.headOption.fold(Right(Vector.empty))(_.flatMap(changes(account, _))))
 
   /** `e`'s person, minted when no realm has attested `e` before, under `e`'s lock, which the
     * transaction holds to its end: of two first attestations at once, the second waits for the
@@ -134,32 +134,34 @@ private[dbos] final class SqlVoucher(
       }.map(_ => ())
     } yield ()
 
-  /** `account`'s attestation made `kept` and `member`, answered now; what it held before, if
+  /** `account`'s attestation made `kept` and `membership`, answered now; what it held before, if
     * anything, and what it holds now.
     */
-  private def recorded(account: Account, kept: Option[Email], member: Boolean)(using
+  private def recorded(account: Account, kept: Option[Email], membership: Membership)(using
       tx: Tx^
   ): Either[StoreError, Row] =
     many(
-      """INSERT INTO grit.attestations (account, email, member, seen_at)
+      """INSERT INTO grit.attestations (account, email, membership, seen_at)
         |VALUES (?, ?, ?, now())
         |ON CONFLICT (account) DO UPDATE
-        |   SET email = EXCLUDED.email, member = EXCLUDED.member, seen_at = EXCLUDED.seen_at
-        |RETURNING old.member IS NOT NULL AS had, old.email, coalesce(old.member, false),
-        |          new.email, new.member""".stripMargin
+        |   SET email = EXCLUDED.email, membership = EXCLUDED.membership, seen_at = EXCLUDED.seen_at
+        |RETURNING old.membership IS NOT NULL AS had, old.email, coalesce(old.membership, 'none'),
+        |          new.email, new.membership""".stripMargin
     ) { ps =>
       ps.setString(1, SqlIdentities.written(account))
       kept match {
         case Some(e) => ps.setString(2, Email.value(e))
         case None => ps.setNull(2, java.sql.Types.VARCHAR)
       }
-      ps.setBoolean(3, member)
+      ps.setString(3, SqlIdentities.writtenMembership(membership))
     }(rs =>
-      Row(
-        Option.when(rs.getBoolean(1))(Said(Option(rs.getString(2)), rs.getBoolean(3))),
-        Said(Option(rs.getString(4)), rs.getBoolean(5))
-      )
-    ).flatMap(_.headOption.toRight(StoreError.Invalid("an attestation's upsert returned no row")))
+      for {
+        was <- said(rs.getString(2), rs.getString(3))
+        now <- said(rs.getString(4), rs.getString(5))
+      } yield Row(Option.when(rs.getBoolean(1))(was), now)
+    ).flatMap(
+      _.headOption.toRight(StoreError.Invalid("an attestation's upsert returned no row")).flatten
+    )
 
   /** What `row`'s change did to `account`: whom it moved from and to, and its membership, each
     * with the clearance writing through it had before and has now.
@@ -167,7 +169,7 @@ private[dbos] final class SqlVoucher(
   private def changes(account: Account, row: Row)(using
       tx: Tx^
   ): Either[StoreError, Vector[Linking]] = {
-    val was = row.old.getOrElse(Said(None, member = false))
+    val was = row.old.getOrElse(Said(None, Membership.None))
     for {
       before <- before(account, was)
       after <- now(account)
@@ -182,8 +184,8 @@ private[dbos] final class SqlVoucher(
         Option.when(row.now.email.isDefined && from != to)(
           Linking.Linked(account, PrincipalIds.stored(to), wasCleared, nowCleared)
         ),
-        Option.when(was.member != row.now.member)(
-          Linking.Standing(account, row.now.member, wasCleared, nowCleared)
+        Option.when(was.membership != row.now.membership)(
+          Linking.Standing(account, row.now.membership, wasCleared, nowCleared)
         )
       ).flatten
     }
@@ -198,7 +200,7 @@ private[dbos] final class SqlVoucher(
         many(
           s"""SELECT e.principal_id, $HeldColumn
              |  FROM grit.emails e
-             |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.member))
+             |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership))
              |                       AS held
              |                      FROM grit.links n
              |                     WHERE n.principal_id = e.principal_id AND n.account <> ?) h
@@ -228,7 +230,7 @@ private[dbos] final class SqlVoucher(
             held + Held(
               account,
               if (was.email.isDefined) Evidence.Vouched else Evidence.Home,
-              was.member
+              was.membership
             )
           )
         case Principal.Grit => Principal.Grit
@@ -239,7 +241,7 @@ private[dbos] final class SqlVoucher(
     many(
       s"""SELECT l.principal_id, $HeldColumn
          |  FROM grit.links l
-         |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.member))
+         |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership))
          |                       AS held
          |                      FROM grit.links n WHERE n.principal_id = l.principal_id) h
          |    ON true
@@ -255,8 +257,12 @@ private[dbos] final class SqlVoucher(
 
 private object SqlVoucher {
 
-  /** What an attestation says: its email, as stored, and whether its account is a full member. */
-  final case class Said(email: Option[String], member: Boolean)
+  /** What an attestation says: its email, as stored, and what its realm attests its account. */
+  final case class Said(email: Option[String], membership: Membership)
+
+  /** An attestation's stored `email` (null for none) and `membership`, read. */
+  def said(email: String | Null, membership: String): Either[StoreError, Said] =
+    SqlIdentities.readMembership(membership).map(Said(Option(email), _))
 
   /** An attestation as it was before a vouching (`None` when there was none) and as it is now. */
   final case class Row(old: Option[Said], now: Said)

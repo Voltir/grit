@@ -9,6 +9,7 @@ import grit.core.identity.{
   Email,
   Evidence,
   Held,
+  Membership,
   Principal,
   Realm,
   Standing,
@@ -87,20 +88,20 @@ final class InMemoryVoucher(
     if (!realms.exists(_.holds(account))) Right(Vector(Linking.Outside(account)))
     else {
       vouched = vouched :+ v
-      val (kept, member, unclaimed) = v.standing match {
-        case Standing.Full(Some(e)) if domains.contains(Email.domain(e)) => (Some(e), true, false)
-        case Standing.Full(Some(_)) => (None, true, true)
-        case Standing.Full(None) => (None, true, false)
-        case Standing.Outside => (None, false, false)
+      val membership = v.standing.membership
+      val (kept, unclaimed) = v.standing match {
+        case Standing.Full(Some(e)) if domains.contains(Email.domain(e)) => (Some(e), false)
+        case Standing.Full(Some(_)) => (None, true)
+        case Standing.Full(None) | Standing.Automated | Standing.Outside => (None, false)
       }
       kept.foreach(e => if (!persons.contains(e)) persons = persons.updated(e, mint()))
       saw(account)
       val was = attested.get(account)
-      val now = Said(kept, member, Duration.Zero)
+      val now = Said(kept, membership, Duration.Zero)
       attested = attested.updated(account, now)
-      if (was.exists(w => w.email == kept && w.member == member)) Right(Vector.empty)
+      if (was.exists(w => w.email == kept && w.membership == membership)) Right(Vector.empty)
       else
-        changes(account, was.getOrElse(Said(None, member = false, Duration.Zero)), now)
+        changes(account, was.getOrElse(Said(None, Membership.None, Duration.Zero)), now)
           .map(c => if (unclaimed) c :+ Linking.Unclaimed(account) else c)
     }
   }
@@ -135,8 +136,8 @@ final class InMemoryVoucher(
         Option.when(now.email.isDefined && from != to)(
           Linking.Linked(account, to, wasCleared, nowCleared)
         ),
-        Option.when(was.member != now.member)(
-          Linking.Standing(account, now.member, wasCleared, nowCleared)
+        Option.when(was.membership != now.membership)(
+          Linking.Standing(account, now.membership, wasCleared, nowCleared)
         )
       ).flatten
     }
@@ -145,7 +146,8 @@ final class InMemoryVoucher(
     * but `account`, and `account` as it was.
     */
   private def before(account: Account, was: Said): Either[StoreError, (PrincipalId, Set[Held])] = {
-    val as = Held(account, if (was.email.isDefined) Evidence.Vouched else Evidence.Home, was.member)
+    val as =
+      Held(account, if (was.email.isDefined) Evidence.Vouched else Evidence.Home, was.membership)
     was.email match {
       case Some(e) =>
         persons
@@ -178,7 +180,7 @@ final class InMemoryVoucher(
         Held(
           a,
           if (said.exists(_.email.isDefined)) Evidence.Vouched else Evidence.Home,
-          said.exists(_.member)
+          said.fold(Membership.None)(_.membership)
         )
       }
 }
@@ -191,5 +193,9 @@ object InMemoryVoucher {
   def none(): InMemoryVoucher = new InMemoryVoucher(Set.empty, Set.empty, Visibility.Shipped)
 
   /** What an account's realm last said of it: its kept email, its membership, and how long ago. */
-  private[store] final case class Said(email: Option[Email], member: Boolean, ago: FiniteDuration)
+  private[store] final case class Said(
+      email: Option[Email],
+      membership: Membership,
+      ago: FiniteDuration
+  )
 }

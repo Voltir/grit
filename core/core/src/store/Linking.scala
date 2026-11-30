@@ -1,7 +1,7 @@
 package grit.core.store
 
 import grit.core.id.PrincipalId
-import grit.core.identity.Account
+import grit.core.identity.{Account, Membership}
 import grit.core.visibility.Label
 
 /** One change a vouching made, or why it made none. `was` and `now` are what writing through
@@ -16,8 +16,8 @@ enum Linking {
   /** `account` is no longer `person`, an email's person. */
   case Unlinked(account: Account, person: PrincipalId, was: Label, now: Label)
 
-  /** Its realm now attests `account` a full member, or no longer does. */
-  case Standing(account: Account, member: Boolean, was: Label, now: Label)
+  /** Its realm now attests `account` `membership`, where it attested another. */
+  case Standing(account: Account, membership: Membership, was: Label, now: Label)
 
   /** No realm the voucher holds holds `account`: nothing was recorded. */
   case Outside(account: Account)
@@ -31,9 +31,13 @@ enum Linking {
       s"${Account.written(account)} linked to ${PrincipalId.value(person)}: ${Linking.change(was, now)}"
     case Unlinked(account, person, was, now) =>
       s"${Account.written(account)} unlinked from ${PrincipalId.value(person)}: ${Linking.change(was, now)}"
-    case Standing(account, member, was, now) =>
-      val is = if (member) "a full member" else "not a full member"
-      s"${Account.written(account)} is $is of its realm: ${Linking.change(was, now)}"
+    case Standing(account, membership, was, now) =>
+      val is = membership match {
+        case Membership.Full => "a full member of its realm"
+        case Membership.Automated => "a program its realm installed"
+        case Membership.None => "neither a full member of its realm nor a program it installed"
+      }
+      s"${Account.written(account)} is $is: ${Linking.change(was, now)}"
     case Outside(account) =>
       s"${Account.written(account)} not recorded: no realm the voucher holds holds it"
     case Unclaimed(account) =>

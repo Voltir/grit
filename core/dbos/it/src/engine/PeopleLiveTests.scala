@@ -59,8 +59,8 @@ object PeopleLiveTests extends TestSuite {
       accounts.foreach { account =>
         Using.resource(
           conn.prepareStatement(
-            """INSERT INTO grit.attestations (account, email, member, seen_at)
-              |VALUES (?, 'person@example.com', false, now())""".stripMargin
+            """INSERT INTO grit.attestations (account, email, membership, seen_at)
+              |VALUES (?, 'person@example.com', 'none', now())""".stripMargin
           )
         ) { ps =>
           ps.setString(1, Account.written(account))

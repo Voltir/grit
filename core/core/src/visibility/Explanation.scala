@@ -1,6 +1,6 @@
 package grit.core.visibility
 
-import grit.core.identity.{Account, Evidence, Realm}
+import grit.core.identity.{Account, Evidence, Membership, Realm}
 
 /** What a person asking in a room labelled `room` is told of why they read what they read
   * ([[grit.core.store.Tx.explain]], ADR 0032), naming nothing `room` does not dominate:
@@ -65,7 +65,11 @@ object Explanation {
       case Evidence.Home => "your own"
       case Evidence.Vouched => "linked to you by an email a trusted source confirmed"
     }
-    val member = if (s.member) ", a full member of its source" else ""
+    val member = s.membership match {
+      case Membership.Full => ", a full member of its source"
+      case Membership.Automated => ", a program its source installed"
+      case Membership.None => ""
+    }
     s"a ${Namespace.value(s.namespace)} account, $how$member"
   }
 
@@ -114,10 +118,10 @@ object Explanation {
     given Ordering[Namespace] = Ordering.String
   }
 
-  /** An account as a room may be told of it: its kind, how it is its person's, and whether a
-    * trusted realm attests it a full member.
+  /** An account as a room may be told of it: its kind, how it is its person's, and what a
+    * trusted realm attests it.
     */
-  final case class Shown(namespace: Namespace, evidence: Evidence, member: Boolean)
+  final case class Shown(namespace: Namespace, evidence: Evidence, membership: Membership)
 
   /** `group`, granted `label`, which the asker is in through an account of each kind in
     * `through` (named by the deployment), as a full member of a realm of each kind in

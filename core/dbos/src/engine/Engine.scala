@@ -54,7 +54,7 @@ final class Engine private (
 
   /** Ends now, in a transaction of its own, every attestation `identities` would not make: of an
     * account no realm it trusts holds, or holding an email in no domain it claims. Each is kept
-    * as no full member, with no email. Each account it moves home, or whose membership it ends,
+    * as attesting nothing, with no email. Each account it moves home, or whose membership it ends,
     * is one [[Linking]]. Only a start built from a whole deployment, one serving its edges or
     * catching them up, calls it, with its identities: an engine opened for a chat, a tool or the
     * eval calls nothing, since a chat may be declared with fewer edges, and so trust fewer

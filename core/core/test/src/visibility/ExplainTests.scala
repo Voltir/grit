@@ -1,6 +1,6 @@
 package grit.core.visibility
 
-import grit.core.identity.{Evidence, Principal, TestAccounts}
+import grit.core.identity.{Evidence, Membership, Principal, TestAccounts}
 
 import utest.*
 import TestLabels.group
@@ -64,8 +64,8 @@ object ExplainTests extends TestSuite {
       val told = fullClearance
       told.asker ==> Explanation.Asker.Person(
         Vector(
-          Explanation.Shown(Explanation.Namespace.of(dana), Evidence.Vouched, member = true),
-          Explanation.Shown(Explanation.Namespace.of(danaAtHome), Evidence.Home, member = false)
+          Explanation.Shown(Explanation.Namespace.of(dana), Evidence.Vouched, Membership.Full),
+          Explanation.Shown(Explanation.Namespace.of(danaAtHome), Evidence.Home, Membership.None)
         )
       )
       told.groups.map(g =>

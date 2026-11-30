@@ -1,7 +1,7 @@
 package grit.dbos.engine
 
 import grit.core.id.{ConversationId, SourceId, TestCallSlots, TurnRef, TurnSeq}
-import grit.core.identity.{Account, Evidence, Held, Principal, TestAccounts, Vouched}
+import grit.core.identity.{Account, Evidence, Held, Membership, Principal, TestAccounts, Vouched}
 import grit.core.message.Message
 import grit.core.store.{Origin, Tx}
 import grit.core.visibility.{Clearance, Subject}
@@ -57,7 +57,7 @@ object AskersLiveTests extends TestSuite {
         val (asker, clearance) = asked(e, turn)
         val person = LiveDb.principal(config, ana)
         (asker, clearance) ==> (
-          Some(Principal.Person(person, Set(Held(ana, Evidence.Vouched, member = true)))),
+          Some(Principal.Person(person, Set(Held(ana, Evidence.Vouched, Membership.Full)))),
           Clearance.inRoom(origin.room, Vouchings.Confidential, Vouchings.Internal)
         )
       }
@@ -74,7 +74,7 @@ object AskersLiveTests extends TestSuite {
         asked(e, opened)._1 ==> Some(
           Principal.Person(
             LiveDb.principal(config, dana),
-            Set(Held(dana, Evidence.Home, member = false))
+            Set(Held(dana, Evidence.Home, Membership.None))
           )
         )
       }

@@ -1,6 +1,6 @@
 package grit.core.visibility
 
-import grit.core.identity.{Account, Evidence, Held, Principal, Realm, TestAccounts}
+import grit.core.identity.{Account, Evidence, Held, Membership, Principal, Realm, TestAccounts}
 import grit.core.store.Tx
 import grit.dbos.sql.TestTx
 
@@ -59,8 +59,8 @@ object Explained {
     Principal.Person(
       TestAccounts.principalId(dana),
       Set(
-        Held(danaAtHome, Evidence.Home, member = false),
-        Held(dana, Evidence.Vouched, member = true)
+        Held(danaAtHome, Evidence.Home, Membership.None),
+        Held(dana, Evidence.Vouched, Membership.Full)
       )
     )
 

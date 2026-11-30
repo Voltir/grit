@@ -3,7 +3,7 @@ package grit.core.admin
 import java.time.Instant
 
 import grit.core.id.{TurnRef, WorkflowId}
-import grit.core.identity.{Account, Evidence, Held, Principal, Realm, TestAccounts}
+import grit.core.identity.{Account, Evidence, Held, Membership, Principal, Realm, TestAccounts}
 import grit.core.model.Grade
 import grit.core.place.Place
 import grit.core.store.{Origin, Tx}
@@ -552,7 +552,7 @@ object AdministrationContract {
       Some(
         Principal.Person(
           TestAccounts.principalId(account),
-          Set(Held(account, Evidence.Home, member = true))
+          Set(Held(account, Evidence.Home, Membership.Full))
         )
       ),
       cleared

@@ -3,7 +3,16 @@ package grit.core.store
 import scala.concurrent.duration.*
 
 import grit.core.id.PrincipalId
-import grit.core.identity.{Account, Domain, Email, Realm, Standing, TestAccounts, Vouched}
+import grit.core.identity.{
+  Account,
+  Domain,
+  Email,
+  Membership,
+  Realm,
+  Standing,
+  TestAccounts,
+  Vouched
+}
 import grit.core.visibility.{
   Compartments,
   DeclaredLabel,
@@ -84,8 +93,24 @@ abstract class VoucherContract extends TestSuite {
       val v = fresh()
       val a = TestAccounts.account("slack:T1/U-member")
       (vouch(v, a, Standing.Full(None)), vouch(v, a, Standing.Full(None))) ==> (
-        Vector(Linking.Standing(a, member = true, Label.Public, Internal)),
+        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal)),
         Vector()
+      )
+    }
+
+    test(
+      "an answer that an account is a program its realm installed attests it automated, cleared for nothing; the same answer again changes nothing; a later answer that it is a full member clears it as its realm's members are"
+    ) {
+      val v = fresh()
+      val a = TestAccounts.account("slack:T1/U-app")
+      (
+        vouch(v, a, Standing.Automated),
+        vouch(v, a, Standing.Automated),
+        vouch(v, a, Standing.Full(None))
+      ) ==> (
+        Vector(Linking.Standing(a, Membership.Automated, Label.Public, Label.Public)),
+        Vector(),
+        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal))
       )
     }
 
@@ -101,11 +126,11 @@ abstract class VoucherContract extends TestSuite {
       val person = linkedTo(first)
       (first.toSet, second.toSet, left.toSet, linkedTo(second) == person && person.size == 1) ==> (
         person.map(p => Linking.Linked(a, p, Restricted, Restricted)).toSet +
-          Linking.Standing(a, member = true, Restricted, Restricted),
+          Linking.Standing(a, Membership.Full, Restricted, Restricted),
         person.map(p => Linking.Linked(b, p, Label.Public, Restricted)).toSet +
-          Linking.Standing(b, member = true, Label.Public, Restricted),
+          Linking.Standing(b, Membership.Full, Label.Public, Restricted),
         person.map(p => Linking.Unlinked(b, p, Restricted, Label.Public)).toSet +
-          Linking.Standing(b, member = false, Restricted, Label.Public),
+          Linking.Standing(b, Membership.None, Restricted, Label.Public),
         true
       )
     }
@@ -117,14 +142,14 @@ abstract class VoucherContract extends TestSuite {
       val a = TestAccounts.account("slack:T1/U-added")
       added(v, a, TestLabels.group("named"))
       vouch(v, a, Standing.Full(None)) ==>
-        Vector(Linking.Standing(a, member = true, Restricted, Restricted))
+        Vector(Linking.Standing(a, Membership.Full, Restricted, Restricted))
     }
 
     test("an email in no claimed domain is not kept, and is said to be unclaimed") {
       val v = fresh()
       val a = TestAccounts.account("slack:T1/U-unclaimed")
       vouch(v, a, full("unclaimed@elsewhere.example")).toSet ==> Set(
-        Linking.Standing(a, member = true, Label.Public, Internal),
+        Linking.Standing(a, Membership.Full, Label.Public, Internal),
         Linking.Unclaimed(a)
       )
     }
@@ -148,7 +173,7 @@ abstract class VoucherContract extends TestSuite {
       (person.size, vouch(v, a, Standing.Outside).toSet) ==> (
         1,
         person.map(p => Linking.Unlinked(a, p, Internal, Label.Public)).toSet +
-          Linking.Standing(a, member = false, Internal, Label.Public)
+          Linking.Standing(a, Membership.None, Internal, Label.Public)
       )
     }
 

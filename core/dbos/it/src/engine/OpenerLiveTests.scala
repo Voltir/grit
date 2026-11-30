@@ -6,7 +6,7 @@ import java.time.Instant
 import scala.util.Using
 
 import grit.core.id.{ConversationId, EntryId, PrincipalId, TurnRef, TurnSeq}
-import grit.core.identity.{Evidence, Held, Principal, TestAccounts, Vouched}
+import grit.core.identity.{Evidence, Held, Membership, Principal, TestAccounts, Vouched}
 import grit.core.place.{Directory, Place}
 import grit.core.store.{Entry, Origin, Payload, StoreError, Tx}
 import grit.core.visibility.Integrity
@@ -275,7 +275,7 @@ object OpenerLiveTests extends TestSuite {
       "an asker in a room reads the room's label met with their clearance: a document above their clearance in that room is not read"
     ) {
       val person: Principal.Person =
-        new Principal.Person(PrincipalId.Local, Set(Held(cleared, Evidence.Home, member = true)))
+        new Principal.Person(PrincipalId.Local, Set(Held(cleared, Evidence.Home, Membership.Full)))
       val read = Using.resource(
         DriverManager.getConnection(config.jdbcUrl, config.user, config.password)
       )(conn => askers.open(Subject.Person(person, board), conn).map(tx => Tx.clearance(tx)))

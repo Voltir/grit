@@ -1,6 +1,6 @@
 package grit.core.admin
 
-import grit.core.identity.{Evidence, Held, Principal, TestAccounts}
+import grit.core.identity.{Evidence, Held, Membership, Principal, TestAccounts}
 import grit.core.model.Grade
 import grit.core.place.Place
 import grit.core.visibility.TestLabels.{compartment, place}
@@ -25,16 +25,16 @@ object AuthorityTests extends TestSuite {
   private val dm = place("direct:slack/T1/U-ana")
   private val bo = TestAccounts.account("slack:T1/U-bo")
 
-  /** A person whose one account a trusted realm attests a full member, or not. */
-  private def person(member: Boolean): Principal = {
+  /** A person whose one account a trusted realm attests `membership`. */
+  private def person(membership: Membership): Principal = {
     val account = TestAccounts.account("slack:T1/U-ana")
     Principal.Person(
       TestAccounts.principalId(account),
-      Set(Held(account, Evidence.Vouched, member))
+      Set(Held(account, Evidence.Vouched, membership))
     )
   }
-  private val member = person(member = true)
-  private val guest = person(member = false)
+  private val member = person(Membership.Full)
+  private val guest = person(Membership.None)
 
   /** Who decides, and with what standing: anyone, an administrator, or a steward of some. */
   private enum By {
@@ -84,6 +84,23 @@ object AuthorityTests extends TestSuite {
           )
           .map(_.change)
       ) ==> (Right(raise), Left(Refusal.NotVouched), Left(Refusal.NotVouched))
+    }
+
+    test(
+      "a program its realm installed is not vouched: it may not raise a label, even one free to a full member"
+    ) {
+      val raise = relabel(at(Level.Internal, trial), at(Level.Confidential, trial, acme))
+      Authority
+        .decide(
+          raise,
+          person(Membership.Automated),
+          Some(RoomAccess.Invited),
+          false,
+          Set.empty,
+          compartments,
+          ownGroups
+        )
+        .map(_.change) ==> Left(Refusal.NotVouched)
     }
 
     test("in a public room, or one whose access is unreported, only an administrator relabels") {

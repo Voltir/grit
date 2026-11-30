@@ -86,7 +86,7 @@ private[engine] object Vouchings {
   /** `account`'s attestation: its email (empty for none) and membership. */
   def attestation(account: Account)(using DbConfig): Vector[Vector[String]] =
     rows(
-      "SELECT coalesce(email, ''), member::text FROM grit.attestations WHERE account = ?",
+      "SELECT coalesce(email, ''), membership FROM grit.attestations WHERE account = ?",
       Account.written(account)
     )
 

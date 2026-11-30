@@ -1,6 +1,6 @@
 package grit.core.store
 
-import grit.core.identity.TestAccounts
+import grit.core.identity.{Membership, TestAccounts}
 import grit.core.visibility.{Label, TestLabels}
 
 import utest.*
@@ -22,13 +22,15 @@ object LinkingTests extends TestSuite {
       )
     }
 
-    test("a standing names its account, whether it is a member, and the clearances") {
+    test("a standing names its account, what its realm attests it, and the clearances") {
       (
-        Linking.Standing(slack, member = true, Label.Public, TestLabels.Trial).message,
-        Linking.Standing(slack, member = false, TestLabels.Trial, Label.Public).message
+        Linking.Standing(slack, Membership.Full, Label.Public, TestLabels.Trial).message,
+        Linking.Standing(slack, Membership.Automated, Label.Public, Label.Public).message,
+        Linking.Standing(slack, Membership.None, TestLabels.Trial, Label.Public).message
       ) ==> (
         "slack:T1/U1 is a full member of its realm: public -> public+trial",
-        "slack:T1/U1 is not a full member of its realm: public+trial -> public"
+        "slack:T1/U1 is a program its realm installed: public -> public",
+        "slack:T1/U1 is neither a full member of its realm nor a program it installed: public+trial -> public"
       )
     }
 

@@ -1,6 +1,6 @@
 package grit.core.store
 
-import grit.core.identity.{Account, Held, Principal}
+import grit.core.identity.{Account, Held, Membership, Principal}
 import grit.core.model.Grade
 import grit.core.place.{Place, Service}
 import grit.core.visibility.{
@@ -136,8 +136,8 @@ object Tx {
 
   /** `principal`'s integrity, as their words enter grit before their room's cap: grit's,
     * [[top]]; the local operator's and a declared administrator's, `Authority`; a
-    * steward's, `Authority` in the compartments they steward; a person attested in a realm,
-    * `Member`; anyone else, `Outside`.
+    * steward's, `Authority` in the compartments they steward; a person a trusted realm attests
+    * a full member or a program it installed, `Member`; anyone else, `Outside`.
     */
   def integrityOf(principal: Principal)(using tx: Tx^): Integrity =
     principal match {
@@ -151,8 +151,11 @@ object Tx {
         val stewarded = v.stewards
           .filter(s => in.contains(s.group))
           .map(s => Integrity.at(Integrity.Level.Authority, s.compartment))
-        (authority.toVector ++ stewarded)
-          .foldLeft(if (principal.vouched) Integrity.Member else Integrity.Outside)(_.join(_))
+        val attested = principal.attested match {
+          case Membership.Full | Membership.Automated => Integrity.Member
+          case Membership.None => Integrity.Outside
+        }
+        (authority.toVector ++ stewarded).foldLeft(attested)(_.join(_))
     }
 
   /** The groups the deployment declares `principal` in, by an account it names or as a full
@@ -174,8 +177,10 @@ object Tx {
       case Some(Principal.Grit) => (Explanation.Asker.Grit, Vector.empty)
       case Some(Principal.Person(_, held)) =>
         val shown = held.toVector
-          .map(h => Explanation.Shown(Explanation.Namespace.of(h.account), h.evidence, h.member))
-          .sortBy(s => (s.namespace, s.evidence.ordinal, s.member))
+          .map(h =>
+            Explanation.Shown(Explanation.Namespace.of(h.account), h.evidence, h.membership)
+          )
+          .sortBy(s => (s.namespace, s.evidence.ordinal, s.membership.ordinal))
         (Explanation.Asker.Person(shown), memberships(held).filter(i => room.dominates(i.label)))
     }
     Explanation(room, room.meet(asker.fold(Label.Public)(clearanceOf)), who, in)
@@ -296,7 +301,9 @@ object Tx {
     val v = tx.visibility
     v.groups.flatMap { g =>
       val through = held.filter(h => g.accounts.contains(h.account))
-      val members = g.realms.filter(r => held.exists(h => h.member && r.holds(h.account)))
+      val members = g.realms.filter(r =>
+        held.exists(h => h.membership == Membership.Full && r.holds(h.account))
+      )
       val listed = tx.recorded.added.getOrElse(g.name, Set.empty)
       val added = held.filter(h => listed.contains(h.account))
       Option.when(through.nonEmpty || members.nonEmpty || added.nonEmpty)(

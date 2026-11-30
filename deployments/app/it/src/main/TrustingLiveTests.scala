@@ -64,8 +64,8 @@ object TrustingLiveTests extends TestSuite {
       }
       Using.resource(
         conn.prepareStatement(
-          """INSERT INTO grit.attestations (account, email, member, seen_at)
-            |VALUES (?, ?, true, now())""".stripMargin
+          """INSERT INTO grit.attestations (account, email, membership, seen_at)
+            |VALUES (?, ?, 'full', now())""".stripMargin
         )
       ) { ps =>
         ps.setString(1, Account.written(account))
@@ -74,9 +74,9 @@ object TrustingLiveTests extends TestSuite {
       }
     }
 
-  /** The attestation rows, as account, email (empty for none) and member. */
+  /** The attestation rows, as account, email (empty for none) and membership. */
   private def attestations(config: DbConfig): Vector[Vector[String]] =
-    rows(config, "SELECT account, coalesce(email, ''), member::text FROM grit.attestations")
+    rows(config, "SELECT account, coalesce(email, ''), membership FROM grit.attestations")
 
   /** `env` with `config`'s database. */
   private def on(config: DbConfig, env: Map[String, String]): Map[String, String] =
@@ -131,7 +131,7 @@ object TrustingLiveTests extends TestSuite {
       (
         Kit.catchUp(deployment, Nothing, on(config, env), _ => false, _ => ()),
         attestations(config)
-      ) ==> (Right(()), Vector(Vector(Account.written(account), "", "false")))
+      ) ==> (Right(()), Vector(Vector(Account.written(account), "", "none")))
     }
 
     test("a start of the chat or a run with arguments ends no attestation, whatever it trusts") {
@@ -149,7 +149,7 @@ object TrustingLiveTests extends TestSuite {
       try { val _ = Main.ownEngine(engine, deployment, secrets, Launch.Run.Served) }
       finally engine.close()
       attestations(config) ==>
-        Vector(Vector(Account.written(account), "kept@example.com", "true"))
+        Vector(Vector(Account.written(account), "kept@example.com", "full"))
     }
   }
 }

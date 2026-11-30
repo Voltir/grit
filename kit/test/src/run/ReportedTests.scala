@@ -1,7 +1,7 @@
 package grit.kit.run
 
 import grit.core.edge.Attesting
-import grit.core.identity.{Realm, TestAccounts}
+import grit.core.identity.{Membership, Realm, TestAccounts}
 import grit.core.store.Linking
 import grit.core.visibility.Label
 
@@ -26,10 +26,12 @@ object ReportedTests extends TestSuite {
     test("a change is information") {
       levels(
         Attesting.Report.Changed(
-          Linking.Standing(account, member = false, Label.Public, Label.Public)
+          Linking.Standing(account, Membership.None, Label.Public, Label.Public)
         )
       ) ==> (
-        Vector("identity: slack:T0123/U1 is not a full member of its realm: public -> public"),
+        Vector(
+          "identity: slack:T0123/U1 is neither a full member of its realm nor a program it installed: public -> public"
+        ),
         Vector(),
         Vector()
       )

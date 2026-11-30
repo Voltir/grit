@@ -5,6 +5,7 @@ import grit.core.identity.{
   Account,
   Domain,
   Identities,
+  Membership,
   Realm,
   Standing,
   TestAccounts,
@@ -63,7 +64,7 @@ object UntrustLiveTests extends TestSuite {
     */
   private def attestations()(using DbConfig): Vector[Vector[String]] =
     rows(
-      """SELECT account, coalesce(email, ''), member::text, seen_at::text, xmin::text
+      """SELECT account, coalesce(email, ''), membership, seen_at::text, xmin::text
         |  FROM grit.attestations ORDER BY account""".stripMargin
     )
 
@@ -95,14 +96,14 @@ object UntrustLiveTests extends TestSuite {
         Right(
           Vector(
             Linking.Unlinked(a, pA, Internal, Label.Public),
-            Linking.Standing(a, member = false, Internal, Label.Public),
-            Linking.Standing(b, member = false, Internal, Label.Public)
+            Linking.Standing(a, Membership.None, Internal, Label.Public),
+            Linking.Standing(b, Membership.None, Internal, Label.Public)
           )
         ),
         Vector(
-          Vector(Account.written(a), "", "false", before(0)(3)),
-          Vector(Account.written(b), "", "false", before(1)(3)),
-          Vector(Account.written(c), "kept@example.com", "true", before(2)(3))
+          Vector(Account.written(a), "", "none", before(0)(3)),
+          Vector(Account.written(b), "", "none", before(1)(3)),
+          Vector(Account.written(c), "kept@example.com", "full", before(2)(3))
         ),
         after.map(_(3)),
         Vector(false, false, true)
@@ -124,12 +125,12 @@ object UntrustLiveTests extends TestSuite {
         Right(
           Vector(
             Linking.Unlinked(d, pD, Label.Public, Label.Public),
-            Linking.Standing(d, member = false, Label.Public, Label.Public)
+            Linking.Standing(d, Membership.None, Label.Public, Label.Public)
           )
         ),
         Vector(
-          Vector(Account.written(e), "", "true"),
-          Vector(Account.written(d), "", "false")
+          Vector(Account.written(e), "", "full"),
+          Vector(Account.written(d), "", "none")
         )
       )
     }
@@ -155,8 +156,8 @@ object UntrustLiveTests extends TestSuite {
         .transaction(summon[DbConfig])(grit.dbos.sql.SqlIdentities.enroll(Set(a)))
         .fold(e => sys.error(s"$e"), identity)
       val _ = rows(
-        """INSERT INTO grit.attestations (account, email, member, seen_at)
-          |VALUES (?, NULL, true, now()) RETURNING account""".stripMargin,
+        """INSERT INTO grit.attestations (account, email, membership, seen_at)
+          |VALUES (?, NULL, 'full', now()) RETURNING account""".stripMargin,
         Account.written(a)
       )
       attested(b, full("opened@example.com"))

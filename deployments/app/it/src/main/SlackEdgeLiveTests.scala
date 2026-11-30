@@ -237,11 +237,11 @@ object SlackEdgeLiveTests extends TestSuite {
       }
     }
 
-  /** Whether `account`'s stored attestation makes it a full member, as text; none when unseen. */
+  /** What `account`'s stored attestation says it is, as stored; none when unseen. */
   private def member(config: DbConfig, account: Account): Vector[String] =
     rows(
       config,
-      "SELECT member::text FROM grit.attestations WHERE account = ?",
+      "SELECT membership FROM grit.attestations WHERE account = ?",
       Account.written(account)
     ).flatten
 
@@ -319,7 +319,7 @@ object SlackEdgeLiveTests extends TestSuite {
           )
         } finally engine.close()
       (received, turn.map(_.isDefined), member(config, ana)) ==>
-        (true, Right(true), Vector("true"))
+        (true, Right(true), Vector("full"))
     }
 
     test(
@@ -355,7 +355,7 @@ object SlackEdgeLiveTests extends TestSuite {
           (slack.deliver(mention("1.0")), opened, standing)
         } finally engine.close()
       (received, opened, standing) ==>
-        (true, Vector(Right(Label.Public)), Vector(Vector("false")))
+        (true, Vector(Right(Label.Public)), Vector(Vector("none")))
     }
 
     test(
@@ -384,7 +384,7 @@ object SlackEdgeLiveTests extends TestSuite {
           val e = attesting(engine, slack, inbox)
           (e.unheard(C, Instant.EPOCH).flatMap(e.backfill), standing)
         } finally engine.close()
-      (heard, standing) ==> (Right(()), Vector(Vector("false")))
+      (heard, standing) ==> (Right(()), Vector(Vector("none")))
     }
 
     test(

@@ -56,8 +56,8 @@ object LinkedSchedulesLiveTests extends TestSuite {
     accounts.foreach(a =>
       execute(
         config,
-        """INSERT INTO grit.attestations (account, email, member, seen_at)
-          |VALUES (?, ?, true, now())
+        """INSERT INTO grit.attestations (account, email, membership, seen_at)
+          |VALUES (?, ?, 'full', now())
           |ON CONFLICT (account) DO UPDATE SET email = EXCLUDED.email""".stripMargin,
         Account.written(a),
         email

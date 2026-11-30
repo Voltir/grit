@@ -14,8 +14,8 @@ trait Voucher extends caps.Pure {
   def realms: Set[Realm]
 
   /** Records what `vouched.account`'s realm says of it now, replacing what it said before:
-    * whether it is a full member, and the email its source verified, kept only when the
-    * deployment claims the email's domain. While that record holds an email, the account is
+    * what it attests the account ([[grit.core.identity.Standing.membership]]), and the email
+    * its source verified, kept only when the deployment claims the email's domain. While that record holds an email, the account is
     * that email's person, whom every account any realm says that email for is too, made the
     * first time one does; otherwise it is the person of its own it was when first seen. An
     * account not seen before is first a new person's one account. Each change this makes to the

@@ -8,7 +8,7 @@ import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.util.Using
 
 import grit.core.id.{PrincipalId, PrincipalIds, TurnRef, TurnSeq}
-import grit.core.identity.{Account, Domain, Realm, Standing, TestAccounts, Vouched}
+import grit.core.identity.{Account, Domain, Membership, Realm, Standing, TestAccounts, Vouched}
 import grit.core.store.{LastWord, Linking, Origin, StoreError, Voucher}
 import grit.core.visibility.{Clearance, Label, Subject}
 import grit.dbos.sql.{DbConfig, LiveDb, Opener, TestPostgres}
@@ -111,7 +111,7 @@ object VouchingLiveTests extends TestSuite {
       (said, whom(a), homeOf(a), people(config) - before) ==> (
         Vector(
           Linking.Linked(a, pE, Label.Public, Internal),
-          Linking.Standing(a, member = true, Label.Public, Internal)
+          Linking.Standing(a, Membership.Full, Label.Public, Internal)
         ),
         PrincipalId.value(pE),
         home,
@@ -123,9 +123,9 @@ object VouchingLiveTests extends TestSuite {
       val a = TestAccounts.account("slack:T1/U-unseen")
       val said = vouch(a, Standing.Full(None))
       (said, held(homeOf(a)), attestation(a)) ==> (
-        Vector(Linking.Standing(a, member = true, Label.Public, Internal)),
+        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal)),
         Vector(s"${Account.written(a)}:false"),
-        Vector(Vector("", "true"))
+        Vector(Vector("", "full"))
       )
     }
 
@@ -189,10 +189,10 @@ object VouchingLiveTests extends TestSuite {
         rows("SELECT count(*) FROM grit.emails WHERE email LIKE '%other.org'").flatten
       ) ==> (
         Vector(
-          Linking.Standing(a, member = true, Label.Public, Internal),
+          Linking.Standing(a, Membership.Full, Label.Public, Internal),
           Linking.Unclaimed(a)
         ),
-        Vector(Vector("", "true")),
+        Vector(Vector("", "full")),
         true,
         Vector("0")
       )
@@ -213,7 +213,7 @@ object VouchingLiveTests extends TestSuite {
         rows("SELECT count(*) FROM grit.emails")(using unclaimed).flatten,
         opened
       ) ==> (
-        Vector(Linking.Standing(a, member = true, Label.Public, Internal), Linking.Unclaimed(a)),
+        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal), Linking.Unclaimed(a)),
         true,
         true,
         Vector("0"),
@@ -233,7 +233,7 @@ object VouchingLiveTests extends TestSuite {
       (linked, moved, whom(named), whom(a)) ==> (
         Vector(
           Linking.Linked(a, pE1, Label.Public, Confidential),
-          Linking.Standing(a, member = true, Label.Public, Confidential)
+          Linking.Standing(a, Membership.Full, Label.Public, Confidential)
         ),
         Vector(
           Linking.Unlinked(a, pE1, Confidential, Label.Public),
@@ -260,12 +260,12 @@ object VouchingLiveTests extends TestSuite {
       (outside, whom(a), attestation(a), noEmail, attestation(c)) ==> (
         Vector(
           Linking.Unlinked(a, pE, Internal, Label.Public),
-          Linking.Standing(a, member = false, Internal, Label.Public)
+          Linking.Standing(a, Membership.None, Internal, Label.Public)
         ),
         home,
-        Vector(Vector("", "false")),
+        Vector(Vector("", "none")),
         Vector(Linking.Unlinked(c, pC, Internal, Internal)),
-        Vector(Vector("", "true"))
+        Vector(Vector("", "full"))
       )
     }
 
@@ -382,9 +382,9 @@ object VouchingLiveTests extends TestSuite {
         opensAt(turn, "14.0", Label.Public)
       ) ==> (
         true,
-        Vector(Linking.Standing(u, member = true, Label.Public, Internal)),
+        Vector(Linking.Standing(u, Membership.Full, Label.Public, Internal)),
         true,
-        Vector(Linking.Standing(u, member = false, Internal, Label.Public)),
+        Vector(Linking.Standing(u, Membership.None, Internal, Label.Public)),
         true
       )
     }

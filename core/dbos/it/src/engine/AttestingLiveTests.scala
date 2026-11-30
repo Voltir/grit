@@ -7,7 +7,7 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import grit.core.edge.{Asked, Attesting, RealmSource}
-import grit.core.identity.{Account, Realm, Standing, TestAccounts, Vouched}
+import grit.core.identity.{Account, Membership, Realm, Standing, TestAccounts, Vouched}
 import grit.core.store.{LastWord, Linking, StoreError, Tx, Voucher}
 import grit.dbos.sql.{DbConfig, LiveDb, Opener, SqlJot, SqlVoucher, TestPostgres}
 
@@ -134,7 +134,7 @@ object AttestingLiveTests extends TestSuite {
         Right(()),
         Right(()),
         Vector(a),
-        Vector(Vector("before@example.com", "true"))
+        Vector(Vector("before@example.com", "full"))
       )
     }
 
@@ -185,7 +185,7 @@ object AttestingLiveTests extends TestSuite {
       source.down = Some("ratelimited")
       (checks.before(source, a), attestation(a), said(reports)) ==> (
         Right(()),
-        Vector(Vector("kept@example.com", "true")),
+        Vector(Vector("kept@example.com", "full")),
         Vector(Attesting.Report.Unreached(realm, 1, "ratelimited"))
       )
     }
@@ -222,10 +222,10 @@ object AttestingLiveTests extends TestSuite {
       val unreached = checks.changed(source, a)
       (changed, after, source.asked, unreached, attestation(a), said(reports)) ==> (
         Right(()),
-        Vector(Vector("", "false")),
+        Vector(Vector("", "none")),
         Vector(a, a, a),
         Right(()),
-        Vector(Vector("", "false")),
+        Vector(Vector("", "none")),
         Vector(Attesting.Report.Unreached(realm, 1, "network"))
       )
     }
@@ -258,8 +258,8 @@ object AttestingLiveTests extends TestSuite {
       (idle, look, after, reported, next) ==> (
         (Right(0), 0),
         Right(3),
-        (1, Vector(true, true, true), Vector(Vector("", "false"))),
-        Vector((gone, false)),
+        (1, Vector(true, true, true), Vector(Vector("", "none"))),
+        Vector((gone, Membership.None)),
         (Right(0), 1)
       )
     }

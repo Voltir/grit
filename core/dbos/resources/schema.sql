@@ -328,34 +328,36 @@ CREATE TABLE IF NOT EXISTS grit.emails (
 
 -- What its trusted realm last said of an account, and when (Voucher.vouch): `email`, the
 -- address its source verified, kept only in a domain the deployment claims, else NULL;
--- `member`, whether it is a full member. It stands whatever its age; `seen_at` only makes it due
--- to be asked again. Holds PII (`email`). A renewal changes only `seen_at`, which no index
--- covers, so with the page's free space it is a HOT update: keep `seen_at` unindexed.
+-- `membership`, what the realm attests it: `full`, a full member; `automated`, a program it
+-- installed; `none`, neither (grit.core.identity.Membership). It stands whatever its age;
+-- `seen_at` only makes it due to be asked again. Holds PII (`email`). A renewal changes only
+-- `seen_at`, which no index covers, so with the page's free space it is a HOT update: keep
+-- `seen_at` unindexed.
 -- Retention: kept, overwritten by each answer; deleted by nothing yet (parked: forgetting a
 -- person). At most one row per account a trusted realm has held.
 CREATE TABLE IF NOT EXISTS grit.attestations (
-    account TEXT PRIMARY KEY REFERENCES grit.identities(account),
-    email   TEXT REFERENCES grit.emails(email),
-    member  BOOLEAN NOT NULL,
-    seen_at TIMESTAMPTZ NOT NULL
+    account    TEXT PRIMARY KEY REFERENCES grit.identities(account),
+    email      TEXT REFERENCES grit.emails(email),
+    membership TEXT NOT NULL CHECK (membership IN ('full', 'automated', 'none')),
+    seen_at    TIMESTAMPTZ NOT NULL
 ) WITH (fillfactor = 90);
 
 CREATE INDEX IF NOT EXISTS idx_attestations_email ON grit.attestations (email);
 
 -- Who each account is now: the person of its attestation's email, else its home; whether that
--- is by a vouching; and whether its attestation says it is a full member. The one definition
+-- is by a vouching; and what its attestation says it is (`none` with none). The one definition
 -- every reader joins (the opener, grit.authors). Two arms, so a read by person id or by account
 -- uses an index in each (emails.principal_id or identities.home; the primary keys).
 CREATE OR REPLACE VIEW grit.links AS
     -- Linked: its attestation holds a claimed email, so it is that email's person.
-    SELECT a.account, i.home, e.principal_id, true AS vouched, a.member
+    SELECT a.account, i.home, e.principal_id, true AS vouched, a.membership
       FROM grit.attestations a
       JOIN grit.emails e ON e.email = a.email
       JOIN grit.identities i ON i.account = a.account
     UNION ALL
     -- At home: no attestation, or one holding no email.
     SELECT i.account, i.home, i.home AS principal_id, false AS vouched,
-           COALESCE(a.member, false) AS member
+           COALESCE(a.membership, 'none') AS membership
       FROM grit.identities i
       LEFT JOIN grit.attestations a ON a.account = i.account
      WHERE a.email IS NULL;

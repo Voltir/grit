@@ -9,7 +9,7 @@ import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.util.{Try, Using}
 
 import grit.core.id.{ConversationId, PrincipalId, SourceId, TurnRef, TurnSeq}
-import grit.core.identity.{Account, TestAccounts}
+import grit.core.identity.{Account, Membership, TestAccounts}
 import grit.core.inbox.{InboundId, InboxError}
 import grit.core.message.Message
 import grit.core.store.{Origin, StoreError, Tx}
@@ -107,18 +107,18 @@ object IdentitiesLiveTests extends TestSuite {
   private def attest(
       account: Account,
       email: Option[String],
-      member: Boolean,
+      membership: Membership,
       ago: String
   ): Unit = {
     LiveDb
       .transaction(config)(SqlIdentities.enroll(Set(account)))
       .fold(e => sys.error(s"$e"), identity)
     execute(
-      """INSERT INTO grit.attestations (account, email, member, seen_at)
-        |VALUES (?, NULLIF(?, ''), ?::boolean, now() - ?::interval)""".stripMargin,
+      """INSERT INTO grit.attestations (account, email, membership, seen_at)
+        |VALUES (?, NULLIF(?, ''), ?, now() - ?::interval)""".stripMargin,
       Account.written(account),
       email.getOrElse(""),
-      member.toString,
+      SqlIdentities.writtenMembership(membership),
       ago
     )
   }
@@ -287,8 +287,8 @@ object IdentitiesLiveTests extends TestSuite {
       val _ = emailPerson("misspelt@example.com")
       Vector(Account.written(asker), Misspelt).foreach(a =>
         execute(
-          """INSERT INTO grit.attestations (account, email, member, seen_at)
-            |VALUES (?, 'misspelt@example.com', false, now())""".stripMargin,
+          """INSERT INTO grit.attestations (account, email, membership, seen_at)
+            |VALUES (?, 'misspelt@example.com', 'none', now())""".stripMargin,
           a
         )
       )
@@ -336,30 +336,30 @@ object IdentitiesLiveTests extends TestSuite {
     ) {
       val account = TestAccounts.account("slack:T1/U-attested")
       val person = emailPerson("attested@example.com")
-      attest(account, Some("attested@example.com"), member = true, "0 seconds")
+      attest(account, Some("attested@example.com"), Membership.Full, "0 seconds")
       rows(
-        "SELECT principal_id, vouched, member FROM grit.links WHERE account = ?",
+        "SELECT principal_id, vouched, membership FROM grit.links WHERE account = ?",
         Account.written(account)
       ) ==>
-        Vector(Vector(person, "t", "t"))
+        Vector(Vector(person, "t", "full"))
     }
 
     test("an attestation a year old still makes its account the email's person: no age ends it") {
       val account = TestAccounts.account("slack:T1/U-old")
       val person = emailPerson("old@example.com")
-      attest(account, Some("old@example.com"), member = false, "1 year")
+      attest(account, Some("old@example.com"), Membership.None, "1 year")
       identityOf(account) ==> Some((person, true, homeOf(account)))
     }
 
     test("an account attested no email is its home, a member as attested") {
       val account = TestAccounts.account("slack:T1/U-noemail")
-      attest(account, None, member = true, "0 seconds")
+      attest(account, None, Membership.Full, "0 seconds")
       val home = homeOf(account)
       rows(
-        "SELECT principal_id, vouched, member FROM grit.links WHERE account = ?",
+        "SELECT principal_id, vouched, membership FROM grit.links WHERE account = ?",
         Account.written(account)
       ) ==>
-        Vector(Vector(home, "f", "t"))
+        Vector(Vector(home, "f", "full"))
     }
 
     test(
@@ -371,9 +371,9 @@ object IdentitiesLiveTests extends TestSuite {
         TestAccounts.account("slack:T1/U-one-c")
       )
       val person = emailPerson("one@example.com")
-      attest(a, Some("one@example.com"), member = true, "0 seconds")
-      attest(b, Some("one@example.com"), member = false, "0 seconds")
-      attest(c, None, member = true, "0 seconds")
+      attest(a, Some("one@example.com"), Membership.Full, "0 seconds")
+      attest(b, Some("one@example.com"), Membership.None, "0 seconds")
+      attest(c, None, Membership.Full, "0 seconds")
       (accountsOf(person), accountsOf(homeOf(c)), accountsOf(homeOf(a))) ==> (
         Vector(Account.written(a), Account.written(b)),
         Vector(Account.written(c)),
@@ -385,7 +385,7 @@ object IdentitiesLiveTests extends TestSuite {
       "a person's accounts are read through an index in each arm of grit.links, never a scan or a COALESCE"
     ) {
       val shown = plan(
-        "SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.member)) FROM grit.links n WHERE n.principal_id = ?",
+        "SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership)) FROM grit.links n WHERE n.principal_id = ?",
         "someone"
       )
       (

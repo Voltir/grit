@@ -3,7 +3,7 @@ package grit.dbos.sql
 import scala.util.Using
 
 import grit.core.id.PrincipalIds
-import grit.core.identity.{Account, Evidence, Held, Principal}
+import grit.core.identity.{Account, Evidence, Held, Membership, Principal}
 import grit.core.store.{StoreError, Tx}
 
 /** Accounts as `grit.identities` keeps them (ADR 0032): each one an action came through, and its
@@ -111,7 +111,7 @@ private[dbos] object SqlIdentities {
     * [[principal]] reads them as `held`: a JSON array's text, NULL for none.
     */
   def heldOf(id: String): String =
-    s"""(SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.member))
+    s"""(SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership))
        |   FROM grit.links n WHERE n.principal_id = $id)::text""".stripMargin
 
   /** The person of `rs`'s row, read from its `principal_id`, `kind` and `held` ([[heldOf]])
@@ -130,7 +130,7 @@ private[dbos] object SqlIdentities {
     }
 
   /** The principal `id`, of `kind` (`grit.principals.kind`), holding `held`, a JSON array of
-    * `[account, vouched, member]` triples as `grit.links` gives them; `Invalid` when a stored
+    * `[account, vouched, membership]` triples as `grit.links` gives them; `Invalid` when a stored
     * value is none of its kind's.
     */
   def principal(id: String, kind: String, held: String): Either[StoreError, Principal] =
@@ -148,13 +148,29 @@ private[dbos] object SqlIdentities {
       case other => Left(StoreError.Invalid(s"a principal is a person or grit: $other"))
     }
 
-  /** One `[account, vouched, member]` triple. */
+  /** One `[account, vouched, membership]` triple. */
   private def held(row: ujson.Value): Either[StoreError, Held] =
     row.arrOpt.map(_.toVector) match {
-      case Some(Vector(ujson.Str(account), ujson.Bool(vouched), ujson.Bool(member))) =>
-        read(account).map(a => Held(a, if (vouched) Evidence.Vouched else Evidence.Home, member))
+      case Some(Vector(ujson.Str(account), ujson.Bool(vouched), ujson.Str(membership))) =>
+        for {
+          a <- read(account)
+          m <- readMembership(membership)
+        } yield Held(a, if (vouched) Evidence.Vouched else Evidence.Home, m)
       case _ => Left(StoreError.Invalid(s"a stored account's link: ${row.render()}"))
     }
+
+  /** `membership` as `grit.attestations.membership` holds it. */
+  def writtenMembership(membership: Membership): String = membership match {
+    case Membership.Full => "full"
+    case Membership.Automated => "automated"
+    case Membership.None => "none"
+  }
+
+  /** The membership the stored `text` spells; `Invalid` when it spells none. */
+  def readMembership(text: String): Either[StoreError, Membership] =
+    Membership.values
+      .find(m => writtenMembership(m) == text)
+      .toRight(StoreError.Invalid(s"a stored membership: $text"))
 
   /** The advisory-lock class a first sighting is locked under, with the hash of its account's
     * spelling: the bytes of `gids`. Two ints, so it never meets the engine's one bigint key, and
