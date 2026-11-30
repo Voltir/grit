@@ -428,15 +428,17 @@ final class SlackEdge(
   }
 
   /** The conversation `m` is recorded in, as [[conversations]] says, and whether it is said to
-    * grit: when it mentions grit, or is a reply in a thread whose root was said to grit, the
-    * root of a thread under a channel's top level being a message of that top level. `None`,
-    * with rooms, for a top-level message heard in a thread recorded before rooms.
+    * grit: when it mentions grit, in its text or its blocks alone, or is a reply in a thread
+    * whose root was said to grit, the root of a thread under a channel's top level being a
+    * message of that top level. `None`, with rooms, for a top-level message heard in a thread
+    * recorded before rooms.
     */
   private def placed(m: Event.Said): Either[String, Option[(Origin, Boolean)]] = {
     val (team, channel) = (TeamId.value(m.team), ChannelId.value(m.channel))
     val legacy = Origin.Slack(team, channel, Ts.value(m.thread))
+    val named = m.mentions || mentions(m.text, m.blocks).contains(self.bot)
     def toGrit(root: Origin): Either[String, Boolean] =
-      if (m.mentions) Right(true)
+      if (named) Right(true)
       else
         stores.inbox
           .ingested(root, SourceId(Ts.value(m.thread)))
@@ -446,7 +448,7 @@ final class SlackEdge(
     val top = m.thread == m.ts
     conversations match {
       case Conversations.PerThread =>
-        (if (top) Right(m.mentions) else toGrit(legacy)).map(said => Some(legacy -> said))
+        (if (top) Right(named) else toGrit(legacy)).map(said => Some(legacy -> said))
       case Conversations.PerRoom =>
         val room = Origin.Room(team, channel)
         if (top)
@@ -454,7 +456,7 @@ final class SlackEdge(
             .recorded(legacy, Set(SourceId(Ts.value(m.ts))))
             .left
             .map(_.toString)
-            .map(heard => Option.when(heard.isEmpty)(room -> m.mentions))
+            .map(heard => Option.when(heard.isEmpty)(room -> named))
         else
           stores.inbox.begun(legacy).left.map(_.toString).flatMap { before =>
             val (origin, root) =
@@ -660,25 +662,36 @@ final class SlackEdge(
           .foreach(e => said(s"slack: not marked: $e"))
     }
 
-  /** Records grit's post that `m`'s thread begins with as its conversation's opening
-    * ([[grit.core.inbox.Inbox.posted]]), or as a turn of its channel's top level when the
-    * thread is under it ([[Origin.Thread]]) and the post was not recorded as it was made
-    * ([[SlackEdge.topLevel]]), written by `by`, when `m` is a reply that begins
-    * its conversation and grit's bot posted the thread's root with `slack_post` ([[Tag.Sent]]):
-    * its text as Slack gives it, made by the call its tag names. Nothing for any other
-    * message. When Slack cannot be asked for the root, or the post is not recorded, that is
-    * said and `m` goes on without it; why not, when the inbox could not be asked.
+  /** Records the root of `m`'s thread, when `m` is a reply that begins its conversation and the
+    * root is not recorded where it belongs: in that conversation, or, for a thread under a
+    * channel's top level ([[Origin.Thread]]), as a turn of the top level, where a live
+    * top-level message goes. grit's post made with `slack_post` ([[Tag.Sent]]) is recorded as
+    * the opening ([[grit.core.inbox.Inbox.posted]]), written by `by`, made by the call its tag
+    * names; any other root is heard by its own writer as [[backfill]] hears a listed message,
+    * dated when it was said, with nowhere to reply. Nothing for any other message. When Slack
+    * cannot be asked for the root, or grit cannot read it, or the post is not recorded, that
+    * is said and `m` goes on without it; why not, when the inbox could not be asked or the root
+    * could not be heard.
     */
-  private def opening(m: Event.Said, origin: Origin, by: Account): Either[String, Unit] =
+  private def opening(m: Event.Said, origin: Origin, by: Account): Either[String, Unit] = {
+    // A thread under a channel's top level hangs under its root, a turn of the top level.
+    val in = origin match {
+      case Origin.Thread(team, channel, _) => Origin.Room(team, channel)
+      case other => other
+    }
+    val source = SourceId(Ts.value(m.thread))
     if (m.thread == m.ts) Right(())
     else
-      stores.inbox.begun(origin).left.map(_.toString).flatMap { begun =>
-        if (begun) Right(())
+      (for {
+        begun <- stores.inbox.begun(origin)
+        known <- if (begun) Right(Set(source)) else stores.inbox.recorded(in, Set(source))
+      } yield known.nonEmpty).left.map(_.toString).flatMap { recorded =>
+        if (recorded) Right(())
         else
           slack.root(m.channel, m.thread) match {
             case Left(e) =>
               said(
-                s"slack: the root of thread ${Ts.value(m.thread)} not read, so a post there is not recorded: $e"
+                s"slack: the root of thread ${Ts.value(m.thread)} not read, so it is not recorded: $e"
               )
               Right(())
             case Right(Some((root, Some(Tag.Sent(key))))) if root.writer.exists(self.own.wrote) =>
@@ -686,11 +699,6 @@ final class SlackEdge(
                 case (Some(request), Some(at)) =>
                   val shown =
                     Incoming.message(root.text, root.blocks, self.bot, _ => None, _ => None)
-                  // A thread under a channel's top level hangs under the post, a turn of it.
-                  val in = origin match {
-                    case Origin.Thread(team, channel, _) => Origin.Room(team, channel)
-                    case other => other
-                  }
                   stores.inbox
                     .posted(in, SourceId(Ts.value(m.thread)), shown, at, request, by)
                     .left
@@ -709,9 +717,21 @@ final class SlackEdge(
                   )
                   Right(())
               }
-            case Right(_) => Right(())
+            case Right(Some((root, _))) =>
+              Events.listed(root, self.team, m.channel, self.own) match {
+                case Right(r: Event.Said) => hear(r, in, live = false)
+                // grit's own, or what is no one's words (a join).
+                case Right(_) => Right(())
+                case Left(why) =>
+                  said(
+                    s"slack: the root of thread ${Ts.value(m.thread)} grit cannot read, so it is not heard: $why"
+                  )
+                  Right(())
+              }
+            case Right(None) => Right(())
           }
       }
+  }
 
   /** Tells the person who wrote the message at `at` that it was not taken, in `line`, in its
     * thread, once: a refusal already there under its tag is not posted again.

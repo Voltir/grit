@@ -471,9 +471,10 @@ object SlackEdgeTests extends TestSuite {
           Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ana))), None, s"<@$Bot> lunch?")
         )
       )
+      // 1.1 begins its thread, so its root, 1.0, is heard before it.
       w.slack.deliver(message("1.1", "it is", Some("1.0"))) ==> true
       w.first.unheard(C, java.time.Instant.EPOCH).map(_.map(m => Ts.value(m.ts))) ==>
-        Right(Vector("1.0", "2.0"))
+        Right(Vector("2.0"))
     }
 
     test(
@@ -828,13 +829,110 @@ object SlackEdgeTests extends TestSuite {
       )
     }
 
-    test("a reply under a person's message, or under grit's reply, records nothing before it") {
-      val w = new World
+    test(
+      "a reply that begins its thread hears the unheard root first, by its app, its table in its text, when it was said and with nowhere to reply"
+    ) {
+      // Staff, so an account's principal is the one Slack vouched for: the app's, a program.
+      val w = new World(staff = true)
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      val blocks = ujson.Arr(
+        ujson.Obj(
+          "type" -> "section",
+          "text" -> ujson.Obj("type" -> "mrkdwn", "text" -> "*Weekly signups*")
+        ),
+        ujson.Obj(
+          "type" -> "table",
+          "rows" -> ujson.Arr(
+            ujson.Arr(
+              ujson.Obj("type" -> "raw_text", "text" -> "Source"),
+              ujson.Obj("type" -> "raw_text", "text" -> "Visits")
+            ),
+            ujson.Arr(
+              ujson.Obj("type" -> "raw_text", "text" -> "Search"),
+              ujson.Obj("type" -> "raw_text", "text" -> "1,204")
+            )
+          )
+        )
+      )
+      // Posted while grit was not running, so never heard.
+      w.slack.histories = Map(
+        C -> Vector(
+          Listed(
+            Ts("5.0"),
+            None,
+            Some(Writer.App(BotId(Webhook), None)),
+            Some("bot_message"),
+            "Weekly signups: Search 1,204 visits",
+            Some(ujson.Obj("blocks" -> blocks))
+          )
+        )
+      )
+      w.slack.deliver(mentionIn("5.0", "5.1", s"<@$Bot> what drove search?")) ==> true
+      w.shareAttested()
+      val report = "**Weekly signups**\n\n| Source | Visits |\n|---|---|\n| Search | 1,204 |"
+      (
+        w.written("5.0"),
+        w.heard("5.0"),
+        w.dated("5.0").headOption,
+        w.reached("5.0").headOption.flatten
+      ) ==> (
+        Vector(Payload.Heard(report), Payload.Message(Message.User("what drove search?"))),
+        Vector((report, Some("report-script (an app)"))),
+        Some(java.time.Instant.ofEpochSecond(5)),
+        Some(Reach(None, Set.empty))
+      )
+    }
+
+    test("with rooms, a reply that begins its thread hears the unheard root in its room") {
+      val w = new World(conversations = Conversations.PerRoom)
       w.slack.histories = Map(
         C -> Vector(Listed(Ts("5.0"), None, Some(Writer.Person(UserId(Ana))), None, "a person's"))
       )
       w.slack.deliver(mentionIn("5.0", "5.1", s"<@$Bot> and this?")) ==> true
-      w.written("5.0") ==> Vector(Payload.Message(Message.User("and this?")))
+      w.slack.deliver(mentionIn("5.0", "5.2", s"<@$Bot> and that?")) ==> true
+      (w.payloadsOf(InRoom), w.payloadsOf(Under("5.0"))) ==> (
+        Vector(Payload.Heard("a person's")),
+        Vector(
+          Payload.Message(Message.User("and this?")),
+          Payload.Message(Message.User("and that?"))
+        )
+      )
+    }
+
+    test("an app's message naming grit only in its blocks is said to grit") {
+      val w = new World
+      w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+      val blocks = ujson.Arr(
+        ujson.Obj(
+          "type" -> "section",
+          "text" -> ujson.Obj("type" -> "mrkdwn", "text" -> s"<@$Bot> the nightly report failed")
+        )
+      )
+      w.slack.deliver(webhookPost("2.0", "the nightly report", Some(blocks))) ==> true
+      w.written("2.0") ==> Vector(Payload.Message(Message.User("the nightly report failed")))
+    }
+
+    test(
+      "a message longer than Incoming.MaxChars is stored cut at a line, saying how much was cut, live or listed"
+    ) {
+      val w = new World
+      // 90 lines of 100 characters: the last line break at or before 4,000 ends line 39.
+      val long = Vector.fill(90)("x" * 100).mkString("\n")
+      val cut =
+        long.take(39 * 101 - 1) + s"\n\n[cut: ${long.length - (39 * 101 - 1)} more characters]"
+      w.slack.deliver(message("1.0", long)) ==> true
+      w.slack.histories = Map(
+        C -> Vector(Listed(Ts("2.0"), None, Some(Writer.Person(UserId(Ana))), None, long))
+      )
+      w.first.unheard(C, java.time.Instant.EPOCH).flatMap(w.first.backfill) ==> Right(())
+      (w.written("1.0"), w.written("2.0")) ==> (
+        Vector(Payload.Heard(cut)),
+        Vector(Payload.Heard(cut))
+      )
+    }
+
+    test("a reply under grit's own reply records nothing before it") {
+      val w = new World
       val reply = w.slack
         .postTopLevel(
           C,
@@ -853,7 +951,7 @@ object SlackEdgeTests extends TestSuite {
       w.slack.deliver(mentionIn(root, "9.1", "why this?")) ==> true
       w.written(root) ==> Vector(Payload.Message(Message.User("why this?")))
       w.logged ==> Vector(
-        s"slack: the root of thread $root not read, so a post there is not recorded: Unreachable(gone)"
+        s"slack: the root of thread $root not read, so it is not recorded: Unreachable(gone)"
       )
     }
 

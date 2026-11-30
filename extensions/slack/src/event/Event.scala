@@ -14,7 +14,8 @@ enum Event {
     * `text` as Slack
     * sent it (mrkdwn escapes and `<@U…>` mentions, [[grit.slack.text.Incoming]]), then each
     * file it shares as [[grit.core.store.Payload.attached]] names it, a space between;
-    * `mentions` when it mentions grit; said `at`, the time its `ts` names; `blocks`, the
+    * `mentions` when Slack sent it as a mention of grit or its text names grit (a mention its
+    * blocks alone hold is read with them, [[grit.slack.text.Blocks]]); said `at`, the time its `ts` names; `blocks`, the
     * message's `blocks`, `attachments` and `files` as Slack sent them, in one object, when it
     * has blocks or attachments ([[grit.slack.text.Incoming.message]] reads it).
     */

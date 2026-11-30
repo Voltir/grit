@@ -27,7 +27,8 @@ In dependency order:
   nothing in slack.
 - **`text`**: Slack's text, both ways: a message as grit stores it, always read into prose and
   written as markdown (its blocks and attachments when it has any grit reads, tables included,
-  else its mrkdwn text; mentions and links as names), and a reply's prose as rich-text posts, a
+  else its mrkdwn text; mentions and links as names; cut past `Incoming.MaxChars`, whoever
+  wrote it), and a reply's prose as rich-text posts, a
   table and a chart as Slack's own, within Slack's limits.
   ← `event`
 - **`client`**: the `Slack` trait, as grit uses Slack, and `SocketSlack`, the SDK over Socket
@@ -57,7 +58,8 @@ In dependency order:
     next delivery; closing waits
     for one under way at most `Backfill.StopWithin`, and one cut short resumes at the next open.
   - **Turns**: a message in a member channel is a turn of its thread's conversation when it
-    mentions grit or is in a thread whose root did; otherwise it is heard, an entry with no
+    mentions grit (in its text, or in its blocks alone, as an app's report may) or is in a
+    thread whose root did; otherwise it is heard, an entry with no
     turn. With rooms (`Conversations.PerRoom`), a top-level message is recorded in its channel's
     top level (`Origin.Room`), skipped when a thread recorded before rooms heard it; a reply in
     a thread recorded before rooms in that thread, addressed as there; any other reply in its
@@ -66,8 +68,11 @@ In dependency order:
     message is marked `:eyes:` while grit works on it, until its reply is posted or its turn
     ends with nothing to post. A thread under a `slack_post` post begins with that post, read
     from Slack and recorded as the conversation's opening, made by the call its tag names, so
-    its windows show the turn that asked for it; when Slack cannot be asked for the root, the
-    message is recorded without it, which is said.
+    its windows show the turn that asked for it. Any other root not yet recorded (posted while
+    grit was not running) is heard first, by its own writer, as backfill hears it: dated when
+    it was said, never answered; with rooms, in its channel's top level. When Slack cannot be
+    asked for the root, or grit cannot read it, the message is recorded without it, which is
+    said.
   - **`slack_post`**: served at `service:slack` within one rate across all channels, a writing
     tool (ADR 0031): each channel is offered under its name, with and without `#`, at its own
     place, so a turn is offered only the channels its room may write to, and a quiet room is

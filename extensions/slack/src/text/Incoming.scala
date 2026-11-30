@@ -19,7 +19,8 @@ object Incoming {
     * `<url|label>` as `label` when it is `url` with or without its scheme, as `url` when it is a
     * shorter start of that, else as `label (url)`, and `<url>` as `url`; then `&lt;`, `&gt;`
     * and `&amp;` undone. A paragraph or heading is trimmed of spaces at its ends, and dropped
-    * when that leaves it empty (one that held only grit's mention).
+    * when that leaves it empty (one that held only grit's mention). Past [[MaxChars]] it is cut
+    * at a block or line break near that, and ends with a line `[cut: N more characters]`.
     */
   def message(
       raw: String,
@@ -34,8 +35,26 @@ object Incoming {
       case None => Mrkdwn.read(raw)
     }
     val resolving = Doc(read).mapSpans(s => Span(resolved(s.text, bot, names, channels), s.marks))
-    Markdown.write(Doc(kept(resolving.blocks)), Markdown.Newline.Break).trim
+    capped(Markdown.write(Doc(kept(resolving.blocks)), Markdown.Newline.Break).trim)
   }
+
+  /** The most characters grit stores of one message; a longer one is cut, and says so. */
+  val MaxChars: Int = 4000
+
+  /** `text` cut to [[MaxChars]] at most, as [[message]] says: at its last block break, else
+    * line break, else space, found in the last quarter before the cap; else at the cap itself.
+    */
+  private def capped(text: String): String =
+    if (text.length <= MaxChars) text
+    else {
+      val found = Vector("\n\n", "\n", " ")
+        .map(text.lastIndexOf(_, MaxChars))
+        .find(_ >= MaxChars * 3 / 4)
+        .getOrElse(MaxChars)
+      // Never between the halves of a surrogate pair.
+      val at = if (text(found - 1).isHighSurrogate) found - 1 else found
+      s"${text.take(at)}\n\n[cut: ${text.length - at} more characters]"
+    }
 
   /** `blocks` with each paragraph and heading trimmed of spaces at its ends, those left empty
     * dropped, within quotes and list items too; a quote, item or list left empty dropped.
