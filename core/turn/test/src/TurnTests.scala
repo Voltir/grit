@@ -17,7 +17,7 @@ import grit.core.context.{
 }
 import grit.core.durable.{FlowFixtures, Flows, InMemoryDurable}
 import grit.core.id.{ConversationId, EntryId, EntrySeq, PeriodSeq, ToolCallId, TurnSeq, WorkflowId}
-import grit.core.identity.TestAccounts
+import grit.core.identity.{Membership, TestAccounts}
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.period.{CloseReason, Probability, TestClosings}
 import grit.core.place.Place
@@ -1325,6 +1325,24 @@ object TurnTests extends TestSuite {
         Some(
           Vector("Ana Lima wrote:\nhello", dated.text, "hmm", dated.text, "Ana Lima wrote:\nthanks")
         )
+    }
+
+    test("a program its realm installed reaches the model under its name, marked as an app") {
+      val entries = new InMemoryEntryStore
+      val principals = new InMemoryPrincipals
+      val report = TestAccounts.account("slack:T1/B1")
+      principals.name(report, "Analytics Report")(using TestTx.fake)
+      principals.attested(report, Membership.Automated)
+      val t = say(entries, "42 sessions today")
+      principals.authored(EntryId("in:42 sessions today"), report)
+      val turn = new RecordingProvider
+      new InMemoryDurable().run(t.workflowId)(
+        voicedBody(entries, turn, new RecordingProvider, new InMemoryVoiceStore, principals)
+      )
+      turn.requests.headOption.flatMap(
+        _.messages.collect { case Message.User(t) => t }.lastOption
+      ) ==>
+        Some("Analytics Report (an app) wrote:\n42 sessions today")
     }
 
     test("with no voice set, the turn adds no person fragment") {

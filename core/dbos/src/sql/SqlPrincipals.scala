@@ -7,10 +7,11 @@ import scala.util.{Try, Using}
 import grit.core.id.{EntryId, Href, PrincipalIds}
 import grit.core.identity.Account
 import grit.core.store.{Principals, Speakers, StoreError, Tx}
+import grit.std.either.Traversal
 
 /** [[Principals]] over `grit.identities` (each account, the name it goes by and its zone),
-  * `grit.authors` (who wrote each inbound entry) and `grit.inbound` (the link each was recorded
-  * with).
+  * `grit.authors` (who wrote each inbound entry), `grit.inbound` (the link each was recorded
+  * with) and `grit.links` (what each account's realm attests it).
   */
 final class SqlPrincipals extends Principals {
   import SqlStatements.attempt
@@ -123,27 +124,34 @@ final class SqlPrincipals extends Principals {
       attempt {
         Using.resource(
           conn.prepareStatement(
-            """SELECT a.entry_id, CASE WHEN a.kind = 'person' THEN n.name END, i.link
+            """SELECT a.entry_id, CASE WHEN a.kind = 'person' THEN n.name END, i.link,
+              |       l.membership
               |  FROM grit.authors a
               |  JOIN grit.inbound i ON i.entry_id = a.entry_id
               |  JOIN grit.identities n ON n.account = a.account
+              |  JOIN grit.links l ON l.account = a.account
               | WHERE a.entry_id IN (SELECT jsonb_array_elements_text(?::jsonb))""".stripMargin
           )
         ) { ps =>
           // The ids go as JSON, so no Java array crosses JDBC (separation checking).
           ps.setString(1, ujson.Arr.from(entries.map(e => ujson.Str(EntryId.value(e)))).render())
           Using.resource(ps.executeQuery()) { rs =>
-            val names = Map.newBuilder[EntryId, String]
+            val names = Vector.newBuilder[Either[StoreError, (EntryId, String)]]
             val links = Map.newBuilder[EntryId, Href]
             while (rs.next()) {
               val entry = EntryId(rs.getString(1))
-              Option(rs.getString(2)).foreach(n => names += entry -> n)
+              val membership = rs.getString(4)
+              Option(rs.getString(2)).foreach(n =>
+                names += SqlIdentities
+                  .readMembership(membership)
+                  .map(m => entry -> Speakers.naming(n, m))
+              )
               // Written from an Href (Recorder.authored), so it reads back as one.
               Option(rs.getString(3)).flatMap(Href.of).foreach(l => links += entry -> l)
             }
-            Speakers(names.result(), links.result())
+            Traversal.sequence(names.result()).map(n => Speakers(n.toMap, links.result()))
           }
         }
-      }
+      }.flatten
     }
 }

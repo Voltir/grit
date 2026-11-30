@@ -4,11 +4,11 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 import grit.core.id.{EntryId, EntrySeq, Href, TurnSeq}
-import grit.core.identity.Account
+import grit.core.identity.{Account, Membership}
 import grit.core.message.Message
 import grit.core.store.{Entry, Origin, Payload, Principals, PrincipalsContract, Tx}
 import grit.core.visibility.Integrity
-import grit.dbos.sql.{DbConfig, LiveDb, SqlEntryStore, SqlPrincipals, TestPostgres}
+import grit.dbos.sql.{DbConfig, LiveDb, SqlEntryStore, SqlIdentities, SqlPrincipals, TestPostgres}
 
 /** The principals contract, kept by the SQL store against a real Postgres. */
 object SqlPrincipalsTests extends PrincipalsContract {
@@ -56,4 +56,16 @@ object SqlPrincipalsTests extends PrincipalsContract {
   }
 
   protected def transaction[A](body: (Tx^) ?=> A): A = LiveDb.transaction(config)(body)
+
+  // The row SqlVoucher.vouch writes for an answer holding no email.
+  protected def attested(principals: Principals, account: Account, membership: Membership): Unit = {
+    val _ = Vouchings.rows(
+      """INSERT INTO grit.attestations (account, email, membership, seen_at)
+        |VALUES (?, NULL, ?, now())
+        |ON CONFLICT (account) DO UPDATE SET membership = excluded.membership
+        |RETURNING account""".stripMargin,
+      Account.written(account),
+      SqlIdentities.writtenMembership(membership)
+    )(using config)
+  }
 }

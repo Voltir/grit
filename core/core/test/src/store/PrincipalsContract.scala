@@ -3,7 +3,7 @@ package grit.core.store
 import java.time.ZoneId
 
 import grit.core.id.{EntryId, Href, PrincipalId}
-import grit.core.identity.{Account, TestAccounts}
+import grit.core.identity.{Account, Membership, TestAccounts}
 
 import utest.*
 
@@ -22,6 +22,11 @@ abstract class PrincipalsContract extends TestSuite {
 
   /** Runs `body` in one transaction, committed when it returns. */
   protected def transaction[A](body: (Tx^) ?=> A): A
+
+  /** Arranges that `account`'s trusted realm attests it `membership` now, as an answer the
+    * deployment's voucher recorded would; `account` was seen first ([[said]]).
+    */
+  protected def attested(principals: Principals, account: Account, membership: Membership): Unit
 
   private val ana = TestAccounts.account("slack:T1/U1")
 
@@ -45,6 +50,27 @@ abstract class PrincipalsContract extends TestSuite {
         said(principals, ana, None) // named as she is now, not as she was when she wrote it
       transaction(principals.name(ana, "  Ana Lima ")) ==> Right(())
       transaction(principals.speakers(Vector(hers))) ==> Right(Speakers(Map(hers -> "Ana Lima")))
+    }
+
+    test(
+      "an account its realm attests a program it installed is named as an app; a full member's and an unattested account's names are unmarked"
+    ) {
+      val principals = fresh()
+      val report = TestAccounts.account("slack:T1/B1")
+      val bo = TestAccounts.account("slack:T1/U2")
+      transaction(principals.name(report, "Analytics Report")) ==> Right(())
+      transaction(principals.name(ana, "Ana Lima")) ==> Right(())
+      transaction(principals.name(bo, "Bo Chen")) ==> Right(())
+      val its = said(principals, report, None)
+      val hers = said(principals, ana, None)
+      val his = said(principals, bo, None)
+      attested(principals, report, Membership.Automated)
+      attested(principals, ana, Membership.Full)
+      transaction(principals.speakers(Vector(its, hers, his))).map(s =>
+        Vector(its, hers, his).map(s.of)
+      ) ==> Right(
+        Vector(Some("Analytics Report (an app)"), Some("Ana Lima"), Some("Bo Chen"))
+      )
     }
 
     test("each inbound entry is read with the link it was recorded with, named or not") {

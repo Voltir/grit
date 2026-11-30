@@ -3,7 +3,7 @@ package grit.core.store
 import java.time.ZoneId
 
 import grit.core.id.{EntryId, Href, PrincipalId, TestPrincipalIds}
-import grit.core.identity.Account
+import grit.core.identity.{Account, Membership}
 
 /** An in-memory [[Principals]] for tests, keeping [[PrincipalsContract]]. It ignores the `Tx`.
   * Who wrote an inbound entry is told to it ([[authored]]), as SqlInbox writes it beside the
@@ -23,6 +23,15 @@ final class InMemoryPrincipals extends Principals {
 
   @caps.unsafe.untrackedCaptures
   private var links = Map.empty[EntryId, Href]
+
+  @caps.unsafe.untrackedCaptures
+  private var memberships = Map.empty[Account, Membership]
+
+  /** Records that `account`'s trusted realm attests it `membership` now, as SqlVoucher writes
+    * it to the table SqlPrincipals reads; an account never attested is attested nothing.
+    */
+  def attested(account: Account, membership: Membership): Unit =
+    memberships = memberships.updated(account, membership)
 
   /** Records that `by` wrote the inbound entry `entry`, recorded with no link. */
   def authored(entry: EntryId, by: Account): Unit = authored(entry, by, None)
@@ -74,7 +83,13 @@ final class InMemoryPrincipals extends Principals {
   def speakers(entries: Vector[EntryId])(using Tx^): Either[StoreError, Speakers] =
     Right(
       Speakers(
-        entries.flatMap(e => authors.get(e).flatMap(names.get).map(e -> _)).toMap,
+        entries.flatMap { e =>
+          authors.get(e).flatMap { a =>
+            names
+              .get(a)
+              .map(n => e -> Speakers.naming(n, memberships.getOrElse(a, Membership.None)))
+          }
+        }.toMap,
         entries.flatMap(e => links.get(e).map(e -> _)).toMap
       )
     )
