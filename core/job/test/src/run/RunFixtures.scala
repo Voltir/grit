@@ -917,6 +917,7 @@ object RunFixtures {
     def abandon(slot: CallSlot)(using Tx^): Either[StoreError, RequestState] = edges.abandon(slot)
     def answered(slot: CallSlot)(using Tx^): Either[StoreError, Option[Outcome]] =
       edges.answered(slot)
+    def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = edges.made(slot)
     def serving(place: Place)(using Tx^): Either[StoreError, Option[Advert]] = {
       if (switches.servingArmed) { switches.servingArmed = false; throw new InMemoryDurable.Crash }
       edges.serving(place)

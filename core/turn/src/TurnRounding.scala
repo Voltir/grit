@@ -447,7 +447,7 @@ private[turn] object Rounding {
         if (turn.turnSeq == TurnSeq.First) Right(SpawnNote.of(mine))
         else SpawnNote.read(env.records.entries, turn.conversationId)
       over <- note match {
-        case Some(Payload.Spawn(_, _, cap)) =>
+        case Some(Payload.Spawn(_, _, cap, _)) =>
           Asking
             .admits(
               Allowance.Capped(cap),

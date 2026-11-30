@@ -8,6 +8,7 @@ import grit.core.act.Delegated
 import grit.core.agent.Subagents
 import grit.core.clock.Clock
 import grit.core.edge.EdgeSpawns
+import grit.core.host.Argv
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
@@ -40,15 +41,17 @@ final class SqlSpawns private[dbos] (
       believed: Integrity,
       agent: AgentType,
       brief: String,
+      check: Option[Argv],
       run: Option[WorkName]
   ): Either[Delegated, Origin.Work] =
-    EdgeSpawns.asked(subagents, hosted, by, believed, agent, brief, run).flatMap { (origin, as) =>
-      inbox.spawned(origin, by, agent, brief, as.spendCap, believed) match {
-        case Right(_) => Right(origin)
-        case Left(_: InboxError.OverCap) => Left(Delegated.OverDailyCap)
-        case Left(InboxError.Invalid(why)) => Left(Delegated.Unspawned(why))
-        case Left(e) => Left(Delegated.Unspawned(InboxError.told(e)))
-      }
+    EdgeSpawns.asked(subagents, hosted, by, believed, agent, brief, check, run).flatMap {
+      (origin, as) =>
+        inbox.spawned(origin, by, agent, brief, check, as.spendCap, believed) match {
+          case Right(_) => Right(origin)
+          case Left(_: InboxError.OverCap) => Left(Delegated.OverDailyCap)
+          case Left(InboxError.Invalid(why)) => Left(Delegated.Unspawned(why))
+          case Left(e) => Left(Delegated.Unspawned(InboxError.told(e)))
+        }
     }
 
   def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =

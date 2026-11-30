@@ -894,6 +894,7 @@ object TurnFixtures {
 
     def answered(slot: CallSlot)(using Tx^): Either[StoreError, Option[Outcome]] =
       edges.answered(slot)
+    def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = edges.made(slot)
   }
 
   /** The edges `first` and `rest`, over `first`'s [[InMemoryEdges]]: each request dispatched
@@ -919,6 +920,7 @@ object TurnFixtures {
 
     def answered(slot: CallSlot)(using Tx^): Either[StoreError, Option[Outcome]] =
       first.edges.answered(slot)
+    def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = first.edges.made(slot)
   }
 
   /** The turn's workflow body over `entries` and `provider`, its hosted calls sent through
@@ -1393,7 +1395,7 @@ object TurnFixtures {
           Some(s"continuation: turn $turn of ${TurnSeq.value(task)}")
         case Payload.Occasion(_, _, key) =>
           Some(s"occasion: ${grit.core.occasion.OccasionKey.value(key)}")
-        case Payload.Spawn(agent, brief, _) =>
+        case Payload.Spawn(agent, brief, _, _) =>
           Some(s"spawn: ${grit.core.id.AgentType.value(agent)}: $brief")
         case Payload.Summary(text) => Some(s"summary: $text")
         case Payload.Query(text) => Some(s"query: $text")

@@ -89,9 +89,10 @@ object TurnSpawnTests extends TestSuite {
           by: grit.core.identity.Account,
           agent: grit.core.id.AgentType,
           brief: String,
+          check: Option[grit.core.host.Argv],
           spendCap: grit.core.message.SpendCap,
           believed: Integrity
-      ) = inbox.spawned(origin, by, agent, brief, spendCap, believed)
+      ) = inbox.spawned(origin, by, agent, brief, check, spendCap, believed)
       def ended(child: grit.core.id.TurnRef) = inbox.ended(child)
       def reply(child: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.reply(child)
       def spent(turn: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.spent(turn)

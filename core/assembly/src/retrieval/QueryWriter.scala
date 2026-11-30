@@ -62,7 +62,7 @@ object QueryWriter {
         Payload.Agenda(_) | Payload.Exchange(_) | Payload.Result(_, _) | Payload.Declined(_, _) |
         Payload.Attempt(_) | Payload.Ask(_, _, _) | Payload.Closed(_, _, _) | Payload.Draft(_) |
         Payload.Posted(_) | Payload.Continuation(_, _, _, _) | Payload.Occasion(_, _, _) |
-        Payload.Spawn(_, _, _) =>
+        Payload.Spawn(_, _, _, _) =>
       None
   }
 }

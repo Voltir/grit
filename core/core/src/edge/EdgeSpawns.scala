@@ -4,6 +4,7 @@ import scala.concurrent.duration.*
 
 import grit.core.act.{Delegated, Delegation}
 import grit.core.agent.{Subagent, Subagents}
+import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.identity.Account
 import grit.core.place.{Repository, WorkName}
@@ -18,16 +19,17 @@ import grit.core.visibility.Integrity
 trait EdgeSpawns extends caps.SharedCapability {
 
   /** A run of `agent` on `brief` as `by`, believed at `believed`, named `run` or else
-    * [[WorkName.named]] of `by` and `brief`. Refused, nothing recorded, as [[EdgeSpawns.asked]]
-    * refuses; `Delegated.OverDailyCap`; `Delegated.Unspawned` as
-    * [[grit.core.inbox.SpawnInbox.spawned]] fails, a name begun otherwise in the same words
-    * whoever holds it. A rerun returns the same run.
+    * [[WorkName.named]] of `by` and `brief`, its acceptance check `check`. Refused, nothing
+    * recorded, as [[EdgeSpawns.asked]] refuses, `Unlisted` among them; `Delegated.OverDailyCap`;
+    * `Delegated.Unspawned` as [[grit.core.inbox.SpawnInbox.spawned]] fails, a name begun
+    * otherwise in the same words whoever holds it. A rerun returns the same run.
     */
   def start(
       by: Account,
       believed: Integrity,
       agent: AgentType,
       brief: String,
+      check: Option[Argv],
       run: Option[WorkName]
   ): Either[Delegated, Origin.Work]
 
@@ -53,10 +55,11 @@ object EdgeSpawns {
   def bounded(within: FiniteDuration): FiniteDuration = within.max(Duration.Zero).min(Longest)
 
   /** The run `by` asks of `agent` on `brief`, believed at `believed`, named `run` or else
-    * [[WorkName.named]] of `by` and `brief`, with the type it runs as; or why it is refused
-    * before anything is recorded: `Unspawned` for a type `subagents` does not declare, or one
-    * that is not a coding type; `Refused` as [[Delegation.unparented]] refuses it, `hosted` the
-    * repositories a coding run is served in.
+    * [[WorkName.named]] of `by` and `brief`, its acceptance check `check`, with the type it runs
+    * as; or why it is refused before anything is recorded: `Unspawned` for a type `subagents`
+    * does not declare, or one that is not a coding type; `Refused` as
+    * [[Delegation.unparented]] refuses it, `Unlisted` among them, `hosted` the repositories a
+    * coding run is served in.
     */
   def asked(
       subagents: Subagents,
@@ -65,6 +68,7 @@ object EdgeSpawns {
       believed: Integrity,
       agent: AgentType,
       brief: String,
+      check: Option[Argv],
       run: Option[WorkName]
   ): Either[Delegated, (Origin.Work, Subagent)] =
     subagents(agent) match {
@@ -74,7 +78,7 @@ object EdgeSpawns {
           case Subagent.Tools.Services(_) => Left(Delegated.Unspawned(uncoding(agent)))
           case Subagent.Tools.Coding(_, repository, _) =>
             Delegation
-              .unparented(as, believed, hosted)
+              .unparented(as, believed, hosted, check)
               .left
               .map(Delegated.Refused(_))
               .map(_ =>
@@ -95,6 +99,7 @@ object EdgeSpawns {
         believed: Integrity,
         agent: AgentType,
         brief: String,
+        check: Option[Argv],
         run: Option[WorkName]
     ): Either[Delegated, Origin.Work] = Left(Delegated.Unspawned(Unbuilt))
     def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =

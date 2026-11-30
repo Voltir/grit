@@ -73,16 +73,17 @@ trait SpawnInbox extends caps.SharedCapability {
   /** Records `brief` as grit's note beginning the first turn of `origin`'s new conversation, a
     * run of work no turn spawned, written through `by`, so it answers `by`'s person; its
     * conversation at its repository's label, the brief believed at `believed`, run as `agent`,
-    * held to `spendCap`; and starts it. A rerun returns the same turn: `origin`'s place is the
-    * key. [[InboxError.OverCap]] as [[Inbox.ingest]] refuses; [[InboxError.Invalid]] of
-    * [[InboxError.Taken]] when `origin`'s conversation was begun otherwise, or through another
-    * account. A refusal records nothing.
+    * held to `spendCap`, its acceptance check `check`; and starts it. A rerun returns the same
+    * turn: `origin`'s place is the key. [[InboxError.OverCap]] as [[Inbox.ingest]] refuses;
+    * [[InboxError.Invalid]] of [[InboxError.Taken]] when `origin`'s conversation was begun
+    * otherwise, or through another account. A refusal records nothing.
     */
   def spawned(
       origin: Origin.Work,
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
   ): Either[InboxError, TurnRef]

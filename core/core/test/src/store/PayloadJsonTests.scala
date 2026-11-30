@@ -1,6 +1,7 @@
 package grit.core.store
 
 import grit.core.agenda.{Agenda, Placement, Weights}
+import grit.core.host.Argv
 import grit.core.id.{
   AgentType,
   ConversationId,
@@ -210,6 +211,31 @@ object PayloadJsonTests extends TestSuite {
         Right(note),
         Left("a spend cap is a number of dollars above zero, not 0")
       )
+    }
+
+    test(
+      "a run's acceptance check is stored as its words and read back; a note stored without one reads as having none"
+    ) {
+      val check = Argv.of("./mill", "grit.core.test", "--quiet").fold(e => sys.error(e), identity)
+      val note = Payload.Spawn(
+        AgentType.of("coder").fold(e => sys.error(e), identity),
+        "Fix the typo in README.md.",
+        SpendCap.of(BigDecimal("0.075")).fold(e => sys.error(e), identity),
+        Some(check)
+      )
+      val stored =
+        """{"kind":"spawn","agent":"coder","brief":"Fix the typo in README.md.","spendCap":"0.075","check":["./mill","grit.core.test","--quiet"]}"""
+      val older = """{"kind":"spawn","agent":"coder","brief":"Fix it.","spendCap":"0.075"}"""
+      (
+        PayloadJson.write(note).render(),
+        PayloadJson.read(ujson.read(stored)),
+        PayloadJson.read(ujson.read(older)).map {
+          case p: Payload.Spawn => p.check; case _ => None
+        },
+        PayloadJson.read(
+          ujson.read(stored.replace("""["./mill","grit.core.test","--quiet"]""", "[]"))
+        )
+      ) ==> (stored, Right(note), Right(None), Left("a command has no words"))
     }
 
     test("an occasion says nothing and counts nothing spoken") {

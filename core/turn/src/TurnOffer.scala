@@ -216,7 +216,7 @@ object TurnOffer {
           )
         case Some(Payload.Occasion(brief, _, _)) =>
           (Root.Occasion, Rooted.Heard(Focus.Open), Some(TurnPrompt.occasion(brief)), venue)
-        case Some(Payload.Spawn(agent, _, _)) =>
+        case Some(Payload.Spawn(agent, _, _, _)) =>
           (Root.Spawned(agent), Rooted.Addressed, None, Venue.Thread)
         case _ => (Root.Addressed, Rooted.Addressed, None, Venue.Thread)
       }

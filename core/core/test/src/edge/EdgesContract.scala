@@ -210,6 +210,20 @@ abstract class EdgesContract extends TestSuite {
         )
     }
 
+    test(
+      "a request is made under its slot's key once dispatched, whatever it stands at; no other is"
+    ) {
+      val r = request("made", 0, place("made-here"))
+      val other = request("made", 1, place("made-here"))
+      val before = transaction(requests.made(r.slot))
+      dispatched(r)
+      (before, transaction(requests.made(r.slot)), transaction(requests.made(other.slot))) ==> (
+        Right(false),
+        Right(true),
+        Right(false)
+      )
+    }
+
     test("a request the turn may send is open, with its destination") {
       val printer = service("printer")
       val r = request(

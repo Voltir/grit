@@ -78,6 +78,7 @@ object TurnDelegate {
       // A turn is offered no delegate in a direct message's room, nor held to a spend cap;
       // whatever else kept it from starting is journaled, never shown.
       case Delegated.Refused(Delegation.Refused.Direct(_)) |
+          Delegated.Refused(Delegation.Refused.Unlisted(_)) |
           Delegated.Refused(Delegation.Refused.OverCap(_, _, _)) | Delegated.Unspawned(_) =>
         Outcome.Failed(
           s"$run could not be started. Do the task yourself, or say it could not be done."

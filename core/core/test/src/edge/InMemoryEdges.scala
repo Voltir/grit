@@ -59,6 +59,10 @@ final class InMemoryEdges extends ToolRequests, EdgeDirectory, Desks {
   def originates(conversation: grit.core.id.ConversationId, origin: grit.core.store.Origin): Unit =
     synchronized { origins = origins.updated(conversation, origin) }
 
+  def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = synchronized {
+    Right(rows.exists(_.request.slot == slot))
+  }
+
   private def row(slot: CallSlot): Either[StoreError, Row] = synchronized {
     rows.find(_.request.slot == slot).toRight(StoreError.Invalid(s"no tool request ${slot.key}"))
   }

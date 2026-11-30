@@ -231,7 +231,7 @@ object TurnSummary {
       case Payload.Summary(_) | Payload.Query(_) | (_: Payload.Window) | (_: Payload.Prefix) |
           Payload.Agenda(_) | Payload.Attempt(_) | Payload.Ask(_, _, _) | Payload.Closed(_, _, _) |
           Payload.Draft(_) | Payload.Posted(_) | Payload.Continuation(_, _, _, _) |
-          Payload.Occasion(_, _, _) | Payload.Spawn(_, _, _) =>
+          Payload.Occasion(_, _, _) | Payload.Spawn(_, _, _, _) =>
         None
     }
 }

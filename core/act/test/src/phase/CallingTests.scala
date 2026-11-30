@@ -224,6 +224,7 @@ object CallingTests extends TestSuite {
     }
     def answered(slot: CallSlot)(using Tx^): Either[StoreError, Option[Outcome]] =
       edges.answered(slot)
+    def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = edges.made(slot)
   }
 
   /** A live edge serving `github`, advertising no tools there. */
@@ -607,6 +608,8 @@ object CallingTests extends TestSuite {
         def settle(slot: CallSlot)(using Tx^) = Right(RequestState.Expired)
         def abandon(slot: CallSlot)(using Tx^) = Right(RequestState.Expired)
         def answered(slot: CallSlot)(using Tx^) =
+          Left(StoreError.DatabaseError("the database is down"))
+        def made(slot: CallSlot)(using Tx^) =
           Left(StoreError.DatabaseError("the database is down"))
       }
       Vector(done, open, new InMemoryEdges, broken)

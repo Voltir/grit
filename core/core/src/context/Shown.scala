@@ -50,7 +50,7 @@ object Shown {
     case Payload.Posted(text) => Some(Message.User(s"$PostedLead\n${pasted(text)}"))
     case Payload.Continuation(_, _, reason, checkout) =>
       Some(Message.User(continuation(reason, checkout)))
-    case Payload.Spawn(_, task, _) => Some(Message.User(s"$Spawned\n${pasted(task)}"))
+    case Payload.Spawn(_, task, _, _) => Some(Message.User(s"$Spawned\n${pasted(task)}"))
     case _ => None
   }
 
@@ -450,7 +450,7 @@ object Shown {
         val message = e.payload match {
           case Payload.Message(Message.User(text)) => Some(said(e, text, speakers))
           case Payload.Heard(_) | Payload.Posted(_) | Payload.Continuation(_, _, _, _) |
-              Payload.Spawn(_, _, _) =>
+              Payload.Spawn(_, _, _, _) =>
             of(e, speakers)
           case Payload.Message(m) => Some(m)
           case Payload.Exchange(reply) => Some(reply)

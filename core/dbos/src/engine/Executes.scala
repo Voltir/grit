@@ -62,10 +62,11 @@ private[engine] abstract class Executing(
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
   ): Either[InboxError, TurnRef] =
-    sqlInbox.spawned(origin, by, agent, brief, spendCap, believed)
+    sqlInbox.spawned(origin, by, agent, brief, check, spendCap, believed)
 
   /** [[grit.core.inbox.SpawnInbox.spawned]], through this executor's inbox. */
   def spawned(

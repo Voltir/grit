@@ -350,11 +350,12 @@ final class SqlInbox(
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
   ): Either[InboxError, TurnRef] = {
     val now = clock.now()
-    inTransaction(recorder.spawned(origin, by, agent, brief, spendCap, believed, now))
+    inTransaction(recorder.spawned(origin, by, agent, brief, check, spendCap, believed, now))
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))
   }

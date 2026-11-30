@@ -1,6 +1,7 @@
 package grit.core.act
 
 import grit.core.agent.Subagent
+import grit.core.host.Argv
 import grit.core.id.TurnRef
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Place, Repository}
@@ -82,18 +83,32 @@ object Delegation {
 
     /** Its room is a direct message's, or a thread in one: no child is made within one. */
     case Direct(room: Place)
+
+    /** `check` is not a command `agent`'s type's allowlist permits. */
+    case Unlisted(check: Argv)
   }
 
   /** What refuses a run of type `as` that no turn starts, believed at `believed`, in a process
-    * whose edges serve a coding run in `served`: `Below`, then `NotWorking`, as [[narrowed]]
-    * refuses a child; nothing else, as no parent's room, allowance or spend bounds it.
+    * whose edges serve a coding run in `served`, its acceptance check `check`: `Below`, then
+    * `NotWorking`, as [[narrowed]] refuses a child, then `Unlisted` for a check its type's
+    * allowlist does not permit (a type that codes nowhere runs none); nothing else, as no
+    * parent's room, allowance or spend bounds it.
     */
   def unparented(
       as: Subagent,
       believed: Integrity,
-      served: Set[Repository]
+      served: Set[Repository],
+      check: Option[Argv]
   ): Either[Refused, Unit] =
-    below(as, believed).flatMap(_ => working(as.tools, served))
+    below(as, believed)
+      .flatMap(_ => working(as.tools, served))
+      .flatMap(_ => check.fold(Right(()))(listed(as.tools, _)))
+
+  private def listed(tools: Subagent.Tools, check: Argv): Either[Refused, Unit] =
+    tools match {
+      case Subagent.Tools.Coding(_, _, allowlist) if allowlist.permits(check) => Right(())
+      case _ => Left(Refused.Unlisted(check))
+    }
 
   private def below(as: Subagent, believed: Integrity): Either[Refused, Unit] =
     Either.cond(believed.dominates(as.requires), (), Refused.Below(as.requires, believed))

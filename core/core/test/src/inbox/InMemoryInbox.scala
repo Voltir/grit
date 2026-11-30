@@ -629,6 +629,7 @@ final class InMemoryInbox(
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
   ): Either[InboxError, TurnRef] =
@@ -656,7 +657,7 @@ final class InMemoryInbox(
             recorded(
               origin,
               SpawnSource,
-              Payload.Spawn(agent, brief, spendCap),
+              Payload.Spawn(agent, brief, spendCap, check),
               by,
               labelOf(origin),
               Some(believed),
@@ -745,7 +746,7 @@ final class InMemoryInbox(
           entries.everything.collectFirst {
             case e if e.conversationId == c.id =>
               e.payload match {
-                case Payload.Spawn(_, _, cap) => Some(cap)
+                case Payload.Spawn(_, _, cap, _) => Some(cap)
                 case _ => None
               }
           }.flatten

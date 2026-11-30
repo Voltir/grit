@@ -11,7 +11,7 @@ import grit.core.inbox.{InboxError, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.json.Fields
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Place, Repository, WorkName}
-import grit.core.store.{ConversationStore, Origin, Tx}
+import grit.core.store.{ConversationStore, Origin, PayloadJson, Tx}
 import grit.core.visibility.{Integrity, Label}
 
 /** What a spawn's steps act through: `spawns`, where its child is recorded, started, ended and
@@ -380,6 +380,7 @@ object Spawning {
         )
       )
     case Delegation.Refused.Direct(room) => ujson.Obj("direct" -> room.written)
+    case Delegation.Refused.Unlisted(check) => ujson.Obj("unlisted" -> PayloadJson.writeArgv(check))
   }
 
   private def refusedOf(v: ujson.Value): Either[String, Delegation.Refused] = {
@@ -411,6 +412,9 @@ object Spawning {
         )
       )
       .orElse(f.str("direct").flatMap(Place.read).map(Delegation.Refused.Direct(_)))
+      .orElse(
+        f.field("unlisted").flatMap(PayloadJson.readArgv).map(Delegation.Refused.Unlisted(_))
+      )
       .left
       .map(_ => s"recorded: no refusal: $v")
   }

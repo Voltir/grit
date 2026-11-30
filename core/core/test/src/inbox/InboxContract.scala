@@ -1377,12 +1377,14 @@ abstract class InboxContract extends TestSuite {
       withInbox(Uncapped, visibility) { (_, store) =>
         val ana = TestAccounts.account("task:ana-recorded-run")
         store.name(ana, "Ana")
+        val check = grit.core.host.Argv.of("./mill", "grit.core.test").toOption
         def start(o: Origin.Work = work) =
           store.spawns.spawned(
             o,
             ana,
             InboxContract.Coder,
             "Fix the typo.",
+            check,
             InboxContract.Cap,
             Integrity.Member
           )
@@ -1400,7 +1402,10 @@ abstract class InboxContract extends TestSuite {
           first,
           Right(true),
           Vector(
-            (Payload.Spawn(InboxContract.Coder, "Fix the typo.", InboxContract.Cap), Some("Ana"))
+            (
+              Payload.Spawn(InboxContract.Coder, "Fix the typo.", InboxContract.Cap, check),
+              Some("Ana")
+            )
           ),
           Vector(Integrity.Member),
           (Some(Label.Public), Some(Internal))
@@ -1422,6 +1427,7 @@ abstract class InboxContract extends TestSuite {
             by,
             InboxContract.Coder,
             "Fix the typo.",
+            None,
             InboxContract.Cap,
             Integrity.Member
           )
@@ -1454,6 +1460,7 @@ abstract class InboxContract extends TestSuite {
             ana,
             InboxContract.Coder,
             "Fix the typo.",
+            None,
             InboxContract.Cap,
             Integrity.Member
           )
@@ -1486,6 +1493,7 @@ abstract class InboxContract extends TestSuite {
               ana,
               InboxContract.Coder,
               "Fix the typo.",
+              None,
               InboxContract.Cap,
               Integrity.Member
             )

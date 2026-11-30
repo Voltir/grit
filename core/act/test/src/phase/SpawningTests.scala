@@ -103,9 +103,11 @@ object SpawningTests extends TestSuite {
           by: Account,
           agent: AgentType,
           brief: String,
+          check: Option[grit.core.host.Argv],
           spendCap: SpendCap,
           believed: Integrity
-      ): Either[InboxError, TurnRef] = inbox.spawned(origin, by, agent, brief, spendCap, believed)
+      ): Either[InboxError, TurnRef] =
+        inbox.spawned(origin, by, agent, brief, check, spendCap, believed)
       def spawned(
           origin: Origin.Spawned,
           agent: AgentType,

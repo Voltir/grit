@@ -80,8 +80,10 @@ object SqlSpawnsTests extends TestSuite {
         )
         val spawns = spawnsOn(engine, held)
         val before = java.time.Instant.now()
-        val first = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-queued"))
-        val again = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-queued"))
+        val first =
+          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-queued"))
+        val again =
+          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-queued"))
         val origin = first.fold(e => throw new java.lang.AssertionError(e), identity)
         val stood = spawns.status(ana, origin, Duration.Zero)
         val bound = java.time.Duration.between(before, java.time.Instant.now()).toMillis.millis
@@ -109,13 +111,31 @@ object SqlSpawnsTests extends TestSuite {
         val _ = engine.inbox
           .ingest(said, SourceId("w"), Message.User("fix it"), ana, None)
           .fold(e => throw new java.lang.AssertionError(e), identity)
-        val _ = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-anas"))
+        val _ = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-anas"))
         (
-          spawns.start(ana, Integrity.Member, coder, "Fix it.", run("w-said")),
-          spawns.start(bo, Integrity.Member, coder, "Fix it.", run("w-anas"))
+          spawns.start(ana, Integrity.Member, coder, "Fix it.", None, run("w-said")),
+          spawns.start(bo, Integrity.Member, coder, "Fix it.", None, run("w-anas"))
         ) ==> (
           Left(Delegated.Unspawned(InboxError.Taken)),
           Left(Delegated.Unspawned(InboxError.Taken))
+        )
+      } finally engine.close()
+    }
+
+    test(
+      "a check its type's allowlist does not permit is refused Unlisted at start, recording nothing"
+    ) {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_unlisted"), "test")
+      try {
+        val spawns = spawnsOn(engine, held)
+        val unlisted = ok(grit.core.host.Argv.of("sh", "-c", "git status"))
+        val named = ok(WorkName.of("w-unlisted"))
+        (
+          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", Some(unlisted), Some(named)),
+          spawns.status(ana, new Origin.Work(held, named), Duration.Zero)
+        ) ==> (
+          Left(Delegated.Refused(grit.core.act.Delegation.Refused.Unlisted(unlisted))),
+          Delegated.Unspawned(SqlSpawns.NoRun)
         )
       } finally engine.close()
     }
@@ -131,7 +151,7 @@ object SqlSpawnsTests extends TestSuite {
         ) ==> Right(())
         val spawns = spawnsOn(engine, held)
         val anas = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-theirs"))
+          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-theirs"))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val none = new Origin.Work(held, ok(WorkName.of("w-none")))
         val stranger = TestAccounts.account("task:never-seen-sql-spawns")
@@ -159,7 +179,7 @@ object SqlSpawnsTests extends TestSuite {
         engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
         val spawns = spawnsOn(engine, held)
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-rung"))
+          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-rung"))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val came = new AtomicReference[(Delegated, Long)]()
         val asking = new Thread(() => {
@@ -213,7 +233,7 @@ object SqlSpawnsTests extends TestSuite {
           ending
         )
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-reread"))
+          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-reread"))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val came = new AtomicReference[(Delegated, Long)]()
         val asking = new Thread(() => {

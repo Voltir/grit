@@ -33,6 +33,9 @@ trait ToolRequests {
     * or once it expired. `StoreError.Invalid` when no request has its key.
     */
   def answered(slot: CallSlot)(using Tx^): Either[StoreError, Option[Outcome]]
+
+  /** Whether a request was written under `slot`'s key, whatever it stands at. */
+  def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean]
 }
 
 object ToolRequests {

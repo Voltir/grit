@@ -59,12 +59,19 @@ enum Payload {
       key: grit.core.occasion.OccasionKey
   )
 
-  /** grit's own note that begins a spawned child's first turn ([[Origin.Spawned]]): the type it
-    * was spawned as, the brief its parent gave it, and the most it may spend, recorded through
+  /** grit's own note that begins a spawned child's first turn ([[Origin.Spawned]]), or a run of
+    * work's ([[Origin.Work]]): the type it was spawned as, the brief it was given, the most it
+    * may spend, and the acceptance check grit runs in its copy as each of its turns ends (`None`
+    * in a note stored before checks were), recorded through
     * [[grit.core.inbox.SpawnInbox.spawned]]. Shown only to its own turn, never searched, said
     * by nobody, and not a period's activity.
     */
-  case Spawn(agent: AgentType, brief: String, spendCap: SpendCap)
+  case Spawn(
+      agent: AgentType,
+      brief: String,
+      spendCap: SpendCap,
+      check: Option[grit.core.host.Argv] = None
+  )
 
   /** A short summary of the turn the entry belongs to, written after its reply. Not a
     * message: the model sees it only if an assembler chooses to show it.

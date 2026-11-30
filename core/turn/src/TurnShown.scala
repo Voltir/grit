@@ -472,7 +472,7 @@ private[turn] object TurnShown {
     */
   def dated(root: Entry, zoned: Option[TurnOffer.Zoned], direct: Boolean): String =
     root.payload match {
-      case Payload.Spawn(_, _, _) => started(root.createdAt, zoned)
+      case Payload.Spawn(_, _, _, _) => started(root.createdAt, zoned)
       case _ => answering(root.createdAt, zoned, direct)
     }
 

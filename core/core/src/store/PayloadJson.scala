@@ -1,6 +1,7 @@
 package grit.core.store
 
 import grit.core.agenda.AgendaJson
+import grit.core.host.Argv
 import grit.core.id.{
   AgentType,
   ConversationId,
@@ -38,11 +39,7 @@ object PayloadJson {
         case WentOn.AtLimit => ()
         case WentOn.Unpushed => o("reason") = ujson.Obj("kind" -> "unpushed")
         case WentOn.Unopened => o("reason") = ujson.Obj("kind" -> "unopened")
-        case WentOn.CheckFailed(command, exit, tail) =>
-          val r = ujson.Obj("kind" -> "check-failed", "command" -> command.text)
-          exit.foreach(e => r("exit") = e)
-          r("tail") = tail
-          o("reason") = r
+        case f: WentOn.CheckFailed => o("reason") = writeCheckFailed(f)
       }
       if (!checkout.isEmpty) o("checkout") = writeCheckout(checkout)
       o
@@ -53,13 +50,15 @@ object PayloadJson {
         "about" -> ujson.Num(DocumentVersionId.value(about).toDouble),
         "key" -> OccasionKey.value(key)
       )
-    case Payload.Spawn(agent, brief, spendCap) =>
-      ujson.Obj(
+    case Payload.Spawn(agent, brief, spendCap, check) =>
+      val o = ujson.Obj(
         "kind" -> "spawn",
         "agent" -> AgentType.value(agent),
         "brief" -> brief,
         "spendCap" -> spendCap.usd.bigDecimal.toPlainString
       )
+      check.foreach(c => o("check") = writeArgv(c))
+      o
     case Payload.Summary(text) => ujson.Obj("kind" -> "summary", "text" -> text)
     case Payload.Query(text) => ujson.Obj("kind" -> "query", "text" -> text)
     case Payload.Window(entries, recalled, nearby, documents, pieces, carry, brief, digest, task) =>
@@ -196,7 +195,8 @@ object PayloadJson {
               scala.util.Try(BigDecimal(c)).toOption.toRight(s"a spend cap is a number: $c")
             )
             spendCap <- SpendCap.of(usd)
-          } yield Payload.Spawn(agent, brief, spendCap)
+            check <- o.value.get("check").fold(Right(None))(readArgv(_).map(Some(_)))
+          } yield Payload.Spawn(agent, brief, spendCap, check)
         case "summary" => str(o, "text").map(Payload.Summary(_))
         case "query" => str(o, "text").map(Payload.Query(_))
         case "window" =>
@@ -540,36 +540,99 @@ object PayloadJson {
       o <- obj(v)
       kind <- str(o, "kind")
       reason <- kind match {
-        case "check-failed" =>
-          for {
-            command <- str(o, "command").flatMap(WentOn.Command.of)
-            exit <- o.value.get("exit") match {
-              case None => Right(None)
-              case Some(ujson.Num(n)) if n.isWhole && n.isValidInt => Right(Some(n.toInt))
-              case Some(_) => Left("exit is not a whole number")
-            }
-            tail <- str(o, "tail")
-            failed <- WentOn.CheckFailed.read(command, exit, tail)
-          } yield failed
+        case "check-failed" => readCheckFailed(v)
         case "unpushed" => Right(WentOn.Unpushed)
         case "unopened" => Right(WentOn.Unopened)
         case other => Left(s"unknown continuation reason: $other")
       }
     } yield reason
 
+  /** A failed check as a continuation's reason stores it: its exit only when it has one. */
+  def writeCheckFailed(f: WentOn.CheckFailed): ujson.Obj = {
+    val r = ujson.Obj("kind" -> "check-failed", "command" -> f.command.text)
+    f.exit.foreach(e => r("exit") = e)
+    r("tail") = f.tail
+    r
+  }
+
+  /** [[writeCheckFailed]]'s form read back, or why it is none. */
+  def readCheckFailed(v: ujson.Value): Either[String, WentOn.CheckFailed] =
+    for {
+      o <- obj(v)
+      command <- str(o, "command").flatMap(WentOn.Command.of)
+      exit <- o.value.get("exit") match {
+        case None => Right(None)
+        case Some(ujson.Num(n)) if n.isWhole && n.isValidInt => Right(Some(n.toInt))
+        case Some(_) => Left("exit is not a whole number")
+      }
+      tail <- str(o, "tail")
+      failed <- WentOn.CheckFailed.read(command, exit, tail)
+    } yield failed
+
+  /** A diff as a continuation's checkout stores it. */
+  def writeDiff(d: CheckoutState.Diff): ujson.Obj =
+    ujson.Obj(
+      "base" -> d.base,
+      "stat" -> d.stat,
+      "untracked" -> ujson.Arr.from(d.untracked.map(ujson.Str(_))),
+      "more" -> d.more
+    )
+
+  /** [[writeDiff]]'s form read back, each piece cut to its bound again, or why it is none. */
+  def readDiff(v: ujson.Value): Either[String, CheckoutState.Diff] =
+    for {
+      d <- obj(v)
+      base <- str(d, "base")
+      stat <- str(d, "stat")
+      untracked <- arr(d, "untracked").flatMap(traverse(_) {
+        case ujson.Str(s) => Right(s)
+        case _ => Left("an untracked file is not a string")
+      })
+      more <- long(d, "more")
+    } yield CheckoutState.Diff.of(base, stat, untracked, more.toInt)
+
+  /** A command as its words, its program first. */
+  def writeArgv(a: Argv): ujson.Arr = ujson.Arr.from((a.program :: a.args).map(ujson.Str(_)))
+
+  /** [[writeArgv]]'s form read back, or why it is none: not words, or no command
+    * ([[Argv.of]]).
+    */
+  def readArgv(v: ujson.Value): Either[String, Argv] =
+    v match {
+      case ujson.Arr(items) =>
+        traverse(items.toVector) {
+          case ujson.Str(s) => Right(s)
+          case _ => Left("a command's word is not a string")
+        }.flatMap {
+          case program +: args => Argv.of(program, args*)
+          case _ => Left("a command has no words")
+        }
+      case _ => Left("a command is not an array of words")
+    }
+
+  /** `{"passed":true}`, `{"failed":f}` ([[writeCheckFailed]]) or `{"unrun":why}`. */
+  def writeAcceptance(a: Acceptance): ujson.Obj = a match {
+    case Acceptance.Passed => ujson.Obj("passed" -> true)
+    case Acceptance.Failed(f) => ujson.Obj("failed" -> writeCheckFailed(f))
+    case Acceptance.Unrun(why) => ujson.Obj("unrun" -> why)
+  }
+
+  /** [[writeAcceptance]]'s form read back, or why it is none. */
+  def readAcceptance(v: ujson.Value): Either[String, Acceptance] =
+    obj(v).flatMap { o =>
+      o.value.get("failed") match {
+        case Some(f) => readCheckFailed(f).map(Acceptance.Failed(_))
+        case None if o.value.contains("unrun") => str(o, "unrun").map(Acceptance.Unrun(_))
+        case None => bool(o, "passed").map(_ => Acceptance.Passed)
+      }
+    }
+
   /** What a continuation read of its checkout: each piece only when read, a failed command's
     * exit only when it has one.
     */
   private def writeCheckout(checkout: CheckoutState): ujson.Obj = {
     val o = ujson.Obj()
-    checkout.diff.foreach { d =>
-      o("diff") = ujson.Obj(
-        "base" -> d.base,
-        "stat" -> d.stat,
-        "untracked" -> ujson.Arr.from(d.untracked.map(ujson.Str(_))),
-        "more" -> d.more
-      )
-    }
+    checkout.diff.foreach(d => o("diff") = writeDiff(d))
     checkout.failed.foreach { f =>
       val r = ujson.Obj("command" -> f.command)
       f.exit.foreach(e => r("exit") = e)
@@ -585,18 +648,7 @@ object PayloadJson {
   private def readCheckout(v: ujson.Value): Either[String, CheckoutState] =
     for {
       o <- obj(v)
-      diff <- o.value.get("diff").fold(Right(None)) { d =>
-        for {
-          d <- obj(d)
-          base <- str(d, "base")
-          stat <- str(d, "stat")
-          untracked <- arr(d, "untracked").flatMap(traverse(_) {
-            case ujson.Str(s) => Right(s)
-            case _ => Left("an untracked file is not a string")
-          })
-          more <- long(d, "more")
-        } yield Some(CheckoutState.Diff.of(base, stat, untracked, more.toInt))
-      }
+      diff <- o.value.get("diff").fold(Right(None))(readDiff(_).map(Some(_)))
       failed <- o.value.get("failed").fold(Right(None)) { f =>
         for {
           f <- obj(f)

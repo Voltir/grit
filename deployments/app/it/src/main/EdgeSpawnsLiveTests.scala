@@ -74,7 +74,7 @@ object EdgeSpawnsLiveTests extends TestSuite {
         )
         val spawns = engine.spawns(coders, Set(SubagentFixtures.scratch), Spawning.delegated)
         val run =
-          right(spawns.start(ana, Integrity.Member, SubagentFixtures.coder, "Fix it.", None))
+          right(spawns.start(ana, Integrity.Member, SubagentFixtures.coder, "Fix it.", None, None))
         val stood = spawns.status(ana, run, 1.minute)
         val pending = right(engine.db.read(Subject.Public)(engine.deliveries.pending()))
         // The stub prices nothing, so the reply says no spend.

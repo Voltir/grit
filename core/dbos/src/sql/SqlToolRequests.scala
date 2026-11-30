@@ -105,6 +105,9 @@ final class SqlToolRequests extends ToolRequests {
       case Some(("answered", Some(outcome))) => SqlToolRequests.outcome(slot, outcome).map(Some(_))
       case Some(_) => Right(None)
     }
+
+  def made(slot: CallSlot)(using tx: Tx^): Either[StoreError, Boolean] =
+    SqlToolRequests.standing(slot).map(_.nonEmpty)
 }
 
 /** [[EdgeDirectory]] over `grit.edges` and `grit.edge_places`, live by `pg_locks`. */

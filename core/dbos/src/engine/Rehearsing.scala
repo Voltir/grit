@@ -103,10 +103,13 @@ final class Rehearsing private (
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
   ): Either[InboxError, TurnRef] =
-    maintained(recorder.spawned(origin, by, agent, brief, spendCap, believed, clock.now())).left
+    maintained(
+      recorder.spawned(origin, by, agent, brief, check, spendCap, believed, clock.now())
+    ).left
       .map(InboxError.stored)
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))

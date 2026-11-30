@@ -229,6 +229,7 @@ private[engine] final class Recorder(
       by: Account,
       agent: AgentType,
       brief: String,
+      check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity,
       at: Instant
@@ -253,7 +254,7 @@ private[engine] final class Recorder(
           recorded(
             origin,
             Recorder.SpawnSource,
-            Payload.Spawn(agent, brief, spendCap),
+            Payload.Spawn(agent, brief, spendCap, check),
             by,
             label,
             Some(believed),
@@ -295,7 +296,7 @@ private[engine] final class Recorder(
         case None => Right(Recorder.Begun.Unbegun)
         case Some(first) =>
           first.payload match {
-            case Payload.Spawn(_, _, cap)
+            case Payload.Spawn(_, _, cap, _)
                 if first.id == InboundId.of(conversation, Recorder.SpawnSource) =>
               firstOf(TurnRef(conversation, first.turnSeq))
                 .flatMap(

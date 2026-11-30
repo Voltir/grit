@@ -3,6 +3,7 @@ package grit.core.edge
 import grit.core.act.{Delegated, Delegation}
 import grit.core.agent.SubagentFixtures.{coder, coding, ok, scholar, scratch, services, subagent}
 import grit.core.agent.Subagents
+import grit.core.host.Argv
 import grit.core.identity.TestAccounts
 import grit.core.place.WorkName
 import grit.core.store.Origin
@@ -33,8 +34,9 @@ object EdgeSpawnsTests extends TestSuite {
       hosted: Set[grit.core.place.Repository] = Set(scratch),
       run: Option[WorkName] = None,
       by: grit.core.identity.Account = ana,
-      brief: String = "Fix the typo."
-  ) = EdgeSpawns.asked(types, hosted, by, believed, agent, brief, run).map(_._1)
+      brief: String = "Fix the typo.",
+      check: Option[Argv] = None
+  ) = EdgeSpawns.asked(types, hosted, by, believed, agent, brief, check, run).map(_._1)
 
   val tests = Tests {
     test("a type not declared, or one that is not a coding type, is Unspawned, saying which") {
@@ -54,6 +56,17 @@ object EdgeSpawnsTests extends TestSuite {
       (asked(believed = Integrity.Outside), asked(hosted = Set.empty)) ==> (
         Left(Delegated.Refused(Delegation.Refused.Below(Integrity.WritesOut, Integrity.Outside))),
         Left(Delegated.Refused(Delegation.Refused.NotWorking(scratch)))
+      )
+    }
+
+    test(
+      "a check its type's allowlist permits is taken; any other is refused Unlisted, naming it"
+    ) {
+      val listed = ok(Argv.of("git", "status"))
+      val unlisted = ok(Argv.of("sh", "-c", "git status"))
+      (asked(check = Some(listed)).isRight, asked(check = Some(unlisted))) ==> (
+        true,
+        Left(Delegated.Refused(Delegation.Refused.Unlisted(unlisted)))
       )
     }
 
