@@ -70,7 +70,8 @@ and `extract`, unless it is briefed for one task in a workspace (a run of `grit 
 coding child: `Hiding.Sealed`, `TurnOffer.Recorded.hiding`): what such a turn's gate hides stays
 unread, and its stub and the gate's note say so.
 
-A spawned child's turn (root `Spawned`) is offered from its type's tooling instead
+Every turn of a spawn-rooted conversation (root `Spawned`: its first entry is a spawn note,
+`SpawnNote`), whatever its origin and its own first entry, is offered from its type's tooling instead
 (`TurnTooling.at`): briefed for one task, its type's persona, the services its type reaches, and,
 for a coding type, the coding tools its allowlist permits, at its type's repository; none of the
 deployment's own, operator, administering or conversing tools, and no subagent. Its hosted tools

@@ -122,7 +122,7 @@ object TurnOffer {
     * ([[grit.core.speech.Speech.postNamed]]); no offer records it now. An offer recorded
     * before roots existed is `Addressed`. `Occasion` is grit's own note of a job's occasion
     * ([[grit.core.store.Payload.Occasion]]), drafted with no search and posted where its
-    * decision placed it. `Spawned` is a spawned child's first turn ([[grit.core.store.Payload.Spawn]]),
+    * decision placed it. `Spawned` is a turn of a spawn-rooted conversation ([[SpawnNote]]),
     * offered and told as its type `agent` says ([[TurnTooling.at]]), otherwise as an
     * `Addressed` one.
     */
@@ -146,14 +146,15 @@ object TurnOffer {
     * ([[grit.core.tool.ToolSet.Entry.writes]]) is offered only the places the turn writes to,
     * and not at all when none is; what it sends and writes out is checked at `at`; one the engine describes, only when it writes to all of its
     * places. Its prompt is briefed ([[TurnPrompt.Briefed]]) when `holder` names one its
-    * conversation's origin works as. Its root is `ByName` when its first entry in
+    * conversation's origin works as. Its root is `Spawned` when its conversation is
+    * spawn-rooted ([[SpawnNote]]), whatever its own first entry: offered from its type's tooling
+    * ([[TurnTooling.at]])
+    * at the workspace its type names ([[Spawnable.Child.workspace]]), whose tools only an edge
+    * serving that place offers. Else it is `ByName` when its first entry in
     * `entries` is a heard message ([[grit.core.store.Payload.Heard]]) and `answering` (triage
     * decided to answer it as said to grit, [[grit.core.speech.Decision.Answering]]), `Heard`
     * for any other heard message, `Occasion` when it is an occasion
-    * ([[grit.core.store.Payload.Occasion]]), `Spawned` when it is a spawned child's note
-    * ([[grit.core.store.Payload.Spawn]]): offered from its type's tooling ([[TurnTooling.at]])
-    * at the workspace its type names ([[Spawnable.Child.workspace]]), whose tools only an edge
-    * serving that place offers; else `Addressed`. A `ByName` turn is offered, told
+    * ([[grit.core.store.Payload.Occasion]]); else `Addressed`. A `ByName` turn is offered, told
     * and shaped as an `Addressed` one, an `Occasion` one as a `Heard` one at its room's top
     * level. A `Heard` or `Occasion` turn records `venue`,
     * where its decision placed its draft; any other, its thread.
@@ -195,8 +196,9 @@ object TurnOffer {
       )
       all <- entries.list(turn.conversationId)
       first = all.filter(_.turnSeq == turn.turnSeq).minByOption(_.seq)
-      // The root, how a recipe tells it apart, what it is told of it, and where it posts.
-      (root, rooted, unasked, placed) = first.map(_.payload) match {
+      // The root, how a recipe tells it apart, what it is told of it, and where it posts. Every
+      // turn of a spawn-rooted conversation is its type's, whatever its own first entry.
+      (root, rooted, unasked, placed) = SpawnNote.of(all).orElse(first.map(_.payload)) match {
         case Some(Payload.Heard(_)) if answering =>
           (Root.ByName, Rooted.Addressed, None, Venue.Thread)
         case Some(Payload.Heard(_)) =>

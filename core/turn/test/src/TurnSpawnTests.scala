@@ -668,6 +668,70 @@ object TurnSpawnTests extends TestSuite {
     }
 
     test(
+      "a later turn of a spawn-rooted run of work is pinned to its type's ladder and offered its type's tools"
+    ) {
+      val entries = new InMemoryEntryStore
+      val first = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
+      val later = say(entries, "Go on.")
+      val durable = new InMemoryDurable
+      val provider = model("t1" -> "fetch")
+      val seen = new Pinnings
+      durable.run(later.workflowId)(
+        spawnedBody(
+          entries,
+          provider,
+          edgeAt(durable, repository),
+          new Files(Map.empty),
+          coders,
+          work,
+          seen = seen
+        )
+      )
+      val typed = SubagentFixtures.ladder.first.assignment.ref.toString
+      (
+        later.turnSeq == first.turnSeq,
+        seen.pins.headOption.map(_.assignment.ref.toString),
+        offered(provider) -- every
+      ) ==> (false, Some(typed), Set("fetch"))
+    }
+
+    test(
+      "a run of work begun by a person's message is not capped, and is offered its deployment's tools"
+    ) {
+      val entries = new InMemoryEntryStore
+      val turn = say(entries, "Fix the typo.")
+      val ledger = new InMemoryUsageLedger
+      locally {
+        given grit.core.store.Tx = grit.dbos.sql.TestTx.fake
+        ledger.called(
+          "spent",
+          turn,
+          Usage(Tokens(1), Tokens(1), Tokens.Zero, Some(BigDecimal("1")))
+        )
+      }
+      val durable = new InMemoryDurable
+      val provider = model("t1" -> "fetch")
+      val ran = durable.run(turn.workflowId)(
+        spawnedBody(
+          entries,
+          provider,
+          edgeAt(durable, repository),
+          new Files(Map.empty),
+          coders,
+          work,
+          ledger = ledger,
+          routing = spendingFrom(ledger)
+        )
+      )
+      (ran, provider.requests.size, offered(provider) -- every) ==>
+        (
+          "replied: reply:c1:0; summarised: summary:c1:0",
+          2,
+          Set("peek", "poke", "prod", "fetch", "topic")
+        )
+    }
+
+    test(
       "a child's call of a tool that asks a person first is refused in its own step at once, asking no one and sending nothing"
     ) {
       val entries = new InMemoryEntryStore

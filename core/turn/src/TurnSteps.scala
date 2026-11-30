@@ -90,8 +90,8 @@ private[turn] object TurnSteps {
       */
     def carried(p: Placed): Either[TurnFailure, TurnBasis]
 
-    /** The type a turn whose first entry holds `root` runs as ([[TurnTooling.spawnedAs]]). */
-    def spawnedAs(root: Payload): Either[TurnFailure, Option[Spawnable.Child]]
+    /** The type a run begun with `note` runs as ([[TurnTooling.spawnedAs]]). */
+    def spawnedAs(note: Payload.Spawn): Either[TurnFailure, Spawnable.Child]
   }
 
   /** The [[Env]] of a turn with `env`, offered `tooling`'s tools, its model told through
@@ -107,8 +107,8 @@ private[turn] object TurnSteps {
 
     def weigh(turn: TurnRef): Option[TurnWeighing.Weighed] = weighOf(turnEnv, tooling, turn)
 
-    def spawnedAs(root: Payload): Either[TurnFailure, Option[Spawnable.Child]] =
-      tooling.spawnedAs(root)
+    def spawnedAs(note: Payload.Spawn): Either[TurnFailure, Spawnable.Child] =
+      tooling.spawnedAs(note)
 
     def offer(turn: TurnRef, weighed: Option[TurnWeighing.Weighed], routed: Turn.Routed)(using
         Tx^
@@ -355,8 +355,9 @@ private[turn] object TurnSteps {
 
   /** `pin-models`: the catalog in force, pinned as the turn's profile: kept by the store, and
     * its id the step's output, so a replay makes every call under the profile the turn started
-    * with. A spawned child's turn pins its type's ladder ([[Env.spawnedAs]]) under the same
-    * catalog, and one whose type is not declared ends here, `Undeclared`.
+    * with. A turn of a spawn-rooted conversation ([[SpawnNote]]) pins its type's ladder
+    * ([[Env.spawnedAs]]) under the same catalog, and one whose type is not declared ends here,
+    * `Undeclared`.
     */
   val pinModels: Step[Env, TurnRef, Either[TurnFailure, TurnProfileId]] =
     Step.transact[Env, TurnRef, Either[TurnFailure, TurnProfileId]](
@@ -371,12 +372,13 @@ private[turn] object TurnSteps {
               .catalog()
               .left
               .map(why => TurnFailure.Model(s"no model catalog: $why"))
-            own <- env.records.entries.ofTurn(turn).left.map(TurnFailure.ofStore)
-            child <- own
-              .minByOption(_.seq)
-              .fold[Either[TurnFailure, Option[Spawnable.Child]]](Right(None))(e =>
-                r.spawnedAs(e.payload)
-              )
+            note <- SpawnNote
+              .read(env.records.entries, turn.conversationId)
+              .left
+              .map(TurnFailure.ofStore)
+            child <- note.fold[Either[TurnFailure, Option[Spawnable.Child]]](Right(None))(n =>
+              r.spawnedAs(n).map(Some(_))
+            )
             pinned = catalog.pin
             profile = child.fold(pinned)(c =>
               TurnProfile.of(catalog.pinned(c.subagent.ladder), pinned.summary, pinned.query)

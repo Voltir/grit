@@ -309,14 +309,11 @@ final case class TurnTooling[C^](
     subagents: Spawnable = Spawnable.empty
 ) {
 
-  /** The type a turn whose first entry holds `root` runs as: `None` unless `root` is a
-    * [[Payload.Spawn]]; [[TurnFailure.Undeclared]] when its type is not among `subagents`.
+  /** The type a run begun with `note` runs as: [[TurnFailure.Undeclared]] when its type is not
+    * among `subagents`.
     */
-  def spawnedAs(root: Payload): Either[TurnFailure, Option[Spawnable.Child]] = root match {
-    case Payload.Spawn(agent, _, _) =>
-      subagents(agent).map(Some(_)).toRight(TurnFailure.Undeclared(agent))
-    case _ => Right(None)
-  }
+  def spawnedAs(note: Payload.Spawn): Either[TurnFailure, Spawnable.Child] =
+    subagents(note.agent).toRight(TurnFailure.Undeclared(note.agent))
 }
 
 /** A deployment's subagents as its turns run them, `declared`: each type, with the hosted tools
