@@ -2,16 +2,17 @@ package grit.slack.client
 
 import java.time.{Instant, ZoneId}
 
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 import scala.util.control.NonFatal
 
 import grit.core.id.Href
 import grit.core.identity.{Email, Standing}
-import grit.slack.event.{BotId, ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId, Writer}
+import grit.slack.event.{BotId, ChannelId, Events, Listed, ResponseUrl, TeamId, Ts, UserId}
 import grit.slack.text.{Post, RichText}
 
+import okhttp3.FormBody
 import com.slack.api.methods.request.auth.AuthTestRequest
 import com.slack.api.methods.request.bots.BotsInfoRequest
 import com.slack.api.methods.request.chat.{
@@ -19,11 +20,7 @@ import com.slack.api.methods.request.chat.{
   ChatPostEphemeralRequest,
   ChatPostMessageRequest
 }
-import com.slack.api.methods.request.conversations.{
-  ConversationsHistoryRequest,
-  ConversationsInfoRequest,
-  ConversationsRepliesRequest
-}
+import com.slack.api.methods.request.conversations.ConversationsInfoRequest
 import com.slack.api.methods.request.reactions.{ReactionsAddRequest, ReactionsRemoveRequest}
 import com.slack.api.methods.request.users.{
   UsersConversationsRequest,
@@ -31,7 +28,7 @@ import com.slack.api.methods.request.users.{
   UsersListRequest
 }
 import com.slack.api.methods.{MethodsClient, SlackApiException, SlackApiTextResponse}
-import com.slack.api.model.{Conversation, ConversationType, Message, ResponseMetadata, User}
+import com.slack.api.model.{Conversation, ConversationType, Message, User}
 import com.slack.api.socket_mode.SocketModeClient
 import com.slack.api.socket_mode.request.{
   EventsApiEnvelope,
@@ -126,78 +123,86 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
   def ask(channel: ChannelId, thread: Ts, user: UserId, card: Card): Either[SlackError, Unit] =
     call(methods.chatPostEphemeral(ephemeral(channel, thread, user, card))).map(_ => ())
 
-  def taggedAtTop(channel: ChannelId, after: Ts, tag: Tag): Either[SlackError, Vector[Ts]] = {
-    val req = ConversationsHistoryRequest
-      .builder()
-      .channel(ChannelId.value(channel))
-      .oldest(Ts.value(after))
-      .inclusive(false)
-      .includeAllMetadata(true)
-      .limit(Slack.Scanned)
-    call(methods.conversationsHistory(req.build())).map(r =>
-      Option(r.getMessages)
-        .fold(Vector.empty[Message])(_.asScala.toVector)
-        .filter(carries(_, tag))
-        .map(m => Ts(m.getTs))
-        .reverse
-    )
-  }
+  def taggedAtTop(channel: ChannelId, after: Ts, tag: Tag): Either[SlackError, Vector[Ts]] =
+    listing(
+      "conversations.history",
+      Vector(
+        "channel" -> ChannelId.value(channel),
+        "oldest" -> Ts.value(after),
+        "inclusive" -> "0",
+        "include_all_metadata" -> "1",
+        "limit" -> Slack.Scanned.toString
+      )
+    ).map(_.messages.filter(carries(_, tag)).map(m => Ts(tsOf(m))).reverse)
 
   def postTopLevel(channel: ChannelId, post: Post, tag: Tag): Either[SlackError, Ts] =
     call(methods.chatPostMessage(topLevel(channel, post, tag))).map(r => Ts(r.getTs))
 
-  def tagged(channel: ChannelId, thread: Ts, tag: Tag): Either[SlackError, Vector[Ts]] = {
-    def page(cursor: Option[String], found: Vector[Ts]): Either[SlackError, Vector[Ts]] = {
-      val req = ConversationsRepliesRequest
-        .builder()
-        .channel(ChannelId.value(channel))
-        .ts(Ts.value(thread))
-        .includeAllMetadata(true)
-        .limit(200)
-      cursor.foreach(c => req.cursor(c))
-      call(methods.conversationsReplies(req.build())).flatMap { r =>
-        val here = found ++ Option(r.getMessages)
-          .fold(Vector.empty[Message])(_.asScala.toVector)
-          .filter(carries(_, tag))
-          .map(m => Ts(m.getTs))
-        val next =
-          Option(r.getResponseMetadata).flatMap(m => Option(m.getNextCursor)).filter(_.nonEmpty)
-        next match {
-          case Some(c) if r.isHasMore => page(Some(c), here)
-          case _ => Right(here)
-        }
-      }
-    }
-    page(None, Vector.empty)
-  }
+  def tagged(channel: ChannelId, thread: Ts, tag: Tag): Either[SlackError, Vector[Ts]] =
+    pages(cursor =>
+      listing("conversations.replies", replies(channel, thread, 200) ++ cursor.map("cursor" -> _))
+    )
+      .map(_.filter(carries(_, tag)).map(m => Ts(tsOf(m))))
 
-  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[Root]] = {
-    val req = ConversationsRepliesRequest
-      .builder()
-      .channel(ChannelId.value(channel))
-      .ts(Ts.value(thread))
-      .includeAllMetadata(true)
-      .limit(1)
-      .build()
-    call(methods.conversationsReplies(req))
-      .map { r =>
-        Option(r.getMessages)
-          .fold(Vector.empty[Message])(_.asScala.toVector)
-          .find(_.getTs == Ts.value(thread))
-          .map(m =>
-            Root(
-              Option(m.getUser).map(UserId(_)),
-              SocketSlack.tagOf(m),
-              Option(m.getText).getOrElse("")
-            )
-          )
-      }
+  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[(Listed, Option[Tag])]] =
+    listing("conversations.replies", replies(channel, thread, 1))
+      .map(_.messages.find(m => tsOf(m) == Ts.value(thread)).map(m => (listed(m), tagOf(m))))
       .left
       .flatMap {
         case SlackError.Refused("thread_not_found") => Right(None)
         case other => Left(other)
       }
-  }
+
+  /** A request for the thread rooted at `thread` in `channel`, its metadata included, `limit`
+    * messages a page.
+    */
+  private def replies(channel: ChannelId, thread: Ts, limit: Int): Vector[(String, String)] =
+    Vector(
+      "channel" -> ChannelId.value(channel),
+      "ts" -> Ts.value(thread),
+      "inclusive" -> "0",
+      "include_all_metadata" -> "1",
+      "limit" -> limit.toString
+    )
+
+  /** One page of the Web API listing `method` with `params`: its messages as Slack sent them,
+    * blocks and metadata included, which the SDK's own model drops some of.
+    */
+  private def listing(method: String, params: Vector[(String, String)]): Either[SlackError, Page] =
+    raw(method, params).map { body =>
+      val more = body.objOpt.flatMap(_.get("has_more")).flatMap(_.boolOpt).contains(true)
+      Page(
+        body.objOpt.flatMap(_.get("messages")).flatMap(_.arrOpt).fold(Vector.empty)(_.toVector),
+        body.objOpt
+          .flatMap(_.get("response_metadata"))
+          .flatMap(str(_, "next_cursor"))
+          .filter(c => more && c.nonEmpty)
+      )
+    }
+
+  /** Slack's JSON answer to the Web API `method` with `params`, or what went wrong, as [[call]]
+    * reads it.
+    */
+  private def raw(
+      method: String,
+      params: Vector[(String, String)]
+  ): Either[SlackError, ujson.Value] =
+    try {
+      val form = new FormBody.Builder()
+      params.foreach((k, v) => form.add(k, v))
+      val r = methods.runPostFormWithToken(form, method, bot.value)
+      try {
+        if (r.code == 429) Left(SlackError.Limited(retryAfter(Option(r.header("Retry-After")))))
+        else if (!r.isSuccessful) Left(SlackError.Refused(s"http ${r.code}"))
+        else {
+          val body = ujson.read(Option(r.body).fold("")(_.string))
+          if (body.objOpt.flatMap(_.get("ok")).flatMap(_.boolOpt).contains(true)) Right(body)
+          else Left(SlackError.refused(str(body, "error").getOrElse("unknown")))
+        }
+      } finally r.close()
+    } catch {
+      case NonFatal(e) => Left(unreachable(e))
+    }
 
   def permalink(channel: ChannelId, ts: Ts): Either[SlackError, String] =
     call(
@@ -255,7 +260,7 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
     def from(cursor: Option[String], found: Vector[User]): Either[SlackError, Vector[User]] = {
       val req = UsersListRequest.builder().limit(200)
       cursor.foreach(c => req.cursor(c))
-      patient(() => methods.usersList(req.build())) match {
+      patient(() => call(methods.usersList(req.build()))) match {
         case Left(e) => Left(e)
         case Right(r) =>
           val here = found ++ Option(r.getMembers).fold(Vector.empty[User])(_.asScala.toVector)
@@ -311,7 +316,7 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
     ): Either[SlackError, Vector[Conversation]] = {
       val req = UsersConversationsRequest.builder().types(types).excludeArchived(true).limit(200)
       cursor.foreach(c => req.cursor(c))
-      patient(() => methods.usersConversations(req.build())) match {
+      patient(() => call(methods.usersConversations(req.build()))) match {
         case Left(e) => Left(e)
         case Right(r) =>
           val here =
@@ -333,38 +338,29 @@ final class SocketSlack private[client] (bot: BotToken, app: AppToken, api: Stri
   }
 
   def history(channel: ChannelId, since: Instant): Either[SlackError, Vector[Listed]] = {
-    val from = oldest(since)
-    val id = ChannelId.value(channel)
-    def top(cursor: Option[String]): Either[SlackError, Page] = {
-      val req =
-        ConversationsHistoryRequest.builder().channel(id).oldest(from).inclusive(true).limit(200)
-      cursor.foreach(c => req.cursor(c))
-      patient(() => methods.conversationsHistory(req.build()))
-        .map(r => page(r.getMessages, r.getResponseMetadata, r.isHasMore))
-    }
-    def replies(root: String)(cursor: Option[String]): Either[SlackError, Page] = {
-      val req =
-        ConversationsRepliesRequest
-          .builder()
-          .channel(id)
-          .ts(root)
-          .oldest(from)
-          .inclusive(true)
-          .limit(200)
-      cursor.foreach(c => req.cursor(c))
-      patient(() => methods.conversationsReplies(req.build()))
-        .map(r => page(r.getMessages, r.getResponseMetadata, r.isHasMore))
-    }
+    val span = Vector(
+      "channel" -> ChannelId.value(channel),
+      "oldest" -> oldest(since),
+      "inclusive" -> "1",
+      "include_all_metadata" -> "0",
+      "limit" -> "200"
+    )
+    def top(cursor: Option[String]): Either[SlackError, Page] =
+      patient(() => listing("conversations.history", span ++ cursor.map("cursor" -> _)))
+    def replies(root: String)(cursor: Option[String]): Either[SlackError, Page] =
+      patient(() =>
+        listing("conversations.replies", span ++ Vector("ts" -> root) ++ cursor.map("cursor" -> _))
+      )
     for {
       roots <- pages(top)
       threads <- roots
-        .filter(m => Option(m.getReplyCount).exists(_ > 0))
-        .foldLeft[Either[SlackError, Vector[Message]]](Right(Vector.empty)) { (acc, root) =>
-          acc.flatMap(found => pages(replies(root.getTs)).map(found ++ _))
+        .filter(m => m.objOpt.flatMap(_.get("reply_count")).flatMap(_.numOpt).exists(_ > 0))
+        .foldLeft[Either[SlackError, Vector[ujson.Value]]](Right(Vector.empty)) { (acc, root) =>
+          acc.flatMap(found => pages(replies(tsOf(root))).map(found ++ _))
         }
     } yield (roots ++ threads)
-      .distinctBy(_.getTs)
-      .sortBy(m => scala.util.Try(BigDecimal(m.getTs)).getOrElse(BigDecimal(0)))
+      .distinctBy(tsOf)
+      .sortBy(m => Try(BigDecimal(tsOf(m))).getOrElse(BigDecimal(0)))
       .map(listed)
   }
 
@@ -466,21 +462,27 @@ object SocketSlack {
       .unfurlLinks(false)
       .unfurlMedia(false)
 
-  /** Whether `m` carries `tag`, as [[request]] wrote it. */
-  def carries(m: Message, tag: Tag): Boolean =
-    Option(m.getMetadata).exists { md =>
-      md.getEventType == event(tag) &&
-      Option(md.getEventPayload).map(_.asScala).exists { p =>
-        payload(tag).forall((k, v) => p.get(k).map(_.toString).contains(v))
-      }
-    }
+  /** Whether `m` (a message's JSON, as Slack lists it) carries `tag`, as [[request]] wrote it. */
+  def carries(m: ujson.Value, tag: Tag): Boolean = tagOf(m).contains(tag)
 
-  /** The tag `m` carries, as [[request]] wrote it; `None` for a message carrying none. */
-  def tagOf(m: Message): Option[Tag] =
-    Option(m.getMetadata).flatMap { md =>
-      val p: Map[String, String] = Option(md.getEventPayload)
-        .fold(Map.empty[String, String])(_.asScala.toMap.map((k, v) => (k, String.valueOf(v))))
-      Option(md.getEventType).flatMap {
+  /** The tag `m` (a message's JSON, as Slack lists it) carries, as [[request]] wrote it; `None`
+    * for a message carrying none.
+    */
+  def tagOf(m: ujson.Value): Option[Tag] =
+    m.objOpt.flatMap(_.get("metadata")).flatMap { md =>
+      val p: Map[String, String] = md.objOpt
+        .flatMap(_.get("event_payload"))
+        .flatMap(_.objOpt)
+        .fold(Map.empty[String, String])(
+          _.iterator
+            .flatMap((k, v) =>
+              v.strOpt
+                .orElse(v.numOpt.map(n => if (n.isWhole) n.toLong.toString else n.toString))
+                .map(k -> _)
+            )
+            .toMap
+        )
+      str(md, "event_type").flatMap {
         case PostEvent => p.get("request").map(Tag.Sent(_))
         case ReplyEvent =>
           for {
@@ -604,47 +606,36 @@ object SocketSlack {
     s"${since.getEpochSecond}.${"0" * (6 - micros.length)}$micros"
   }
 
-  /** `m` as a channel's history lists it. */
-  def listed(m: Message): Listed =
+  /** `m` (a message's JSON) as a channel's history lists it. */
+  def listed(m: ujson.Value): Listed =
     Listed(
-      Ts(m.getTs),
-      Option(m.getThreadTs).map(Ts(_)),
-      Option(m.getBotId).filter(_.nonEmpty) match {
-        case Some(b) =>
-          Some(
-            Writer.App(
-              BotId(b),
-              Option(m.getUser)
-                .orElse(Option(m.getBotProfile).flatMap(p => Option(p.getUserId)))
-                .map(UserId(_))
-            )
-          )
-        case None => Option(m.getUser).map(u => Writer.Person(UserId(u)))
-      },
-      Option(m.getSubtype),
-      Option(m.getText).getOrElse(""),
-      Option(m.getTeam).filter(_.nonEmpty).map(TeamId(_))
+      Ts(tsOf(m)),
+      str(m, "thread_ts").map(Ts(_)),
+      Events.writer(m),
+      str(m, "subtype"),
+      str(m, "text").getOrElse(""),
+      Events.held(m),
+      str(m, "team").filter(_.nonEmpty).map(TeamId(_))
     )
+
+  /** `m`'s ts, as Slack lists it; empty when it has none. */
+  private def tsOf(m: ujson.Value): String = str(m, "ts").getOrElse("")
+
+  private def str(v: ujson.Value, key: String): Option[String] =
+    v.objOpt.flatMap(_.get(key)).flatMap(_.strOpt)
 
   /** One page of a listing: its messages, and the cursor of the next when there is one. */
-  private final case class Page(messages: Vector[Message], next: Option[String])
-
-  private def page(
-      messages: java.util.List[Message],
-      meta: ResponseMetadata,
-      more: Boolean
-  ): Page =
-    Page(
-      Option(messages).fold(Vector.empty[Message])(_.asScala.toVector),
-      Option(meta).flatMap(m => Option(m.getNextCursor)).filter(c => more && c.nonEmpty)
-    )
+  private final case class Page(messages: Vector[ujson.Value], next: Option[String])
 
   /** Every message of every page `fetch` returns, from the first (no cursor) on. */
   private def pages(
       fetch: Option[String] => Either[SlackError, Page]
-  ): Either[SlackError, Vector[Message]] = {
+  ): Either[SlackError, Vector[ujson.Value]] = {
     @scala.annotation.tailrec
-    def from(cursor: Option[String], found: Vector[Message]): Either[SlackError, Vector[Message]] =
+    def from(
+        cursor: Option[String],
+        found: Vector[ujson.Value]
+    ): Either[SlackError, Vector[ujson.Value]] =
       fetch(cursor) match {
         case Left(e) => Left(e)
         case Right(p) =>
@@ -656,12 +647,12 @@ object SocketSlack {
     from(None, Vector.empty)
   }
 
-  /** `body`'s response as [[call]] reads it, a rate limit waited out and the call made again,
-    * up to [[Retries]] times.
+  /** `body`'s answer, a rate limit waited out and the call made again, up to [[Retries]]
+    * times.
     */
-  private def patient[R <: SlackApiTextResponse](body: () => R): Either[SlackError, R] = {
+  private def patient[R](body: () => Either[SlackError, R]): Either[SlackError, R] = {
     @scala.annotation.tailrec
-    def attempt(left: Int): Either[SlackError, R] = call(body()) match {
+    def attempt(left: Int): Either[SlackError, R] = body() match {
       case Left(SlackError.Limited(after)) if left > 0 =>
         Thread.sleep(after.toMillis)
         attempt(left - 1)
@@ -685,12 +676,16 @@ object SocketSlack {
       if (r.isOk) Right(r) else Left(SlackError.refused(Option(r.getError).getOrElse("unknown")))
     } catch {
       case e: SlackApiException if e.getResponse.code == 429 =>
-        val after =
-          Option(e.getResponse.header("Retry-After")).flatMap(_.trim.toIntOption).getOrElse(1)
-        Left(SlackError.Limited(after.seconds))
+        Left(SlackError.Limited(retryAfter(Option(e.getResponse.header("Retry-After")))))
       case e: SlackApiException => Left(SlackError.Refused(s"http ${e.getResponse.code}"))
       case NonFatal(e) => Left(unreachable(e))
     }
+
+  /** How long a rate limit's `Retry-After` header says to wait: 1 s when it says nothing
+    * readable.
+    */
+  private def retryAfter(header: Option[String]): FiniteDuration =
+    header.flatMap(_.trim.toIntOption).getOrElse(1).seconds
 
   private def unreachable(e: Throwable): SlackError =
     SlackError.Unreachable(Option(e.getMessage).getOrElse(e.getClass.getSimpleName))

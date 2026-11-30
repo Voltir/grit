@@ -87,12 +87,6 @@ final case class Member(name: Option[String], standing: Standing, zone: Option[Z
   */
 final case class BotInfo(user: Option[UserId], name: Option[String], deleted: Boolean)
 
-/** The message a thread begins with, as [[Slack.root]] reads it: who wrote it (`None` for one
-  * with no user), the [[Tag]] grit posted it with, if any, and its text as Slack gives it,
-  * escaped as Slack escapes it.
-  */
-final case class Root(user: Option[UserId], tag: Option[Tag], text: String)
-
 /** How [[Slack.respond]] answers at a response url. */
 enum Respond {
 
@@ -152,8 +146,10 @@ trait Slack extends caps.SharedCapability {
     */
   def taggedAtTop(channel: ChannelId, after: Ts, tag: Tag): Either[SlackError, Vector[Ts]]
 
-  /** The message `thread` of `channel` begins with; `None` when there is none. */
-  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[Root]]
+  /** The message `thread` is rooted at in `channel`, with the tag grit's post carries; `None`
+    * when Slack has no such thread.
+    */
+  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[(Listed, Option[Tag])]]
 
   /** The link to message `ts` of `channel` that opens it in Slack. `MessageGone` when there is
     * no such message, `Refused("channel_not_found")` when grit cannot see the channel.

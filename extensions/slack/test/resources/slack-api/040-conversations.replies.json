@@ -20,6 +20,23 @@
         "user": "U0000000002",
         "bot_id": "B0000000001",
         "text": "hi",
+        "blocks": [
+          {
+            "type": "rich_text",
+            "block_id": "Hq3Vn",
+            "elements": [
+              {
+                "type": "rich_text_section",
+                "elements": [
+                  {
+                    "type": "text",
+                    "text": "hi"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
         "metadata": {
           "event_type": "grit_post",
           "event_payload": {
@@ -29,5 +46,5 @@
       }
     ]
   },
-  "source": "hand-written from Slack's conversations.replies docs (a message with no replies lists itself alone), not yet captured"
+  "source": "hand-written from Slack's conversations.replies docs (a message with no replies lists itself alone) and 039's post, its rich_text block as Slack lists one, not yet captured"
 }

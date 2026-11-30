@@ -7,8 +7,9 @@ import scala.concurrent.duration.Duration
 import grit.core.id.{Href, ToolCallId, WorkflowId}
 import grit.core.identity.{Email, Standing}
 import grit.prose.form.{Block, Doc, Text}
+import grit.prose.markdown.Markdown
 import grit.slack.event.{BotId, ChannelId, Listed, ResponseUrl, TeamId, Ts, UserId, Writer}
-import grit.slack.text.{Post, RichText}
+import grit.slack.text.{Blocks, Post, RichText}
 
 import utest.*
 
@@ -134,10 +135,21 @@ abstract class SlackContract extends TestSuite {
       }
     }
 
-    test("root of a thread grit posted is grit's bot's message, with its tag and text") {
+    test("root of a thread grit posted is grit's bot's message, with its text, blocks and tag") {
       withSlack() { slack =>
-        slack.postTopLevel(Public, post, Tag.Sent("contract")).flatMap(slack.root(Public, _)) ==>
-          Right(Some(Root(Some(Bot), Some(Tag.Sent("contract")), "hi")))
+        slack
+          .postTopLevel(Public, post, Tag.Sent("contract"))
+          .flatMap(slack.root(Public, _))
+          .map(
+            _.map((root, tag) =>
+              (root.writer, root.text, root.blocks.flatMap(Blocks.read).map(Markdown.write(_)), tag)
+            )
+          ) ==>
+          Right(
+            Some(
+              (Some(Writer.App(OwnBot, Some(Bot))), "hi", Some("hi"), Some(Tag.Sent("contract")))
+            )
+          )
       }
     }
 

@@ -307,7 +307,7 @@ object EventsTests extends TestSuite {
             Some(Writer.Person(UserId(Ana))),
             None,
             "hi",
-            Some(TeamId("T0THEIRS"))
+            team = Some(TeamId("T0THEIRS"))
           ),
           TeamId(Team),
           ChannelId("C123ABC456"),

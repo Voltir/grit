@@ -86,7 +86,8 @@ enum Event {
 /** A message as a channel's history lists it, before grit reads it ([[Events.listed]]): its
   * `ts`, the thread it is in (`None` when it is in none), who wrote it (`None` for a message
   * naming neither a user nor a bot, as Slack's own are), its `subtype`, its text as Slack sent
-  * it, and the team its author is of, when the listing says.
+  * it, its blocks, attachments and files as [[Events.held]] reads them, and the team its author
+  * is of, when the listing says.
   */
 final case class Listed(
     ts: Ts,
@@ -94,6 +95,7 @@ final case class Listed(
     writer: Option[Writer],
     subtype: Option[String],
     text: String,
+    blocks: Option[ujson.Value] = None,
     team: Option[TeamId] = None
 )
 
@@ -120,7 +122,32 @@ object Events {
     }
     m.subtype.foreach(st => event("subtype") = st)
     m.team.foreach(t => event("team") = TeamId.value(t))
+    m.blocks.flatMap(_.objOpt).foreach(_.foreach((k, v) => event(k) = v))
     said(event, team, own)
+  }
+
+  /** Who wrote `message` (a message's JSON, live or listed): an app when it has a `bot_id`, by
+    * its bot user, its `user` else its `bot_profile`'s; else the person its `user` names; `None`
+    * when it names neither.
+    */
+  def writer(message: ujson.Value): Option[Writer] = {
+    val profile = message.objOpt.flatMap(_.get("bot_profile"))
+    (str(message, "bot_id").filter(_.nonEmpty), str(message, "user")) match {
+      case (Some(b), user) =>
+        Some(Writer.App(BotId(b), user.orElse(profile.flatMap(str(_, "user_id"))).map(UserId(_))))
+      case (None, Some(u)) => Some(Writer.Person(UserId(u)))
+      case (None, None) => None
+    }
+  }
+
+  /** What of `message` (a message's JSON) grit reads besides its text: its `blocks`,
+    * `attachments` and `files`, those it has, in one object; `None` when it has none.
+    */
+  def held(message: ujson.Value): Option[ujson.Obj] = {
+    val kept = message.objOpt.toVector.flatMap(o =>
+      Vector("blocks", "attachments", "files").flatMap(k => o.get(k).map(k -> _))
+    )
+    Option.when(kept.nonEmpty)(ujson.Obj.from(kept))
   }
 
   /** The event an Events API payload (a Socket Mode envelope's `payload`) carries, grit being
@@ -242,23 +269,14 @@ object Events {
       str(event, name).toRight(s"$article $kind event without $name")
     val profile = event.objOpt.flatMap(_.get("bot_profile"))
     for {
-      writer <- (str(event, "bot_id"), str(event, "user")) match {
-        case (Some(b), user) =>
-          Right(
-            Writer.App(BotId(b), user.orElse(profile.flatMap(str(_, "user_id"))).map(UserId(_)))
-          )
-        case (None, Some(u)) => Right(Writer.Person(UserId(u)))
-        case (None, None) => Left(s"$article $kind event without user or bot_id")
-      }
+      writer <- writer(event).toRight(s"$article $kind event without user or bot_id")
       channel <- field("channel")
       ts <- field("ts")
       at <- time(ts).toRight(s"$article $kind event whose ts names no time: $ts")
       typed <- field("text")
       // Each file shared with it is named after its words, so a file alone is not a blank.
       text = (typed +: files(event)).filter(_.nonEmpty).mkString(" ")
-      held = event.objOpt.toVector.flatMap(o =>
-        Vector("blocks", "attachments", "files").flatMap(k => o.get(k).map(k -> _))
-      )
+      kept = held(event)
     } yield
       if (own.wrote(writer)) Event.Ignored("grit's own message")
       else
@@ -275,7 +293,7 @@ object Events {
           text,
           mention || text.contains(s"<@${UserId.value(own.user)}>"),
           at,
-          Option.when(held.exists((k, _) => k != "files"))(ujson.Obj.from(held))
+          kept.filter(_.value.keysIterator.exists(_ != "files"))
         )
   }
 

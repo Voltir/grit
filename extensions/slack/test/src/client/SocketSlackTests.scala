@@ -7,10 +7,22 @@ import scala.jdk.CollectionConverters.*
 import grit.core.id.{ToolCallId, WorkflowId}
 import grit.core.identity.{Email, Standing}
 import grit.prose.form.{Block, Doc, Text}
-import grit.slack.event.{BotId, ChannelId, Clicked, Listed, TeamId, Ts, UserId, Writer}
-import grit.slack.text.RichText
+import grit.slack.event.{
+  BotId,
+  ChannelId,
+  Clicked,
+  Event,
+  Events,
+  Listed,
+  Own,
+  TeamId,
+  Ts,
+  UserId,
+  Writer
+}
+import grit.slack.text.{Incoming, RichText}
 
-import com.slack.api.model.{BotProfile, Message, User}
+import com.slack.api.model.{Message, User}
 import utest.*
 
 /** What [[SocketSlack]] builds and reads without Slack: the post's request, the tag it carries,
@@ -20,18 +32,26 @@ object SocketSlackTests extends TestSuite {
 
   private val post = RichText.render(Doc(Vector(Block.Paragraph(Text.plain("hi"))))).head
 
-  private def message(eventType: String, turn: String, part: String): Message = {
-    val m = new Message()
-    m.setTs("9.9")
-    m.setMetadata(
-      Message.Metadata
-        .builder()
-        .eventType(eventType)
-        .eventPayload(Map[String, AnyRef]("turn" -> turn, "part" -> part).asJava)
-        .build()
+  private def message(eventType: String, turn: String, part: String): ujson.Value =
+    ujson.Obj(
+      "ts" -> "9.9",
+      "metadata" -> ujson.Obj(
+        "event_type" -> eventType,
+        "event_payload" -> ujson.Obj("turn" -> turn, "part" -> part)
+      )
     )
-    m
-  }
+
+  /** A message posted with `metadata`, as Slack lists it. */
+  private def listedWith(metadata: Message.Metadata): ujson.Value =
+    ujson.Obj(
+      "ts" -> "9.9",
+      "metadata" -> ujson.Obj(
+        "event_type" -> metadata.getEventType,
+        "event_payload" -> ujson.Obj.from(
+          metadata.getEventPayload.asScala.map((k, v) => k -> ujson.Str(String.valueOf(v)))
+        )
+      )
+    )
 
   private val Ours = TeamId("T1")
 
@@ -185,23 +205,17 @@ object SocketSlackTests extends TestSuite {
     test(
       "a listed message keeps its ts, thread, subtype, text and its author's team, and its writer: a person, or an app by its bot and its bot user, its own or its profile's"
     ) {
-      val reply = new Message()
-      reply.setTs("2.0")
-      reply.setThreadTs("1.0")
-      reply.setUser("U1")
-      reply.setSubtype("thread_broadcast")
-      reply.setText("also")
-      reply.setTeam("T0THEIRS")
-      val hook = new Message()
-      hook.setTs("3.0")
-      hook.setBotId("B1")
-      hook.setSubtype("bot_message")
-      val app = new Message()
-      app.setTs("4.0")
-      app.setBotId("B2")
-      val profile = new BotProfile()
-      profile.setUserId("U2")
-      app.setBotProfile(profile)
+      val reply = ujson.Obj(
+        "ts" -> "2.0",
+        "thread_ts" -> "1.0",
+        "user" -> "U1",
+        "subtype" -> "thread_broadcast",
+        "text" -> "also",
+        "team" -> "T0THEIRS"
+      )
+      val hook = ujson.Obj("ts" -> "3.0", "bot_id" -> "B1", "subtype" -> "bot_message")
+      val app =
+        ujson.Obj("ts" -> "4.0", "bot_id" -> "B2", "bot_profile" -> ujson.Obj("user_id" -> "U2"))
       (SocketSlack.listed(reply), SocketSlack.listed(hook), SocketSlack.listed(app)) ==> (
         Listed(
           Ts("2.0"),
@@ -209,11 +223,52 @@ object SocketSlackTests extends TestSuite {
           Some(Writer.Person(UserId("U1"))),
           Some("thread_broadcast"),
           "also",
-          Some(TeamId("T0THEIRS"))
+          team = Some(TeamId("T0THEIRS"))
         ),
         Listed(Ts("3.0"), None, Some(Writer.App(BotId("B1"), None)), Some("bot_message"), ""),
         Listed(Ts("4.0"), None, Some(Writer.App(BotId("B2"), Some(UserId("U2")))), None, "")
       )
+    }
+
+    test("a listed app's report keeps its blocks, so its table is stored as markdown") {
+      val bot =
+        BotToken.of("xoxb-contract").fold(e => throw new java.lang.AssertionError(e), identity)
+      val app =
+        AppToken.of("xapp-contract").fold(e => throw new java.lang.AssertionError(e), identity)
+      val stub = new SlackStub(0)
+      val slack = new SocketSlack(bot, app, stub.api)
+      val reports = ChannelId("C0000000004")
+      val own = Own(UserId("U0000000002"), BotId("B0000000001"))
+      try {
+        val stored = slack
+          .history(reports, java.time.Instant.ofEpochSecond(1764460800L))
+          .map(
+            _.map(l => Events.listed(l, SlackContract.Team, reports, own)).collect {
+              case Right(m: Event.Said) =>
+                Incoming.message(m.text, m.blocks, own.user, _ => None, _ => None)
+            }
+          )
+        stored ==> Right(
+          Vector(
+            Vector(
+              "**Weekly signups** on example.com: 85 from 2,879 visits, up 12% on last week.",
+              "",
+              "| Source | Visits | Signups |",
+              "|---|---|---|",
+              "| Search | 1,204 | 38 |",
+              "| Direct | 860 | 21 |",
+              "| Newsletter | 412 | 17 |",
+              "| Social | 305 | 6 |",
+              "| Referral | 98 | 3 |",
+              "",
+              "Data through Sunday & refreshed daily"
+            ).mkString("\n")
+          )
+        )
+      } finally {
+        slack.close()
+        stub.close()
+      }
     }
 
     test("history starts at the ts naming its instant, to the microsecond") {
@@ -243,8 +298,7 @@ object SocketSlackTests extends TestSuite {
       val r = SocketSlack.request(ChannelId("C1"), Ts("1.0"), post, refused)
       (r.getMetadata.getEventType, r.getMetadata.getEventPayload.asScala.toMap) ==>
         ("grit_refusal", Map("message" -> "5.0"))
-      val m = new Message()
-      m.setMetadata(r.getMetadata)
+      val m = listedWith(r.getMetadata)
       (
         SocketSlack.carries(m, refused),
         SocketSlack.carries(m, Tag.Refused(Ts("6.0"))),
@@ -264,8 +318,7 @@ object SocketSlackTests extends TestSuite {
         r.getMetadata.getEventPayload.asScala.toMap
       ) ==>
         (None, "grit_post", Map("request" -> "k"))
-      val m = new Message()
-      m.setMetadata(r.getMetadata)
+      val m = listedWith(r.getMetadata)
       SocketSlack.tagOf(m) ==> Some(Tag.Sent("k"))
     }
 
@@ -277,8 +330,7 @@ object SocketSlackTests extends TestSuite {
       val r = SocketSlack.topLevel(ChannelId("C1"), post, tag)
       (r.getMetadata.getEventType, r.getMetadata.getEventPayload.asScala.toMap) ==>
         ("grit_review", Map("entry" -> "in:c1:1790782260.791279"))
-      val m = new Message()
-      m.setMetadata(r.getMetadata)
+      val m = listedWith(r.getMetadata)
       SocketSlack.tagOf(m) ==> Some(tag)
     }
 
@@ -290,8 +342,7 @@ object SocketSlackTests extends TestSuite {
       val r = SocketSlack.request(ChannelId("C1"), Ts("1.0"), post, tag)
       (r.getMetadata.getEventType, r.getMetadata.getEventPayload.asScala.toMap) ==>
         ("grit_asking", Map("turn" -> "c:3", "call" -> "toolu_1"))
-      val m = new Message()
-      m.setMetadata(r.getMetadata)
+      val m = listedWith(r.getMetadata)
       (
         SocketSlack.tagOf(m),
         SocketSlack.carries(m, tag),
@@ -305,7 +356,7 @@ object SocketSlackTests extends TestSuite {
       SocketSlack.carries(message("grit_reply", "c:3", "0"), tag) ==> false
       SocketSlack.carries(message("grit_reply", "c:4", "1"), tag) ==> false
       SocketSlack.carries(message("other_app", "c:3", "1"), tag) ==> false
-      SocketSlack.carries(new Message(), tag) ==> false
+      SocketSlack.carries(ujson.Obj("ts" -> "9.9"), tag) ==> false
     }
 
     test("a token without its prefix is refused, and a token never shows itself") {

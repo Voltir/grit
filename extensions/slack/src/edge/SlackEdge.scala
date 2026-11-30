@@ -27,7 +27,7 @@ import grit.core.store.{Origin, StoreError, Tx}
 import grit.core.visibility.Subject
 import grit.prose.form.{Block, Doc, Mark, Span, Text}
 import grit.prose.markdown.Markdown
-import grit.slack.client.{AppToken, BotToken, Root, Self, Slack, SlackError, SocketSlack, Tag}
+import grit.slack.client.{AppToken, BotToken, Self, Slack, SlackError, SocketSlack, Tag}
 import grit.slack.event.{BotId, ChannelId, Event, Events, MessageLink, TeamId, Ts, UserId, Writer}
 import grit.slack.text.{Blocks, Incoming, RichText}
 
@@ -681,11 +681,11 @@ final class SlackEdge(
                 s"slack: the root of thread ${Ts.value(m.thread)} not read, so a post there is not recorded: $e"
               )
               Right(())
-            case Right(Some(Root(Some(user), Some(Tag.Sent(key)), text))) if user == self.bot =>
+            case Right(Some((root, Some(Tag.Sent(key))))) if root.writer.exists(self.own.wrote) =>
               (CallSlot.read(key), Events.time(Ts.value(m.thread))) match {
                 case (Some(request), Some(at)) =>
-                  // A listed root holds no blocks: Slack's SDK model drops some.
-                  val shown = Incoming.message(text, None, self.bot, _ => None, _ => None)
+                  val shown =
+                    Incoming.message(root.text, root.blocks, self.bot, _ => None, _ => None)
                   // A thread under a channel's top level hangs under the post, a turn of it.
                   val in = origin match {
                     case Origin.Thread(team, channel, _) => Origin.Room(team, channel)

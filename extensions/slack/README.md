@@ -31,7 +31,9 @@ In dependency order:
   table and a chart as Slack's own, within Slack's limits.
   ← `event`
 - **`client`**: the `Slack` trait, as grit uses Slack, and `SocketSlack`, the SDK over Socket
-  Mode behind it. A user's standing is read by one function for `users.info` and `users.list`
+  Mode behind it. A listing (a channel's history, a thread's replies, its root) is read as
+  Slack's own JSON through the SDK's raw call, never its `Message` model, which drops blocks
+  it does not know (a table), so a listed message keeps what a live one has. A user's standing is read by one function for `users.info` and `users.list`
   alike: a full member of the team asked about (not a guest, a member of another organisation,
   a bot or an app, invited or deactivated), with the address Slack verified when the app may
   read emails; a program the team installed when a bot or an app's user of that team, not

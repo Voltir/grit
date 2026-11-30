@@ -436,7 +436,7 @@ object SlackEdgeTests extends TestSuite {
             Some(Writer.Person(UserId(Ana))),
             None,
             "earlier",
-            Some(TeamId(Theirs))
+            team = Some(TeamId(Theirs))
           )
         )
       )

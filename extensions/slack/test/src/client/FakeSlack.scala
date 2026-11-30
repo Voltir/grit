@@ -16,7 +16,8 @@ import grit.slack.event.{
   ResponseUrl,
   TeamId,
   Ts,
-  UserId
+  UserId,
+  Writer
 }
 import grit.slack.text.Post
 
@@ -279,20 +280,32 @@ final class FakeSlack extends Slack {
         )
     }
 
-  /** A post of grit's whose ts is `thread`, as grit's bot's with its tag and plain text; else
-    * a listed message whose ts it is, with no tag.
+  /** A post of grit's whose ts is `thread`, as grit's bot's, its blocks and plain text as
+    * posted, with its tag; else a listed message whose ts it is, with no tag.
     */
-  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[Root]] =
+  def root(channel: ChannelId, thread: Ts): Either[SlackError, Option[(Listed, Option[Tag])]] =
     request {
       if (rootless.contains(thread)) Left(SlackError.Unreachable("gone"))
       else {
         val posted = posts
           .find(p => p.channel == channel && p.ts == thread)
-          .map(p => Root(Some(me.bot), Some(p.tag), p.post.fallback))
+          .map(p =>
+            (
+              Listed(
+                p.ts,
+                None,
+                Some(Writer.App(me.app, Some(me.bot))),
+                None,
+                p.post.fallback,
+                Some(ujson.Obj("blocks" -> p.post.blocks))
+              ),
+              Some(p.tag)
+            )
+          )
         val listed = histories
           .getOrElse(channel, Vector.empty)
           .find(_.ts == thread)
-          .map(l => Root(l.writer.flatMap(_.asUser), None, l.text))
+          .map(_ -> None)
         Right(posted.orElse(listed))
       }
     }
