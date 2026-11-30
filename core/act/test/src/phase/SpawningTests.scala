@@ -4,15 +4,17 @@ import scala.concurrent.duration.*
 
 import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Gates}
 import grit.core.agent.SubagentFixtures.{ok, scholar, services, subagent}
-import grit.core.agent.Subagents
+import grit.core.agent.{BranchState, Subagents}
 import grit.core.durable.{Flows, InMemoryDurable, StepName}
+import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
 import grit.core.flow.{Tainted, Trusted}
-import grit.core.id.{AgentType, CallSlot, SourceId, TurnRef}
+import grit.core.id.{AgentType, CallSlot, PrincipalId, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
 import grit.core.inbox.{InMemoryInbox, InboxError, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.place.Place
 import grit.core.store.{Origin, StoreError, Tx}
+import grit.core.tool.Retry
 import grit.core.visibility.{
   Clearance,
   Compartments,
@@ -83,8 +85,15 @@ object SpawningTests extends TestSuite {
       ringing: String -> String = outcome => TurnEnding.word(TurnEnding.of(outcome)),
       endsLate: Boolean = false,
       subagents: Subagents = ok(Subagents.of(Vector(scholarType))),
-      hosts: Set[grit.core.place.Repository] = Set.empty
+      hosts: Set[grit.core.place.Repository] = Set.empty,
+      branch: Option[BranchState] = None
   ) {
+
+    /** The requests grit's branch calls go to: one answered with `branch` for each child that
+      * ends, when it is given.
+      */
+    val branchCalls: InMemoryEdges = new InMemoryEdges
+
     val inbox: InMemoryInbox = InMemoryInbox.fresh(visibility = stored.getOrElse(visibility))
     val durable: InMemoryDurable =
       new InMemoryDurable(resolve = _ => Clearance.of(Label.Public), visibility = visibility)
@@ -126,6 +135,7 @@ object SpawningTests extends TestSuite {
               case Does.Ends(reply, outcome, usd) =>
                 inbox.charge(c, usd)
                 inbox.finish(c, reply.map(Message.said(_, "m")), outcome)
+                branch.foreach(answerBranch(c, origin.place, _))
                 durable.send(origin.parent.workflowId, SpawnInbox.topic(c), ringing(outcome))
             }
           }
@@ -142,6 +152,31 @@ object SpawningTests extends TestSuite {
         inbox.granted(parent)
       def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
         inbox.returned(child, ending)
+    }
+
+    /** `child`'s branch call, at `at`, answered with `state`, as its edge would. */
+    private def answerBranch(child: TurnRef, at: Place, state: BranchState): Unit = {
+      val reg = branchCalls.register(Set(at))
+      val q = ToolRequest(
+        BranchRequest.slot(child),
+        ToolRequest.Protocol,
+        child.conversationId,
+        at,
+        PrincipalId.Local,
+        BranchRequest.Tool,
+        Permit.Free,
+        Retry.Rerun,
+        BranchRequest.arguments(None),
+        Set.empty,
+        None,
+        grit.dbos.sql.TestTx.atPublic
+      )
+      val _ = branchCalls.dispatch(Vector(q))(using grit.dbos.sql.TestTx.fake)
+      val _ =
+        (
+          branchCalls.claimAs(reg, q),
+          branchCalls.answerAs(reg, q.slot, BranchRequest.answer(state))
+        )
     }
 
     /** A parent turn of `task:{name}`, asked by ana. */
@@ -194,7 +229,13 @@ object SpawningTests extends TestSuite {
       requests
         .map(r =>
           shown(
-            Flows.run(spawning, SpawnEnv(spawns, subagents, inbox.conversations, hosts), r).merge
+            Flows
+              .run(
+                spawning,
+                SpawnEnv(spawns, subagents, inbox.conversations, hosts, branchCalls),
+                r
+              )
+              .merge
           )
         )
         .mkString("\n")
@@ -237,16 +278,20 @@ object SpawningTests extends TestSuite {
       s"${read.extract}@${Integrity.written(read.integrity)}"
     }
     d match {
-      case Delegated.Replied(child, reply, spent) =>
-        s"Replied(${child.conversationId}, ${text(reply)}, $spent)"
-      case Delegated.Limited(child, reply, spent) =>
-        s"Limited(${child.conversationId}, ${reply.map(text)}, $spent)"
+      case Delegated.Replied(child, reply, spent, branch) =>
+        s"Replied(${child.conversationId}, ${text(reply)}, $spent${branched(branch)})"
+      case Delegated.Limited(child, reply, spent, branch) =>
+        s"Limited(${child.conversationId}, ${reply.map(text)}, $spent${branched(branch)})"
       case Delegated.Unanswered(child) => s"Unanswered(${child.conversationId})"
       case Delegated.Unread(child) => s"Unread(${child.conversationId})"
       case Delegated.Failed(child, why) => s"Failed(${child.conversationId}, $why)"
       case other => other.toString
     }
   }
+
+  /** A branch read, after a comma, by its run's name; nothing when none was. */
+  private def branched(b: Option[BranchState]): String =
+    b.fold("")(s => s", branch ${s.branch}")
 
   private def usd(s: String): SpendCap = ok(SpendCap.of(BigDecimal(s)))
 
@@ -395,6 +440,49 @@ object SpawningTests extends TestSuite {
         Vector("narrow:0:0", "spawn:0:0") ++ Vector.fill(6)("ended:0:0"),
         Vector.fill(6)(Spawning.Every.toMillis.toString),
         Spawning.Within
+      )
+    }
+
+    test(
+      "a child whose room the parent's transaction may not read leaves its branch unread, and the read's record holds none"
+    ) {
+      val state = BranchState(ok(grit.core.place.WorkName.of("fix-typo")), None, None)
+      val w = new World(
+        labelling("internal-branch", internal),
+        Vector(replied("Secret.")),
+        branch = Some(state)
+      )
+      val turn = w.parent("internal-branch")
+      (w.spawn(request(turn)), w.outputs(turn).lastOption) ==> (
+        Vector("Unread(c2)"),
+        Some("read:0:0" -> """{"unread":true,"spent":{"exact":"0.01"}}""")
+      )
+    }
+
+    test(
+      "a child that made no branch call is Replied with none, read as before; one whose call was answered is Replied with its branch, recorded and replayed"
+    ) {
+      val state = BranchState(ok(grit.core.place.WorkName.of("fix-typo")), None, None)
+      val none = new World(does = Vector(replied("Found it.")))
+      val read = new World(does = Vector(replied("Found it.")), branch = Some(state))
+      val (t1, t2) = (none.parent("no-branch"), read.parent("branch"))
+      val asked = request(t2)
+      (
+        none.spawn(request(t1)),
+        none.outputs(t1).lastOption,
+        read.spawn(asked),
+        read.outputs(t2).lastOption,
+        read.replayed(asked)
+      ) ==> (
+        Vector("Replied(c2, Found it.@member, Exact(0.01))"),
+        Some(
+          "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"}}"""
+        ),
+        Vector("Replied(c2, Found it.@member, Exact(0.01), branch grit/fix-typo)"),
+        Some(
+          "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"},"branch":{"run":"fix-typo"}}"""
+        ),
+        Right(Vector("Replied(c2, Found it.@member, Exact(0.01), branch grit/fix-typo)"))
       )
     }
 

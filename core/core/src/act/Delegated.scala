@@ -2,20 +2,32 @@ package grit.core.act
 
 import scala.concurrent.duration.FiniteDuration
 
-import grit.core.flow.Tainted
-import grit.core.id.TurnRef
+import grit.core.agent.BranchState
+import grit.core.flow.{Tainted, Trusted}
+import grit.core.id.{AgentType, TurnRef}
 import grit.core.message.Cost
+import grit.core.prompt.{Fenced, Tag}
+import grit.core.store.Acceptance
+import grit.core.tool.Outcome
+import grit.core.visibility.Integrity
 
 /** How a run started for one task ended, as whoever started it reads it: a parent turn that
   * spawned it, or an edge that started it for the person it serves.
   */
 enum Delegated extends caps.Pure {
 
-  /** It answered; its reply as the reader's transaction read it. */
-  case Replied(child: TurnRef, reply: Tainted[String], spent: Cost)
+  /** It answered; its reply as the reader's transaction read it, and what grit read of its
+    * branch as it ended, `None` for a run that codes nowhere or a branch the reader may not read.
+    */
+  case Replied(child: TurnRef, reply: Tainted[String], spent: Cost, branch: Option[BranchState])
 
   /** Ended at its spend cap or its round limit; `reply` is what it said, if anything. */
-  case Limited(child: TurnRef, reply: Option[Tainted[String]], spent: Cost)
+  case Limited(
+      child: TurnRef,
+      reply: Option[Tainted[String]],
+      spent: Cost,
+      branch: Option[BranchState]
+  )
 
   case Refused(why: Delegation.Refused)
 
@@ -45,4 +57,156 @@ enum Delegated extends caps.Pure {
 
   /** Ended without replying, or its reply could not be read; `why` says which. */
   case Failed(child: TurnRef, why: String)
+}
+
+object Delegated {
+
+  /** What a caller is told of a run of `agent` that came to `came`: `Done` holding its reply
+    * fenced in `<reply>`, its branch, its diff stat, its check's verdict, the `git diff` command
+    * that shows its change, and its cost when every call was priced, believed at
+    * [[believedAt]]; `Failed` saying why no reply came, where the caller can act on it.
+    */
+  def said(agent: AgentType, came: Delegated): Outcome = {
+    val run = s"The ${AgentType.value(agent)} run"
+    // What it spent, when every call of it was priced; nothing, when one was not.
+    def priced(spent: Cost, said: String -> String): String = spent match {
+      case Cost.Exact(_) => said(spent.written)
+      case Cost.AtLeast(_) => ""
+    }
+    def done(text: String, reply: Option[Tainted[String]], branch: Option[BranchState]) =
+      Outcome.Done(
+        (text +: branch.toVector.map(branched)).mkString("\n"),
+        integrity = Some(believedAt(reply, branch))
+      )
+    came match {
+      case Replied(_, reply, spent, branch) =>
+        done(
+          s"$run replied${priced(spent, s => s", spending $s")}:\n${fenced(reply)}",
+          Some(reply),
+          branch
+        )
+      case Limited(_, Some(reply), spent, branch) =>
+        done(
+          s"$run stopped before finishing, at its spending or step limit" +
+            s"${priced(spent, s => s", after spending $s")}. What it handed back:\n" +
+            fenced(reply),
+          Some(reply),
+          branch
+        )
+      case Limited(_, None, spent, branch) =>
+        done(
+          s"$run stopped before finishing, at its spending or step limit" +
+            s"${priced(spent, s => s", after spending $s")}, and handed back nothing.",
+          None,
+          branch
+        )
+      case Refused(Delegation.Refused.Below(_, _)) =>
+        Outcome.Failed(
+          s"$run was not started: this conversation is not trusted enough to hand it a task."
+        )
+      case Refused(Delegation.Refused.Above(_, _)) =>
+        Outcome.Failed(
+          s"$run was not started: this conversation holds material more confidential than " +
+            "where it works may receive."
+        )
+      case Refused(Delegation.Refused.NotWorking(repository)) =>
+        Outcome.Failed(
+          s"$run was not started: it works in the repository ${repository.name}, which is not " +
+            "served to this conversation."
+        )
+      case Refused(Delegation.Refused.Unlisted(check)) =>
+        Outcome.Failed(
+          s"$run was not started: its check `${check.written}` is not a command its kind of " +
+            "run may run."
+        )
+      case OverDailyCap =>
+        Outcome.Failed(s"$run was not started: today's spending limit is reached.")
+      case OverLimit(most) =>
+        Outcome.Failed(
+          s"No run was started: you have already started $most runs while replying to this " +
+            "message, the most allowed."
+        )
+      // A turn is offered no delegate in a direct message's room, nor held to a spend cap;
+      // whatever else kept it from starting is journaled, never shown.
+      case Refused(Delegation.Refused.Direct(_)) | Refused(Delegation.Refused.OverCap(_, _, _)) |
+          Unspawned(_) =>
+        Outcome.Failed(
+          s"$run could not be started. Do the task yourself, or say it could not be done."
+        )
+      case Waiting(_, waited) =>
+        Outcome.Failed(
+          s"$run has not started yet: it has waited ${waited.toMinutes} minutes for its " +
+            "machine. Starting it again would start a second run."
+        )
+      case Unanswered(_) =>
+        Outcome.Failed(
+          s"$run has not finished yet, so this call has no reply. It may still be working; " +
+            "starting it again would start a second run."
+        )
+      case Unread(_) | Failed(_, _) =>
+        Outcome.Failed(s"$run ended without a reply.")
+    }
+  }
+
+  /** What a call's result is believed at when its run replied `reply` and grit read `branch`:
+    * no higher than the reply, nor than [[Integrity.Member]], as a coding tool's result is,
+    * when it holds a branch; [[Integrity.Authority]], grit's own words, when it holds neither.
+    */
+  def believedAt(reply: Option[Tainted[String]], branch: Option[BranchState]): Integrity =
+    reply
+      .fold(Integrity.Authority)(_.integrity)
+      .meet(if (branch.isEmpty) Integrity.Authority else Integrity.Member)
+
+  /** `reply`, a run's own words, fenced so it cannot close its fence. */
+  private def fenced(reply: Tainted[String]): String =
+    Fenced.in(Tag.Reply, Trusted.asIs(reply).extract).rendered
+
+  /** What grit read of `b`, each piece from its copy fenced as a tool's output under the
+    * command that reads it, then the command that shows its whole change and its check's
+    * verdict.
+    */
+  private def branched(b: BranchState): String = {
+    val diff = b.diff.fold(
+      Vector(
+        s"Its work is on the branch ${b.branch}; how it differs from the default branch could " +
+          "not be read."
+      )
+    ) { d =>
+      val stat =
+        if (d.stat.isEmpty) Vector(s"No file git tracks differs from ${d.base}.")
+        else
+          Vector(
+            s"How it differs from ${d.base}, committed or not:",
+            Fenced.toolOutput(s"git diff --stat ${d.base}...${b.branch}", d.stat).rendered
+          )
+      val more = if (d.more > 0) Vector(s"… and ${d.more} more") else Vector.empty
+      val untracked =
+        if (d.untracked.isEmpty) Vector.empty
+        else
+          Vector(
+            "The files git does not track yet:",
+            Fenced
+              .toolOutput(
+                "git ls-files --others --exclude-standard",
+                (d.untracked ++ more).mkString("\n")
+              )
+              .rendered
+          )
+      (s"Its work is on the branch ${b.branch}." +: stat) ++ untracked :+
+        s"See its whole change with `git diff ${d.base}...${b.branch}`."
+    }
+    (diff ++ b.accepted.toVector.flatMap(verdict)).mkString("\n")
+  }
+
+  /** What a check came to, its output fenced under its command when it failed. */
+  private def verdict(a: Acceptance): Vector[String] = a match {
+    case Acceptance.Passed => Vector("Its check passed.")
+    case Acceptance.Failed(f) =>
+      val how = f.exit.fold(
+        s"Its check `${f.command.text}` ran past ${Acceptance.Longest.toMinutes} minutes and " +
+          "was stopped. Its output ends:"
+      )(code => s"Its check `${f.command.text}` failed with exit code $code. Its output ends:")
+      Vector(how, Fenced.toolOutput(f.command.text, f.tail).rendered)
+    case Acceptance.Unrun(why) => Vector(s"Its check was not run: $why")
+  }
 }

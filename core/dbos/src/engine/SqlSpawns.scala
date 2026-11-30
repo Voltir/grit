@@ -5,23 +5,24 @@ import javax.sql.DataSource
 import scala.concurrent.duration.*
 
 import grit.core.act.Delegated
-import grit.core.agent.Subagents
+import grit.core.agent.{BranchState, Subagents}
 import grit.core.clock.Clock
-import grit.core.edge.EdgeSpawns
+import grit.core.edge.{BranchRequest, EdgeSpawns, ToolRequests}
 import grit.core.host.Argv
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.Origin
+import grit.core.store.{ConversationStore, Origin}
 import grit.core.visibility.Integrity
 import grit.dbos.sql.{Opener, SqlAsking, SqlNotices}
 
 /** [[EdgeSpawns]] over Postgres: a run is started through `inbox`, of a type `subagents`
   * declares, in a repository among `hosted`; its status waits through `watch`, among its
   * watches, woken by its turn's ending ([[SqlNotices.Turns]]) and reading the workflow's status
-  * at once and every reread, and reads the run's reply and spend as the asker's person on
+  * at once and every reread, and reads the run's reply, spend and branch
+  * ([[BranchRequest.read]], from `conversations` and `requests`) as the asker's person on
   * `dataSource` ([[SqlAsking]]). What an ended run comes to is `delegated`'s: grit.act's, as
   * only the turn, the moves and the kit may say what a reply is believed at (ADR 0036).
   */
@@ -33,7 +34,9 @@ final class SqlSpawns private[dbos] (
     clock: Clock^,
     subagents: Subagents,
     hosted: Set[Repository],
-    delegated: (TurnRef, SpendCap, TurnEnding, SpawnReply, Cost) -> Delegated
+    conversations: ConversationStore,
+    requests: ToolRequests,
+    delegated: (TurnRef, SpendCap, TurnEnding, SpawnReply, Cost, Option[BranchState]) -> Delegated
 ) extends EdgeSpawns {
 
   def start(
@@ -91,7 +94,11 @@ final class SqlSpawns private[dbos] (
           (for {
             reply <- inbox.reply(turn)(using tx)
             spent <- inbox.spent(turn)(using tx)
-          } yield delegated(turn, cap, ended, reply, spent)).left
+            in <- conversations.get(turn.conversationId)(using tx)
+            branch <- in.fold(Right(None))(
+              BranchRequest.read(requests, _, turn.turnSeq)(using tx)
+            )
+          } yield delegated(turn, cap, ended, reply, spent, branch)).left
             .map(e => Delegated.Failed(turn, e.toString))
         }.merge
       case Right(None) =>

@@ -3,8 +3,9 @@ package grit.act.phase
 import scala.concurrent.duration.*
 
 import grit.core.act.{Acting, Delegated, Delegation}
-import grit.core.agent.{Subagent, Subagents}
+import grit.core.agent.{BranchState, Subagent, Subagents}
 import grit.core.durable.{Flow, Journaled, Step, StepName}
+import grit.core.edge.{BranchRequest, ToolRequests}
 import grit.core.flow.Mint
 import grit.core.id.{AgentType, CallSlot, ConversationId, Sha256, TurnRef, TurnSeq}
 import grit.core.inbox.{InboxError, SpawnInbox, SpawnReply, TurnEnding}
@@ -16,13 +17,15 @@ import grit.core.visibility.{Integrity, Label}
 
 /** What a spawn's steps act through: `spawns`, where its child is recorded, started, ended and
   * read; `subagents`, the types a request may name; `conversations`, where its parent's origin
-  * is read; `hosts`, the repositories this process's edges serve a coding child in.
+  * and its child's room are read; `hosts`, the repositories this process's edges serve a coding
+  * child in; `requests`, where a coding child's branch is read once it ends ([[BranchRequest]]).
   */
 final case class SpawnEnv(
     spawns: SpawnInbox^,
     subagents: Subagents,
     conversations: ConversationStore,
-    hosts: Set[Repository]
+    hosts: Set[Repository],
+    requests: ToolRequests
 )
 
 /** What a spawn's steps are recorded as. */
@@ -110,7 +113,7 @@ object Spawning {
     val read = Step.transact[SpawnEnv, Ended[I], Read](
       steps.read.on(_.in),
       e => asked(e.in).parent.subject
-    )(env => e => reading(env.spawns, asked(e.in).bound, e.child))
+    )(env => e => reading(env, asked(e.in).bound, e.child))
     val unrung: Flow[SpawnEnv, Child[I], Ended[I], Child[I]] =
       Flow.decide(ended) {
         case (c, Right(Some(ending))) => Left(Ended(c.in, c.child, c.cap, ending))
@@ -240,35 +243,41 @@ object Spawning {
         }
     )
 
-  /** `child`'s reply and spend, read in this transaction within `bound`. */
-  private def reading(inbox: SpawnInbox^, bound: Option[Label], child: TurnRef)(using Tx^): Read =
+  /** `child`'s reply, spend and branch, read in this transaction within `bound`: its branch as
+    * [[BranchRequest.read]] reads it in its own conversation, none when that is gone.
+    */
+  private def reading(env: SpawnEnv^, bound: Option[Label], child: TurnRef)(using Tx^): Read =
     Calling.bounded(bound) match {
       case Left(e) => Read.Beyond(e.described)
       case Right(()) =>
         (for {
-          reply <- inbox.reply(child)
-          spent <- inbox.spent(child)
-        } yield Read.Kept(reply, spent)).fold(e => Read.Failed(e.described), identity)
+          reply <- env.spawns.reply(child)
+          spent <- env.spawns.spent(child)
+          in <- env.conversations.get(child.conversationId)
+          branch <- in.fold(Right(None))(BranchRequest.read(env.requests, _, child.turnSeq))
+        } yield Read.Kept(reply, spent, branch)).fold(e => Read.Failed(e.described), identity)
     }
 
   /** What a child ended as `e`, capped at `e.cap`, comes to, its reply and spend `r`. */
   private def came(e: Ended[?], r: Read): Delegated = r match {
     case Read.Beyond(_) => Delegated.Unread(e.child)
     case Read.Failed(why) => Delegated.Failed(e.child, why)
-    case Read.Kept(reply, spent) => delegated(e.child, e.cap, e.ending, reply, spent)
+    case Read.Kept(reply, spent, branch) =>
+      delegated(e.child, e.cap, e.ending, reply, spent, branch)
   }
 
-  /** What `child`, capped at `cap`, that ended as `ending` comes to, its reply and spend as one
-    * transaction read them: `Unread` for a reply above it; `Replied` when it answered with one;
-    * `Limited` at its limit or past its cap; else `Failed`, saying why no reply came. A reply is
-    * believed as its entry was written.
+  /** What `child`, capped at `cap`, that ended as `ending` comes to, its reply, spend and branch
+    * as one transaction read them: `Unread` for a reply above it; `Replied` when it answered
+    * with one; `Limited` at its limit or past its cap; else `Failed`, saying why no reply came.
+    * A reply is believed as its entry was written.
     */
   def delegated(
       child: TurnRef,
       cap: SpendCap,
       ending: TurnEnding,
       reply: SpawnReply,
-      spent: Cost
+      spent: Cost,
+      branch: Option[BranchState]
   ): Delegated = {
     val said = reply match {
       case SpawnReply.Said(text, believed) => Some(Mint.tainted(text, believed))
@@ -276,9 +285,9 @@ object Spawning {
     }
     (reply, ending, said) match {
       case (SpawnReply.Unread, _, _) => Delegated.Unread(child)
-      case (_, TurnEnding.Answered, Some(text)) => Delegated.Replied(child, text, spent)
-      case (_, TurnEnding.AtLimit, _) => Delegated.Limited(child, said, spent)
-      case (_, _, _) if !cap.admits(spent) => Delegated.Limited(child, said, spent)
+      case (_, TurnEnding.Answered, Some(text)) => Delegated.Replied(child, text, spent, branch)
+      case (_, TurnEnding.AtLimit, _) => Delegated.Limited(child, said, spent, branch)
+      case (_, _, _) if !cap.admits(spent) => Delegated.Limited(child, said, spent, branch)
       case (_, TurnEnding.Answered, None) => Delegated.Failed(child, NoReply)
       case (_, TurnEnding.Otherwise, _) => Delegated.Failed(child, Unfinished)
     }
@@ -311,7 +320,7 @@ object Spawning {
 
   /** What the parent's transaction read of the child once it ended. */
   private enum Read extends caps.Pure {
-    case Kept(reply: SpawnReply, spent: Cost)
+    case Kept(reply: SpawnReply, spent: Cost, branch: Option[BranchState])
     case Beyond(why: String)
     case Failed(why: String)
   }
@@ -505,25 +514,34 @@ object Spawning {
   )
 
   /** `{"said":{"text":t,"integrity":i},"spent":c}`, `{"silent":true,"spent":c}`,
-    * `{"unread":true,"spent":c}`, `{"beyond":w}` or `{"store":w}`.
+    * `{"unread":true,"spent":c}`, `{"beyond":w}` or `{"store":w}`; a kept read's `"branch"`
+    * ([[BranchState.json]]) only when it read one, so a read recorded before branches were reads
+    * as none, and one with none is written as it was then.
     */
   private given Journaled[Read] = Journaled.json(
     {
-      case Read.Kept(SpawnReply.Said(text, believed), spent) =>
-        ujson.Obj(
-          "said" -> ujson.Obj("text" -> text, "integrity" -> Integrity.written(believed)),
-          "spent" -> cost(spent)
-        )
-      case Read.Kept(SpawnReply.Silent, spent) =>
-        ujson.Obj("silent" -> true, "spent" -> cost(spent))
-      case Read.Kept(SpawnReply.Unread, spent) =>
-        ujson.Obj("unread" -> true, "spent" -> cost(spent))
+      case Read.Kept(reply, spent, branch) =>
+        val o = reply match {
+          case SpawnReply.Said(text, believed) =>
+            ujson.Obj(
+              "said" -> ujson.Obj("text" -> text, "integrity" -> Integrity.written(believed)),
+              "spent" -> cost(spent)
+            )
+          case SpawnReply.Silent => ujson.Obj("silent" -> true, "spent" -> cost(spent))
+          case SpawnReply.Unread => ujson.Obj("unread" -> true, "spent" -> cost(spent))
+        }
+        branch.foreach(b => o("branch") = BranchState.json(b))
+        o
       case Read.Beyond(why) => ujson.Obj("beyond" -> why)
       case Read.Failed(why) => ujson.Obj("store" -> why)
     },
     v => {
       val f = Fields("a spawn's reply", v)
-      def kept(reply: SpawnReply) = f.field("spent").flatMap(costOf).map(Read.Kept(reply, _))
+      def kept(reply: SpawnReply) =
+        for {
+          spent <- f.field("spent").flatMap(costOf)
+          branch <- f.added("branch").flatMap(_.fold(Right(None))(BranchState.read(_).map(Some(_))))
+        } yield Read.Kept(reply, spent, branch)
       f.obj("said")
         .flatMap { o =>
           val s = Fields("said", o)

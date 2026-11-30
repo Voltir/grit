@@ -102,7 +102,8 @@ object TurnRoundTests extends TestSuite {
       spawns,
       grit.core.agent.Subagents.empty,
       new grit.core.store.InMemoryConversationStore,
-      Set.empty
+      Set.empty,
+      new grit.core.edge.InMemoryEdges
     )
     def delegated(
         asked: TurnRound.Delegation,

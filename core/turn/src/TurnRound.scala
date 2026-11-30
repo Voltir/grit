@@ -86,8 +86,8 @@ private[turn] object TurnRound {
     def spawning: SpawnEnv^{this}
 
     /** The `call:n:j` body of `asked`, which handed its task to a child that came to `came`:
-      * answered unrun as [[TurnDelegate.answer]] says, from the type its round recorded, a
-      * reply believed at the child's integrity met with the turn's level
+      * answered unrun as [[grit.core.act.Delegated.said]] says, from the type its round
+      * recorded, a reply believed at the child's integrity met with the turn's level
       * ([[TurnDelegate.believed]]), anything else at the turn's level.
       */
     def delegated(asked: Delegation, came: Delegated): Either[TurnFailure, Settled]

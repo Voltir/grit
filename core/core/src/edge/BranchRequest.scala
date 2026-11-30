@@ -1,9 +1,7 @@
 package grit.core.edge
 
-import scala.concurrent.duration.*
-
 import grit.core.agent.BranchState
-import grit.core.host.{Argv, Shell}
+import grit.core.host.Argv
 import grit.core.id.{CallSlot, TurnRef, TurnSeq}
 import grit.core.store.{Conversation, PayloadJson, StoreError, Tx}
 import grit.core.tool.{Outcome, ToolName}
@@ -20,12 +18,6 @@ object BranchRequest {
 
   /** `turn`'s call: [[CallSlot.ending]]. */
   def slot(turn: TurnRef): CallSlot = CallSlot.ending(turn)
-
-  /** The longest its check runs: [[Shell.Longest]], less 2 minutes kept for git's reads, so the
-    * call is answered within its wait (`grit.act.phase.Calling.RunWithin`). Past it the check
-    * is `Failed` with no exit.
-    */
-  val CheckLongest: FiniteDuration = Shell.Longest - 2.minutes
 
   /** The call's arguments: `{"check":[words]}` for a run with a check, else `{}`. */
   def arguments(check: Option[Argv]): ujson.Obj = {

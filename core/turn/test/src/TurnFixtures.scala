@@ -1298,13 +1298,14 @@ object TurnFixtures {
   }
 
   /** Records grit's note that begins a spawned child's first turn ([[Payload.Spawn]]), of
-    * type `agent` briefed `brief`, as the conversation's next turn.
+    * type `agent` briefed `brief`, its check `check`, as the conversation's next turn.
     */
   def spawn(
       entries: EntryStore,
       agent: grit.core.id.AgentType,
       brief: String,
-      integrity: Integrity = Integrity.Member
+      integrity: Integrity = Integrity.Member,
+      check: Option[grit.core.host.Argv] = None
   ): TurnRef = {
     given Tx = TestTx.fake
     val next = entries.lockNext(conversation).getOrElse(sys.error("in-memory store"))
@@ -1315,7 +1316,7 @@ object TurnFixtures {
         next.turnSeq,
         None,
         next.seq,
-        Payload.Spawn(agent, brief, grit.core.agent.SubagentFixtures.spendCap),
+        Payload.Spawn(agent, brief, grit.core.agent.SubagentFixtures.spendCap, check),
         Instant.EPOCH,
         integrity
       )

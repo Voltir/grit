@@ -19,7 +19,7 @@ private[turn] object TurnFlow {
   def flow: Flow[Env, TurnRef, Nothing, String] =
     Flow
       .attempt(early)
-      .andThen(Flow.either(failing, ran.andThen(ending)))
+      .andThen(Flow.either(failing, ran.andThen(TurnBranch.flow).andThen(ending)))
 
   /** From `pin-models` to `offer`: what the turn offers, or why it ended before it did. */
   private def early: Flow[Env, TurnRef, Failed, Offered] = {

@@ -44,7 +44,7 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * its run's branch ([[grit.tools.Versioning]]); at a directory, that tool is no tool here. A
   * repository route's `branch_state` request at a turn's ending slot, grit's own and no
   * model's ([[BranchRequest]]), is answered with its run's branch state: its copy's diff, and
-  * its check run as an allowlisted `run` starts one, given [[BranchRequest.CheckLongest]];
+  * its check run as an allowlisted `run` starts one, given [[Acceptance.Longest]];
   * `Unrun` under an offer with no allowlist.
   */
 final class LocalTools(
@@ -160,7 +160,7 @@ final class LocalTools(
       )
 
   /** `check` run in `copy` as an allowlisted `run` starts a command: only what its allowlist
-    * permits and its machine guard clears at `at`, given [[BranchRequest.CheckLongest]].
+    * permits and its machine guard clears at `at`, given [[Acceptance.Longest]].
     */
   private def acceptance(copy: Path, check: Argv, at: Classification): Acceptance =
     offered match {
@@ -172,7 +172,7 @@ final class LocalTools(
               .of(check.written)
               .fold(
                 Acceptance.unrun,
-                named => Checks.accepted(runsAt(copy), check, named, BranchRequest.CheckLongest)
+                named => Checks.accepted(runsAt(copy), check, named, Acceptance.Longest)
               )
         }
       case Offered.Allowlisted(_) =>

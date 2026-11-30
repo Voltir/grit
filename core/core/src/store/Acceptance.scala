@@ -1,5 +1,7 @@
 package grit.core.store
 
+import scala.concurrent.duration.*
+
 import grit.core.message.Cut
 
 /** What a run's acceptance check came to, run in its copy as any of its commands is. */
@@ -14,6 +16,12 @@ enum Acceptance extends caps.Pure {
 }
 
 object Acceptance {
+
+  /** How long a run's check runs as each of its turns ends before it is stopped and `Failed`
+    * with no exit: [[grit.core.host.Shell.Longest]], less 2 minutes kept for git's reads, so
+    * grit's call that runs it is answered within its wait (`grit.act.phase.Calling.RunWithin`).
+    */
+  val Longest: FiniteDuration = grit.core.host.Shell.Longest - 2.minutes
 
   /** 300: the most characters [[unrun]] keeps of why a check did not run, at most 1 KB of
     * UTF-8 with its `…`.

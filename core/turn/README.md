@@ -55,10 +55,18 @@ A `delegate` call binds to `Bound.Delegating`, and its round records it as
 `call:n:j:narrow` (the parent's transaction reads its type, its own conversation's room and its
 earlier children, and decides), `call:n:j:spawn` (the child recorded and started),
 `call:n:j:await` (the wait for the child's ring: DBOS's `Received`, named so by `Turn.Step.named`),
-`call:n:j:ended` (its end read after a wait passes) and `call:n:j:read` (its reply and spend read in
-the parent's transaction); then `call:n:j` keeps what the child came to, answered from the type its
-round recorded, a reply fenced in `<reply>` and believed at its own integrity met with the turn's
-level (`TurnDelegate.answer`, `TurnDelegate.believed`).
+`call:n:j:ended` (its end read after a wait passes) and `call:n:j:read` (its reply, spend and branch
+read in the parent's transaction); then `call:n:j` keeps what the child came to, answered from the
+type its round recorded, a reply fenced in `<reply>` and believed at its own integrity met with the
+turn's level (`Delegated.said`, `TurnDelegate.believed`).
+
+A turn whose offer is rooted on a spawn note asks, once its steps to `append` are done and before it
+rings, for its run's branch (`TurnBranch`, under the patch `branch-state`): `branch:send` reads its
+note's type and check and sends grit's own `branch_state` call (`BranchRequest`, a turn's ending
+slot) to the edge serving the type's repository, nothing for a type that codes nowhere, then waits
+for it as a hosted call (`branch:expire`, `branch:abandon`). The answer stays on the request, where
+its parent's `call:n:j:read` and an edge's status read it, each only where its transaction reads the
+run's room. A turn that fails before its offer has no workspace and asks nothing.
 
 Of its own tools a turn is offered, in that order, by four questions: what runs its conversation
 (the recipe's briefing: `conversing`), every turn (`tools`), who reads it (its origin's audience:

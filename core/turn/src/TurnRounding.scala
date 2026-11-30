@@ -154,7 +154,8 @@ private[turn] final class Rounding[C^](
       env.spawns,
       tooling.subagents.declared,
       env.hosting.conversations,
-      tooling.subagents.hosts
+      tooling.subagents.hosts,
+      env.hosting.requests
     )
 
   // Answered from what the round recorded, never the call bound again: a type the deployment
@@ -168,7 +169,7 @@ private[turn] final class Rounding[C^](
       call.slot,
       call.id,
       TurnDelegate.shown(asked.agent),
-      TurnDelegate.answer(asked.agent, came),
+      Delegated.said(asked.agent, came),
       TurnTools.Answered.Grit(TurnDelegate.believed(came, call.at.level)),
       now()
     )

@@ -47,7 +47,8 @@ object SqlSpawnsTests extends TestSuite {
       @unused cap: grit.core.message.SpendCap,
       ended: TurnEnding,
       @unused reply: grit.core.inbox.SpawnReply,
-      @unused spent: grit.core.message.Cost
+      @unused spent: grit.core.message.Cost,
+      @unused branch: Option[grit.core.agent.BranchState]
   ): Delegated = Delegated.Failed(child, TurnEnding.word(ended))
 
   private def spawnsOn(engine: Engine^, repository: Repository): EdgeSpawns^ =
@@ -230,6 +231,8 @@ object SqlSpawnsTests extends TestSuite {
           engine.clock,
           coders(held),
           Set(held),
+          engine.conversations,
+          engine.requests,
           ending
         )
         val origin = spawns

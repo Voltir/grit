@@ -243,9 +243,8 @@ object TurnDelegateTests extends TestSuite {
         true,
         1,
         Vector(
-          s"The scholar run has not finished after ${grit.act.phase.Spawning.Within.toMinutes} " +
-            "minutes, so this call has no reply. It may still be working; starting it again " +
-            "would start a second run."
+          "The scholar run has not finished yet, so this call has no reply. It may still be " +
+            "working; starting it again would start a second run."
         )
       )
     }
@@ -369,10 +368,10 @@ object TurnDelegateTests extends TestSuite {
         grit.core.id.TurnRef(grit.core.id.ConversationId("c9"), grit.core.id.TurnSeq.First)
       val unpriced = grit.core.message.Cost.AtLeast(BigDecimal(0))
       (
-        TurnDelegate.answer(grit.core.agent.SubagentFixtures.scholar, Delegated.Unspawned("down")),
-        TurnDelegate.answer(
+        Delegated.said(grit.core.agent.SubagentFixtures.scholar, Delegated.Unspawned("down")),
+        Delegated.said(
           grit.core.agent.SubagentFixtures.scholar,
-          Delegated.Limited(child, None, unpriced)
+          Delegated.Limited(child, None, unpriced, None)
         )
       ) ==> (
         grit.core.tool.Outcome.Failed(
@@ -380,7 +379,67 @@ object TurnDelegateTests extends TestSuite {
         ),
         grit.core.tool.Outcome.Done(
           "The scholar run stopped before finishing, at its spending or step limit, and handed " +
-            "back nothing."
+            "back nothing.",
+          integrity = Some(Integrity.Authority)
+        )
+      )
+    }
+
+    test(
+      "a coding run's reply is told with its branch, how it differs, its untracked files, the command showing its change and its check's verdict, fenced as output, its cost only when priced"
+    ) {
+      import grit.core.store.{Acceptance, CheckoutState, WentOn}
+      val child =
+        grit.core.id.TurnRef(grit.core.id.ConversationId("c9"), grit.core.id.TurnSeq.First)
+      val reply = grit.core.flow.TestTainted.at("Fixed.", Integrity.Authority)
+      val run = grit.core.agent.SubagentFixtures.ok(grit.core.place.WorkName.of("fix-typo"))
+      val diff = CheckoutState.Diff.of(
+        "origin/main",
+        " a.txt | 1 +\n 1 file changed, 1 insertion(+)",
+        Vector("b.txt")
+      )
+      val command = grit.core.agent.SubagentFixtures.ok(WentOn.Command.of("./mill grit.core.test"))
+      val failed = Acceptance.Failed(WentOn.failed(command, Some(1), "1 test failed"))
+      val coder = grit.core.agent.SubagentFixtures.coder
+      (
+        Delegated.said(
+          coder,
+          Delegated.Replied(
+            child,
+            reply,
+            grit.core.message.Cost.Exact(BigDecimal("0.04")),
+            Some(grit.core.agent.BranchState(run, Some(diff), Some(failed)))
+          )
+        ),
+        Delegated.said(
+          coder,
+          Delegated.Replied(
+            child,
+            reply,
+            grit.core.message.Cost.AtLeast(BigDecimal(0)),
+            Some(grit.core.agent.BranchState(run, None, Some(Acceptance.Passed)))
+          )
+        )
+      ) ==> (
+        grit.core.tool.Outcome.Done(
+          "The coder run replied, spending $0.04:\n<reply>\nFixed.\n</reply>\n" +
+            "Its work is on the branch grit/fix-typo.\n" +
+            "How it differs from origin/main, committed or not:\n" +
+            "<tool_output source=\"git diff --stat origin/main...grit/fix-typo\">\n" +
+            " a.txt | 1 +\n 1 file changed, 1 insertion(+)\n</tool_output>\n" +
+            "The files git does not track yet:\n" +
+            "<tool_output source=\"git ls-files --others --exclude-standard\">\nb.txt\n" +
+            "</tool_output>\n" +
+            "See its whole change with `git diff origin/main...grit/fix-typo`.\n" +
+            "Its check `./mill grit.core.test` failed with exit code 1. Its output ends:\n" +
+            "<tool_output source=\"./mill grit.core.test\">\n1 test failed\n</tool_output>",
+          integrity = Some(Integrity.Member)
+        ),
+        grit.core.tool.Outcome.Done(
+          "The coder run replied:\n<reply>\nFixed.\n</reply>\n" +
+            "Its work is on the branch grit/fix-typo; how it differs from the default branch " +
+            "could not be read.\nIts check passed.",
+          integrity = Some(Integrity.Member)
         )
       )
     }
@@ -388,12 +447,12 @@ object TurnDelegateTests extends TestSuite {
     test("a run still queued is told as one not yet finished, never as one that ended") {
       val child =
         grit.core.id.TurnRef(grit.core.id.ConversationId("c9"), grit.core.id.TurnSeq.First)
-      TurnDelegate.answer(
+      Delegated.said(
         grit.core.agent.SubagentFixtures.scholar,
         Delegated.Waiting(child, scala.concurrent.duration.DurationInt(3).minutes)
       ) ==> grit.core.tool.Outcome.Failed(
-        "The scholar run has not finished after 30 minutes, so this call has no reply. It may " +
-          "still be working; starting it again would start a second run."
+        "The scholar run has not started yet: it has waited 3 minutes for its machine. " +
+          "Starting it again would start a second run."
       )
     }
 
@@ -402,7 +461,7 @@ object TurnDelegateTests extends TestSuite {
         grit.core.act.Delegation.Refused
           .Above(Label.at(grit.core.visibility.Level.Internal), Label.Public)
       )
-      TurnDelegate.answer(grit.core.agent.SubagentFixtures.scholar, above) ==>
+      Delegated.said(grit.core.agent.SubagentFixtures.scholar, above) ==>
         grit.core.tool.Outcome.Failed(
           "The scholar run was not started: this conversation holds material more confidential " +
             "than where it works may receive."
@@ -439,8 +498,8 @@ object TurnDelegateTests extends TestSuite {
       val low = grit.core.flow.TestTainted.at("Found it.", Integrity.Outside)
       val spent = grit.core.message.Cost.Zero
       (
-        TurnDelegate.believed(Delegated.Replied(child, low, spent), Integrity.Member),
-        TurnDelegate.believed(Delegated.Limited(child, Some(low), spent), Integrity.Member),
+        TurnDelegate.believed(Delegated.Replied(child, low, spent, None), Integrity.Member),
+        TurnDelegate.believed(Delegated.Limited(child, Some(low), spent, None), Integrity.Member),
         TurnDelegate.believed(Delegated.Unanswered(child), Integrity.Member)
       ) ==> (Integrity.Outside, Integrity.Outside, Integrity.Member)
     }

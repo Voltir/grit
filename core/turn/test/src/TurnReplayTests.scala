@@ -192,6 +192,34 @@ object TurnReplayTests extends TestSuite {
         )
     }
 
+    test(
+      "a delegate's read recorded before a child's branch was read replays as no branch: its reply is told alone"
+    ) {
+      val recorded = histories.collectFirst {
+        case (path, Right(h)) if path.endsWith("delegated-replied.json") => h
+      }
+      val told = recorded.map { history =>
+        // Replayed through the read; the call's own step then runs on what the read recorded.
+        val read = history.steps.indexWhere(_.name == "call:0:0:read")
+        val durable = new InMemoryDurable
+        val world = new TurnDelegateTests.Parenting(
+          durable,
+          new Scripted((_, _) => Right(TurnDelegateTests.said("done"))),
+          children = false
+        )
+        val replayed = durable.replay(history.id, history.steps.take(read + 1))(
+          world.body(
+            new Scripted((_, _) => Right(TurnDelegateTests.said("done"))),
+            grit.core.store.Origin.Task("delegating", "parent")
+          )
+        )
+        (replayed.isRight, world.results)
+      }
+      told ==> Some(
+        (true, Vector("The scholar run replied, spending $0.001:\n<reply>\nFound it.\n</reply>"))
+      )
+    }
+
     test("the current epoch has histories to replay") {
       // Without them the gate below passes vacuously.
       assert(histories.nonEmpty)

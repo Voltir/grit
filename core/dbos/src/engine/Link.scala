@@ -93,7 +93,8 @@ trait Link extends Console, Desks { self: Stores^ =>
           grit.core.message.SpendCap,
           grit.core.inbox.TurnEnding,
           grit.core.inbox.SpawnReply,
-          grit.core.message.Cost
+          grit.core.message.Cost,
+          Option[grit.core.agent.BranchState]
       ) -> grit.core.act.Delegated
   ): grit.core.edge.EdgeSpawns^
 
@@ -290,10 +291,22 @@ private[engine] abstract class Linked(
           grit.core.message.SpendCap,
           grit.core.inbox.TurnEnding,
           grit.core.inbox.SpawnReply,
-          grit.core.message.Cost
+          grit.core.message.Cost,
+          Option[grit.core.agent.BranchState]
       ) -> grit.core.act.Delegated
   ): grit.core.edge.EdgeSpawns^ =
-    new SqlSpawns(sqlInbox, watching, dataSource, opener, clock, subagents, hosted, delegated)
+    new SqlSpawns(
+      sqlInbox,
+      watching,
+      dataSource,
+      opener,
+      clock,
+      subagents,
+      hosted,
+      conversations,
+      requests,
+      delegated
+    )
 
   /** The desks opened through this link: [[closeLinked]] closes them. */
   private val desks = new java.util.concurrent.ConcurrentLinkedQueue[AutoCloseable]()

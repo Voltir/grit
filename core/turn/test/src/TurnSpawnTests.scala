@@ -103,6 +103,9 @@ object TurnSpawnTests extends TestSuite {
       }
     }
 
+    /** The edge serving the repository, answering each request at once. */
+    val served: Served = edgeAt(new InMemoryDurable, repository)
+
     /** The turn's body over these stores, offered `subagents`, its model `provider`. */
     def body(subagents: Spawnable, provider: Scripted)(id: grit.core.id.WorkflowId)(using
         grit.core.durable.Durable^
@@ -110,7 +113,7 @@ object TurnSpawnTests extends TestSuite {
       spawnedBody(
         entries,
         provider,
-        edgeAt(new InMemoryDurable, repository),
+        served,
         new Files(Map.empty),
         subagents,
         from,
@@ -130,6 +133,10 @@ object TurnSpawnTests extends TestSuite {
       new Tasks(Left(grit.core.triage.Weighing.Unweighed.Unavailable)),
       spending = ledger
     )
+
+  /** Whether `q` is grit's own call for its run's branch as a turn ends. */
+  private def branched(q: grit.core.edge.ToolRequest): Boolean =
+    q.tool == grit.core.edge.BranchRequest.Tool
 
   /** A model that calls `first` on its first call and answers "done" after. */
   private def model(first: (String, String)*): Scripted =
@@ -205,8 +212,132 @@ object TurnSpawnTests extends TestSuite {
       durable.run(turn.workflowId)(
         spawnedBody(entries, provider, edge, ws, coders, spawnedFrom(repository))
       )
-      (offered(provider) -- every, edge.sent.map(_.workspace), ws.reads) ==>
+      (offered(provider) -- every, edge.sent.filterNot(branched).map(_.workspace), ws.reads) ==>
         (Set("fetch"), Vector(repository), 0)
+    }
+
+    test(
+      "a coding child's turn sends grit's call for its branch as it ends, answered, failed or over its cap, with its note's check, and waits for its answer"
+    ) {
+      val check = SubagentFixtures.ok(grit.core.host.Argv.of("git", "status"))
+      val state = grit.core.agent.BranchState(
+        SubagentFixtures.ok(grit.core.place.WorkName.of("s1-0-0123456789abcdef")),
+        None,
+        Some(grit.core.store.Acceptance.Passed)
+      )
+
+      /** What a coding child's turn, its model `provider`, sent for its branch, and which of its
+        * steps it took for it.
+        */
+      def ended(
+          provider: Scripted
+      ): (String, Vector[grit.core.edge.ToolRequest], Vector[String]) = {
+        val entries = new InMemoryEntryStore
+        val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.", check = Some(check))
+        val durable = new InMemoryDurable
+        val ledger = new InMemoryUsageLedger
+        val edge = new Served(
+          new InMemoryEdges,
+          durable,
+          q =>
+            if (branched(q)) Serve.Now(grit.core.edge.BranchRequest.answer(state))
+            else Serve.Now(Outcome.Done("read")),
+          repository
+        )
+        edge.advertise(hostedTools)
+        val ran = durable.run(turn.workflowId)(
+          spawnedBody(
+            entries,
+            provider,
+            edge,
+            new Files(Map.empty),
+            coders,
+            spawnedFrom(repository),
+            ledger = ledger,
+            routing = spendingFrom(ledger)
+          )
+        )
+        (
+          TurnEnding.word(TurnEnding.of(ran)),
+          edge.sent.filter(branched),
+          durable.recordedSteps(turn.workflowId).filter(_.startsWith("branch:"))
+        )
+      }
+      val answering = new Scripted((_, _) => Right(calling("done")))
+      val failing =
+        new Scripted((_, _) => Left(grit.core.provider.ProviderError.Refused("refused")))
+      val spending = new Scripted((_, _) => Right(costing("0.03", "c" -> "fetch")))
+      val asked = Vector(ended(answering), ended(failing), ended(spending))
+      (
+        asked.map(_._1),
+        asked.map(_._2.map(q => (q.slot.round, q.tool, q.arguments))),
+        asked.map(_._3)
+      ) ==> (
+        Vector("answered", "otherwise", "otherwise"),
+        Vector.fill(3)(
+          Vector(
+            (
+              grit.core.id.CallSlot.Ending,
+              grit.core.edge.BranchRequest.Tool,
+              grit.core.edge.BranchRequest.arguments(Some(check))
+            )
+          )
+        ),
+        Vector.fill(3)(Vector("branch:send"))
+      )
+    }
+
+    test(
+      "a turn not rooted on a spawn note sends no branch call and takes no step for one; a child that codes nowhere sends none"
+    ) {
+      val ordinary = new Ringing(work)
+      val said = say(ordinary.entries, "Fix the typo.")
+      val ordinaryRun = new InMemoryDurable
+      val _ = ordinaryRun.run(said.workflowId)(
+        ordinary.body(coders, new Scripted((_, _) => Right(calling("done"))))
+      )
+      val scholarly = new Ringing(spawnedFrom(room))
+      val asked = spawn(scholarly.entries, SubagentFixtures.scholar, "Find the release date.")
+      val scholarRun = new InMemoryDurable
+      val _ = scholarRun.run(asked.workflowId)(
+        scholarly.body(scholars, new Scripted((_, _) => Right(calling("done"))))
+      )
+      (
+        ordinaryRun.recordedSteps(said.workflowId).filter(_.contains("branch")),
+        scholarRun.recordedSteps(asked.workflowId).filter(_.contains("branch")),
+        scholarly.served.sent.filter(branched) ++ ordinary.served.sent.filter(branched)
+      ) ==> (
+        Vector.empty,
+        Vector("DBOS.patch-branch-state", "branch:send"),
+        Vector.empty
+      )
+    }
+
+    test(
+      "a coding child's turn recorded before its branch was read replays on the old path, sending no branch call"
+    ) {
+      val entries = new InMemoryEntryStore
+      val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
+      def body(edge: Served)(id: grit.core.id.WorkflowId)(using grit.core.durable.Durable^) =
+        spawnedBody(
+          entries,
+          new Scripted((_, _) => Right(calling("done"))),
+          edge,
+          new Files(Map.empty),
+          coders,
+          spawnedFrom(repository)
+        )(id)
+      val before = new InMemoryDurable(unpatched = Set(TurnBranch.Patch))
+      val first = edgeAt(before, repository)
+      val ran = before.run(turn.workflowId)(body(first))
+      val again = new InMemoryDurable()
+      val second = edgeAt(again, repository)
+      val replayed = again.replay(turn.workflowId, before.history(turn.workflowId))(body(second))
+      (
+        replayed,
+        before.recordedSteps(turn.workflowId).filter(_.contains("branch")),
+        (first.sent ++ second.sent).filter(branched)
+      ) ==> (Right(ran), Vector.empty, Vector.empty)
     }
 
     test(
@@ -764,7 +895,7 @@ object TurnSpawnTests extends TestSuite {
           (result.content, result.isError)
       }
       val calls = durable.recordedSteps(turn.workflowId).filter(_.startsWith("call:0:0"))
-      (offered(provider).contains("prod"), calls, results, edge.sent) ==> (
+      (offered(provider).contains("prod"), calls, results, edge.sent.filterNot(branched)) ==> (
         true,
         Vector("call:0:0"),
         Vector(

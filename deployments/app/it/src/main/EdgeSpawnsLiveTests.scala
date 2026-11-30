@@ -12,7 +12,7 @@ import grit.core.visibility.{Integrity, Subject}
 import grit.dbos.engine.LiveEngine
 import grit.dbos.sql.TestPostgres
 import grit.models.StubModels
-import grit.turn.{Spawnable, Turn, TurnDelegate}
+import grit.turn.{Spawnable, Turn}
 
 import utest.*
 
@@ -80,11 +80,14 @@ object EdgeSpawnsLiveTests extends TestSuite {
         // The stub prices nothing, so the reply says no spend.
         (
           stood.getClass.getSimpleName,
-          TurnDelegate.answer(SubagentFixtures.coder, stood),
+          grit.core.act.Delegated.said(SubagentFixtures.coder, stood) match {
+            case Outcome.Done(text, _, _, _, _) => text
+            case other => other.toString
+          },
           pending
         ) ==> (
           "Replied",
-          Outcome.Done("The coder run replied:\n<reply>\nFixed.\n</reply>"),
+          "The coder run replied:\n<reply>\nFixed.\n</reply>",
           Vector.empty
         )
       } finally engine.close()
