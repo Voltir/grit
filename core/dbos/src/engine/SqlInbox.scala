@@ -3,6 +3,7 @@ package grit.dbos.engine
 import java.time.Instant
 import javax.sql.DataSource
 
+import scala.jdk.OptionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
@@ -54,7 +55,7 @@ import grit.core.store.{
   WentOn
 }
 import grit.core.visibility.{Integrity, Label, Subject, Visibility}
-import grit.dbos.sql.{SqlSchedules, SqlStatements}
+import grit.dbos.sql.{SqlNotices, SqlSchedules, SqlStatements}
 import grit.dbos.workflow.{Runs, Stitches, Triages, Turns}
 import grit.std.either.Traversal
 
@@ -313,6 +314,27 @@ final class SqlInbox(
     * `None` while DBOS has not heard of it, or it is queued or running. A status that cannot be
     * read is `Unavailable`, never read as the turn's end.
     */
+  /** When `turn` was enqueued, while it is queued and unstarted; `None` once it has started, or
+    * while DBOS has not heard of it. A status that cannot be read is `Unavailable`.
+    */
+  private[engine] def queued(turn: TurnRef): Either[InboxError, Option[Instant]] =
+    try {
+      Right(
+        client
+          .getWorkflowStatus(WorkflowId.value(turn.workflowId))
+          .toScala
+          .filter(_.status() == WorkflowState.ENQUEUED)
+          .flatMap(s => Option(s.createdAt()))
+      )
+    } catch { case NonFatal(e) => Left(SqlInbox.unavailable(e)) }
+
+  /** [[Recorder.run]], in a transaction of its own at maintenance's clearance. */
+  private[engine] def run(
+      origin: Origin.Work,
+      by: Account
+  ): Either[InboxError, Option[(TurnRef, SpendCap)]] =
+    inTransaction(recorder.run(origin, by))
+
   private def outcome(turn: TurnRef): Either[InboxError, Option[String]] =
     try {
       val handle = client.retrieveWorkflow[String, Exception](WorkflowId.value(turn.workflowId))
@@ -367,9 +389,19 @@ final class SqlInbox(
     SqlInbox.grantedOf(parent)
 
   def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
-    inTransaction(conversations.get(child.conversationId)).flatMap {
+    // A run of work's ending is told in this transaction, as it commits (SqlNotices.Turns).
+    inTransaction(conversations.get(child.conversationId).flatMap { found =>
+      found.map(_.origin) match {
+        case Some(Origin.Work(_, _)) =>
+          SqlNotices
+            .send(SqlNotices.Turns, SqlNotices.ended(child.workflowId, ending))
+            .map(_ => found)
+        case _ => Right(found)
+      }
+    }).flatMap {
       case Some(c) =>
         c.origin match {
+          case Origin.Work(_, _) => Right(())
           case Origin.Spawned(parent, _, _) =>
             try {
               // The topic, one per child, doubles as the idempotency key: DBOS keeps one ring.

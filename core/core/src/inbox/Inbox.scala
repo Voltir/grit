@@ -106,8 +106,10 @@ trait SpawnInbox extends caps.SharedCapability {
 
   /** Rings `child`'s parent, named by its origin, on [[SpawnInbox.topic]], that it ended as
     * `ending`, the ring's message its [[TurnEnding.word]]; once per child, however often called,
-    * the first ring's ending kept. [[InboxError.Invalid]] when `child`'s conversation is not a
-    * spawned child's; [[InboxError.NoSuchTurn]] when its parent never ran.
+    * the first ring's ending kept. A run of work's turn has no parent: its ending is told to
+    * whatever waits on that turn (an edge's status of it), and the answer is `Right`.
+    * [[InboxError.Invalid]] when `child`'s conversation is neither a spawned child's nor a run of
+    * work's; [[InboxError.NoSuchTurn]] when its parent never ran.
     */
   def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit]
 }

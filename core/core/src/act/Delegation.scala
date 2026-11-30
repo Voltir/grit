@@ -29,7 +29,7 @@ object Delegation {
   ): Either[Refused, TurnRef -> Acting] = {
     val believed = Delegation.believed(parent, brief)
     for {
-      _ <- Either.cond(believed.dominates(as.requires), (), Refused.Below(as.requires, believed))
+      _ <- below(as, believed)
       _ <- Either.cond(room.dominates(parentAt), (), Refused.Above(parentAt, room))
       _ <- working(as.tools, served)
       _ <- within(parent.allowance, as.spendCap, spent)
@@ -83,6 +83,20 @@ object Delegation {
     /** Its room is a direct message's, or a thread in one: no child is made within one. */
     case Direct(room: Place)
   }
+
+  /** What refuses a run of type `as` that no turn starts, believed at `believed`, in a process
+    * whose edges serve a coding run in `served`: `Below`, then `NotWorking`, as [[narrowed]]
+    * refuses a child; nothing else, as no parent's room, allowance or spend bounds it.
+    */
+  def unparented(
+      as: Subagent,
+      believed: Integrity,
+      served: Set[Repository]
+  ): Either[Refused, Unit] =
+    below(as, believed).flatMap(_ => working(as.tools, served))
+
+  private def below(as: Subagent, believed: Integrity): Either[Refused, Unit] =
+    Either.cond(believed.dominates(as.requires), (), Refused.Below(as.requires, believed))
 
   private def working(tools: Subagent.Tools, served: Set[Repository]): Either[Refused, Unit] =
     tools match {

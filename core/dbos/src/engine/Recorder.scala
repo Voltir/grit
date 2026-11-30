@@ -4,6 +4,7 @@ import java.time.Instant
 
 import grit.core.id.{
   AgentType,
+  ConversationId,
   EntryId,
   EntrySeq,
   Href,
@@ -234,20 +235,13 @@ private[engine] final class Recorder(
   )(using Tx^): Either[StoreError, Either[InboxError, TurnRef]] =
     for {
       known <- conversations.find(origin)
-      // Begun when its first entry is `by`'s spawn note; any other first entry has taken it.
+      // Begun when it has no entry yet, or begins with `by`'s note; anything else has taken it.
       begun <- known.fold[Either[StoreError, Boolean]](Right(true))(c =>
-        entries
-          .at(c.id, Vector(EntrySeq.First))
-          .flatMap(_.headOption match {
-            case None => Right(true)
-            case Some(first) if first.id != InboundId.of(c.id, Recorder.SpawnSource) => Right(false)
-            case Some(first) =>
-              firstOf(TurnRef(c.id, first.turnSeq))
-                .flatMap(
-                  _.fold(Right(None))((_, account) => SqlIdentities.read(account).map(Some(_)))
-                )
-                .map(_.contains(by))
-          })
+        noteOf(c.id).map {
+          case Recorder.Begun.Unbegun => true
+          case Recorder.Begun.Noted(_, wrote) => wrote.contains(by)
+          case Recorder.Begun.Otherwise => false
+        }
       )
       label <- known.fold(roomOf(origin))(c => Right(c.label))
       // Refused before its conversation is made, so a refusal records nothing.
@@ -269,6 +263,48 @@ private[engine] final class Recorder(
           )
       }
     } yield turn
+
+  /** The run of work `origin` names when its spawn note was written through `by`: its newest
+    * turn and the cap its note holds; `None` for no such conversation, one begun otherwise, or
+    * one begun through another account.
+    */
+  def run(origin: Origin.Work, by: Account)(using
+      Tx^
+  ): Either[StoreError, Option[(TurnRef, SpendCap)]] =
+    conversations.find(origin).flatMap {
+      case None => Right(None)
+      case Some(c) =>
+        noteOf(c.id).flatMap {
+          case Recorder.Begun.Noted(cap, Some(wrote)) if wrote == by =>
+            SqlStatements
+              .one("SELECT max(turn_seq) FROM grit.entries WHERE conversation_id = ?::uuid")(
+                _.setString(1, ConversationId.value(c.id))
+              )(_.getLong(1))
+              .map(_.map(newest => (TurnRef(c.id, TurnSeq(newest)), cap)))
+          case _ => Right(None)
+        }
+    }
+
+  /** How `conversation` begins, as the transaction reads it: no entry yet, a spawn note with the
+    * cap it holds and the account it was written through, or anything else.
+    */
+  private def noteOf(conversation: ConversationId)(using Tx^): Either[StoreError, Recorder.Begun] =
+    entries
+      .at(conversation, Vector(EntrySeq.First))
+      .flatMap(_.headOption match {
+        case None => Right(Recorder.Begun.Unbegun)
+        case Some(first) =>
+          first.payload match {
+            case Payload.Spawn(_, _, cap)
+                if first.id == InboundId.of(conversation, Recorder.SpawnSource) =>
+              firstOf(TurnRef(conversation, first.turnSeq))
+                .flatMap(
+                  _.fold(Right(None))((_, account) => SqlIdentities.read(account).map(Some(_)))
+                )
+                .map(Recorder.Begun.Noted(cap, _))
+            case _ => Right(Recorder.Begun.Otherwise)
+          }
+      })
 
   /** A spawned child's root recorded at `at` as [[grit.core.inbox.SpawnInbox.spawned]] says,
     * through the account that wrote its parent's first entry, believed at `believed`, and
@@ -426,6 +462,13 @@ private[dbos] object Recorder {
 
   /** The source a spawned child's root is recorded under: one root to its conversation. */
   val SpawnSource: SourceId = SourceId("spawn")
+
+  /** How a conversation begins ([[Recorder.noteOf]]). */
+  private enum Begun {
+    case Unbegun
+    case Noted(cap: SpendCap, by: Option[Account])
+    case Otherwise
+  }
 
   /** Records that the inbound entry `id` was written through `by`, with `link`, kept as a new
     * person's one account when not seen before.

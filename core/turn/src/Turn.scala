@@ -264,8 +264,9 @@ object Turn {
       )
 
   // Not a step: a rerun rings again, and the ring's key keeps one. Every turn asks; the inbox
-  // answers Invalid, ringing no one, for one whose conversation is not a spawned child's, and
-  // that answer, like a failed ring's, is dropped unlogged (SpawnInbox.returned).
+  // tells a run of work's ending to whatever waits on it, and answers Invalid, ringing no one,
+  // for one whose conversation is neither that nor a spawned child's; that answer, like a failed
+  // ring's, is dropped unlogged (SpawnInbox.returned).
   private def ring(env: TurnEnv^, turn: TurnRef, did: String): Unit = {
     val _ = env.spawns.returned(turn, TurnEnding.of(did))
   }

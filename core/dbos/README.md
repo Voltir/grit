@@ -26,7 +26,8 @@ this file holds the package order and the rules the code's signatures cannot sta
     transaction opens its own instead: the engine lock's, a desk's `LISTEN`, a watch's
     listener (`SqlWatch`), a rehearsal's.
   - The writers a watch waits on send their notices inside their transaction (`SqlNotices`),
-    so a listener hears a write only once it commits.
+    so a listener hears a write only once it commits; a run of work's turn tells its ending so
+    as it rings, and an edge's status of the run (`SqlSpawns`) waits on it among the watches.
 
   Imports nothing else in dbos.
 - **`workflow`**: DBOS behind `Durable`. `DurableWorkflow` registers every body under the fixed

@@ -1,0 +1,245 @@
+package grit.dbos.engine
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
+
+import scala.annotation.unused
+import scala.concurrent.duration.*
+
+import grit.core.act.Delegated
+import grit.core.agent.SubagentFixtures.{coder, coding, ok, subagent}
+import grit.core.agent.Subagents
+import grit.core.durable.Durable
+import grit.core.edge.{EdgeSpawns, EdgeWatch}
+import grit.core.id.{ConversationId, SourceId, TurnRef, TurnSeq, WorkflowId}
+import grit.core.identity.TestAccounts
+import grit.core.inbox.{InboxError, TurnEnding}
+import grit.core.message.Message
+import grit.core.place.{Repository, WorkName}
+import grit.core.store.Origin
+import grit.core.visibility.Integrity
+import grit.dbos.sql.TestPostgres
+
+import utest.*
+
+/** [[SqlSpawns]] on a live engine: where a run an edge starts is queued, who may read it, and how
+  * soon its status hears its turn end.
+  */
+object SqlSpawnsTests extends TestSuite {
+
+  private val ana = TestAccounts.account("task:ana-sql-spawns")
+  private val bo = TestAccounts.account("task:bo-sql-spawns")
+
+  /** `grit`, the repository [[LiveEngine.Pinned]] holds on the laptop. */
+  private val held = ok(Repository.of("grit"))
+
+  /** One coding type, `coder`, working in `repository`. */
+  private def coders(repository: Repository): Subagents =
+    ok(
+      Subagents.of(
+        Vector(ok(subagent(coder, coding.copy(repository = repository), Integrity.WritesOut)))
+      )
+    )
+
+  /** What an ended run comes to here: `Failed`, naming how it ended. */
+  private def ending(
+      child: TurnRef,
+      @unused cap: grit.core.message.SpendCap,
+      ended: TurnEnding,
+      @unused reply: grit.core.inbox.SpawnReply,
+      @unused spent: grit.core.message.Cost
+  ): Delegated = Delegated.Failed(child, TurnEnding.word(ended))
+
+  private def spawnsOn(engine: Engine^, repository: Repository): EdgeSpawns^ =
+    engine.spawns(coders(repository), Set(repository), ending)
+
+  private def run(name: String): Option[WorkName] = Some(ok(WorkName.of(name)))
+
+  private def noClose(id: WorkflowId)(using @unused d: Durable^): String = WorkflowId.value(id)
+
+  private def turnOf(id: WorkflowId): TurnRef = WorkflowId.value(id).split(':') match {
+    case Array(c, s) => TurnRef(ConversationId(c), TurnSeq(s.toLong))
+    case _ => throw new java.lang.AssertionError(s"no turn: $id")
+  }
+
+  val tests = Tests {
+    test(
+      "a run is queued on its repository machine's queue, Waiting there with its age; a rerun is the same run"
+    ) {
+      val config = TestPostgres.freshDatabase("spawns_queued")
+      val engine = LiveEngine.open(config, "test", machines = LiveEngine.Pinned)
+      try {
+        engine.launch(
+          noClose,
+          noClose,
+          noClose,
+          noClose,
+          noClose,
+          LiveEngine.Unplaced,
+          Vector.empty
+        )
+        val spawns = spawnsOn(engine, held)
+        val before = java.time.Instant.now()
+        val first = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-queued"))
+        val again = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-queued"))
+        val origin = first.fold(e => throw new java.lang.AssertionError(e), identity)
+        val stood = spawns.status(ana, origin, Duration.Zero)
+        val bound = java.time.Duration.between(before, java.time.Instant.now()).toMillis.millis
+        val (turn, aged) = stood match {
+          case Delegated.Waiting(child, waited) =>
+            (child, waited >= Duration.Zero && waited <= bound)
+          case other => throw new java.lang.AssertionError(other)
+        }
+        (
+          first == again,
+          origin.room == held.place,
+          LiveEngine.queued(config, turn.workflowId).map(q => (q._1, q._2)),
+          aged
+        ) ==> (true, true, Some(("turns-laptop", "ENQUEUED")), true)
+      } finally engine.close()
+    }
+
+    test(
+      "a name begun by a message, or through another account, is refused in the same words, never saying who holds it"
+    ) {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_taken"), "test")
+      try {
+        val spawns = spawnsOn(engine, held)
+        val said = Origin.Work(held, ok(WorkName.of("w-said")))
+        val _ = engine.inbox
+          .ingest(said, SourceId("w"), Message.User("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val _ = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", run("w-anas"))
+        (
+          spawns.start(ana, Integrity.Member, coder, "Fix it.", run("w-said")),
+          spawns.start(bo, Integrity.Member, coder, "Fix it.", run("w-anas"))
+        ) ==> (
+          Left(Delegated.Unspawned(InboxError.Taken)),
+          Left(Delegated.Unspawned(InboxError.Taken))
+        )
+      } finally engine.close()
+    }
+
+    test(
+      "a status of another's run, of none, or asked by an account no person is linked to, is Unspawned in the same words"
+    ) {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_theirs"), "test")
+      try {
+        // Bo is a person of his own, so his status is refused as not his, not as unlinked.
+        engine.jot.write(grit.core.visibility.Subject.Public)(
+          engine.principals.name(bo, "Bo")
+        ) ==> Right(())
+        val spawns = spawnsOn(engine, held)
+        val anas = spawns
+          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-theirs"))
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val none = new Origin.Work(held, ok(WorkName.of("w-none")))
+        val stranger = TestAccounts.account("task:never-seen-sql-spawns")
+        val told = Delegated.Unspawned(SqlSpawns.NoRun)
+        (
+          spawns.status(bo, anas, Duration.Zero),
+          spawns.status(ana, none, Duration.Zero),
+          spawns.status(stranger, anas, Duration.Zero)
+        ) ==> (told, told, told)
+      } finally engine.close()
+    }
+
+    test("a status waiting on a running turn answers within a second of its end, with its ending") {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_rung"), "test")
+      val began = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      try {
+        // Rings as a turn does as it ends (Turn.ring), then ends with a reply.
+        def body(id: WorkflowId)(using @unused d: Durable^): String = {
+          began.countDown()
+          release.await()
+          val _ = engine.returned(turnOf(id), TurnEnding.Answered)
+          s"${TurnEnding.Replied}: done"
+        }
+        engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
+        val spawns = spawnsOn(engine, held)
+        val origin = spawns
+          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-rung"))
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val came = new AtomicReference[(Delegated, Long)]()
+        val asking = new Thread(() => {
+          val d = spawns.status(ana, origin, 1.minute)
+          came.set((d, System.nanoTime()))
+        })
+        asking.start()
+        // Running, not queued, and waited on: its status is asleep in the watch.
+        val until = System.nanoTime() + 30.seconds.toNanos
+        val _ = began.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        while (engine.watching.waiting == 0 && System.nanoTime() < until) Thread.sleep(20)
+        val ended = System.nanoTime()
+        release.countDown()
+        asking.join(2.minutes.toMillis)
+        val (stood, at) = came.get()
+        (
+          stood match {
+            case Delegated.Failed(_, word) => word
+            case other => other.toString
+          },
+          (at - ended).nanos < 1.second
+        ) ==> (TurnEnding.word(TurnEnding.Answered), true)
+      } finally {
+        release.countDown()
+        engine.close()
+      }
+    }
+
+    test("a status whose turn ends unrung hears it at its next reread, from the workflow's end") {
+      val config = TestPostgres.freshDatabase("spawns_reread")
+      val engine = LiveEngine.open(config, "test")
+      val began = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val watch =
+        new SqlWatch(config, engine.dataSource, engine.opener, EdgeWatch.Most, reread = 2.seconds)
+      try {
+        def body(@unused id: WorkflowId)(using @unused d: Durable^): String = {
+          began.countDown()
+          release.await()
+          s"${TurnEnding.Replied}: done"
+        }
+        engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
+        val spawns = new SqlSpawns(
+          engine.sqlInbox,
+          watch,
+          engine.dataSource,
+          engine.opener,
+          engine.clock,
+          coders(held),
+          Set(held),
+          ending
+        )
+        val origin = spawns
+          .start(ana, Integrity.Member, coder, "Fix the typo.", run("w-reread"))
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val came = new AtomicReference[(Delegated, Long)]()
+        val asking = new Thread(() => {
+          val d = spawns.status(ana, origin, 1.minute)
+          came.set((d, System.nanoTime()))
+        })
+        asking.start()
+        val until = System.nanoTime() + 30.seconds.toNanos
+        val _ = began.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        while (watch.waiting == 0 && System.nanoTime() < until) Thread.sleep(20)
+        val ended = System.nanoTime()
+        release.countDown()
+        asking.join(2.minutes.toMillis)
+        val (stood, at) = came.get()
+        (
+          stood match {
+            case Delegated.Failed(_, word) => word
+            case other => other.toString
+          },
+          (at - ended).nanos < 3.seconds
+        ) ==> (TurnEnding.word(TurnEnding.Answered), true)
+      } finally {
+        release.countDown()
+        watch.close()
+        engine.close()
+      }
+    }
+  }
+}

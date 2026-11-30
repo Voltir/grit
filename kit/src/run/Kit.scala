@@ -6,12 +6,14 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 import scala.concurrent.duration.FiniteDuration
 import scala.util.control.NonFatal
 
+import grit.act.phase.Spawning
 import grit.core.clock.Clock
 import grit.core.edge.{
   Attesting,
   CatchUp,
   Console,
   EdgeRefusal,
+  EdgeSpawns,
   EdgeStores,
   PluginCommands,
   ServedEdge
@@ -509,6 +511,12 @@ object Kit {
     val report: Attesting.Report => Unit =
       reported(_, said => log.info(said), said => log.warn(said), said => log.error(said))
     val commands = link.commands(deployment.plugins)
+    // The coding runs an edge starts, served wherever the deployment hosts their repositories.
+    val spawns = link.spawns(
+      deployment.subagents,
+      deployment.hosted.map(_.cloned.repository).toSet,
+      Spawning.delegated
+    )
     // The edges first: DBOS runs what it recovers as soon as it launches, and a turn's call to a
     // place no live edge serves is answered as not served.
     Serving.open(
@@ -528,7 +536,8 @@ object Kit {
             report
           ),
           files,
-          commands
+          commands,
+          spawns
         ),
       env,
       clock,
@@ -618,7 +627,9 @@ object Kit {
                     )
                   ),
                   files,
-                  link.commands(deployment.plugins)
+                  link.commands(deployment.plugins),
+                  // A catch-up hears what was missed; it starts no runs.
+                  EdgeSpawns.Refusing
                 ),
                 env,
                 deployment.budget,
@@ -1047,8 +1058,9 @@ object Kit {
       link: Link^,
       attesting: Attesting^,
       files: Intake^,
-      commands: PluginCommands^
-  ): EdgeStores^{link, attesting, files, commands} =
+      commands: PluginCommands^,
+      spawns: EdgeSpawns^
+  ): EdgeStores^{link, attesting, files, commands, spawns} =
     EdgeStores(
       link.inbox,
       link.administration,
@@ -1066,7 +1078,8 @@ object Kit {
       files,
       commands,
       link.sessions,
-      link.watch
+      link.watch,
+      spawns
     )
 
   /** The voucher an edge attesting as `attester` records through: of [[trustOf]]'s realms and

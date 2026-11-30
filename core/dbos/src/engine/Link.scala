@@ -81,6 +81,22 @@ trait Link extends Console, Desks { self: Stores^ =>
   /** What an edge waits on in the store for the people it serves; closed with the link. */
   val watch: grit.core.edge.EdgeWatch
 
+  /** The coding runs an edge starts for the people it serves (ADR 0068): of the types
+    * `subagents` declares, in the repositories among `hosted`, a run's status waiting among
+    * [[watch]]'s watches; what an ended run comes to is `delegated`'s.
+    */
+  def spawns(
+      subagents: grit.core.agent.Subagents,
+      hosted: Set[grit.core.place.Repository],
+      delegated: (
+          TurnRef,
+          grit.core.message.SpendCap,
+          grit.core.inbox.TurnEnding,
+          grit.core.inbox.SpawnReply,
+          grit.core.message.Cost
+      ) -> grit.core.act.Delegated
+  ): grit.core.edge.EdgeSpawns^
+
   /** Waits for `turn` to finish and returns its workflow's output. A turn that threw
     * rethrows here.
     */
@@ -265,6 +281,19 @@ private[engine] abstract class Linked(
     )
 
   val inbox: Inbox = sqlInbox
+
+  def spawns(
+      subagents: grit.core.agent.Subagents,
+      hosted: Set[grit.core.place.Repository],
+      delegated: (
+          TurnRef,
+          grit.core.message.SpendCap,
+          grit.core.inbox.TurnEnding,
+          grit.core.inbox.SpawnReply,
+          grit.core.message.Cost
+      ) -> grit.core.act.Delegated
+  ): grit.core.edge.EdgeSpawns^ =
+    new SqlSpawns(sqlInbox, watching, dataSource, opener, clock, subagents, hosted, delegated)
 
   /** The desks opened through this link: [[closeLinked]] closes them. */
   private val desks = new java.util.concurrent.ConcurrentLinkedQueue[AutoCloseable]()

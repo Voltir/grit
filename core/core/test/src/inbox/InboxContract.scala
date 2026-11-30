@@ -1444,6 +1444,34 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
+      "a run of work's turn ending is told, ringing no parent; a conversation neither spawned nor a run of work's is Invalid"
+    ) {
+      withInbox(Uncapped) { (inbox, store) =>
+        val ana = TestAccounts.account("task:ana-told-run")
+        val run = store.spawns
+          .spawned(
+            InboxContract.work("told_run", "w-told"),
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val asked = inbox
+          .ingest(Origin.Task("inbox", "told-run"), SourceId("p"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        (
+          store.spawns.returned(run, TurnEnding.Answered),
+          store.spawns.returned(asked, TurnEnding.Answered)
+        ) ==> (
+          Right(()),
+          Left(InboxError.Invalid("only a spawned child returns to a parent"))
+        )
+      }
+    }
+
+    test(
       "a run of work is refused OverCap once the day's spend reaches the cap, recording nothing"
     ) {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)

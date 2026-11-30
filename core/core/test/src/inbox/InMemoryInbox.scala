@@ -763,6 +763,7 @@ final class InMemoryInbox(
             if (!returns.exists(_._2 == child)) returns = returns :+ (parent, child, ending)
             Right(())
           }
+        case Some(Conversation(_, Origin.Work(_, _), _, _, _)) => Right(())
         case _ => Left(InboxError.Invalid("only a spawned child returns to a parent"))
       }
 

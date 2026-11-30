@@ -1,7 +1,7 @@
 package grit.dbos.engine
 
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
-import java.util.concurrent.{ConcurrentHashMap, Semaphore, TimeUnit}
+import java.util.concurrent.{ConcurrentHashMap, ConcurrentLinkedQueue, Semaphore, TimeUnit}
 import javax.sql.DataSource
 
 import scala.annotation.tailrec
@@ -20,22 +20,32 @@ import grit.dbos.sql.{DbConfig, Opener, SqlAsking, SqlNotices, SqlWatched}
   * its own thread, read-only and rolled back, as its asker ([[SqlAsking]]). A watch registers
   * before its first read, and the listener rings every watch each time it begins listening, so
   * no commit after a watch begins goes unread. While the listener is down a watch reads again
-  * every [[SqlWatch.Reread]]; it reconnects after [[SqlWatch.FirstBackoff]], doubling to at most
-  * [[SqlWatch.LongestBackoff]]. Closing lapses every watch under way. At most `most` watches
-  * run at once.
+  * every `reread` ([[SqlWatch.Reread]] unless a test sets it); it reconnects after
+  * [[SqlWatch.FirstBackoff]], doubling to at most [[SqlWatch.LongestBackoff]]. Closing lapses
+  * every watch under way. At most `most` watches run at once, [[waited]]'s among them.
   */
 final class SqlWatch private[dbos] (
     config: DbConfig,
     dataSource: DataSource,
     opener: Opener,
-    most: Int = EdgeWatch.Most
+    most: Int = EdgeWatch.Most,
+    reread: FiniteDuration = SqlWatch.Reread
 ) extends EdgeWatch,
       AutoCloseable {
 
-  /** A watch under way: which notices may meet it, and the bell the listener rings. */
+  /** A watch under way: which notices may meet it, what it heard of them since it last read, and
+    * the bell the listener rings.
+    */
   private final class Waiter(val hears: SqlNotices.Heard -> Boolean) {
     val bell = new Semaphore(0)
+    private val heard = new ConcurrentLinkedQueue[SqlNotices.Heard]()
     def ring(): Unit = bell.release()
+    def hear(notice: SqlNotices.Heard): Unit = {
+      val _ = heard.add(notice)
+      ring()
+    }
+    def taken(): Vector[SqlNotices.Heard] =
+      Iterator.continually(Option(heard.poll())).takeWhile(_.nonEmpty).flatten.toVector
   }
 
   private val waiters = ConcurrentHashMap.newKeySet[Waiter]()
@@ -62,17 +72,35 @@ final class SqlWatch private[dbos] (
       what: WatchFor,
       within: FiniteDuration
   ): Either[WatchError, Watched] =
+    waited(SqlWatch.hears(what), EdgeWatch.bounded(within), rereading = false)(
+      Left(WatchError.Busy)
+    )(_ => read(by, room, what)).map(_.getOrElse(Watched.Lapsed))
+
+  /** Waits until `read`, given the notices `hears` admits that committed since it last read
+    * (none at its first read), answers something, or `within` passes: what it answered, `None`
+    * once it lapsed or this was closed, or its failure at once. It reads at once, then each time
+    * such a notice commits, each time the listener begins listening, and every `reread` while the
+    * listener is down, or always when `rereading`. `busy` instead, unwaited, when `most` waits are
+    * under way.
+    */
+  private[dbos] def waited[E, A](
+      hears: SqlNotices.Heard -> Boolean,
+      within: FiniteDuration,
+      rereading: Boolean
+  )(busy: => Either[E, Option[A]])(
+      read: Vector[SqlNotices.Heard] => Either[E, Option[A]]
+  ): Either[E, Option[A]] =
     if (under.incrementAndGet() > most) {
       under.decrementAndGet()
-      Left(WatchError.Busy)
+      busy
     } else
       try {
-        val waiter = new Waiter(SqlWatch.hears(what))
+        val waiter = new Waiter(hears)
         waiters.add(waiter)
         try {
           if (started.compareAndSet(false, true)) listener.start()
-          val deadline = SqlWatch.monotonic() + EdgeWatch.bounded(within).toNanos
-          watching(waiter, by, room, what, deadline)
+          val deadline = SqlWatch.monotonic() + within.toNanos
+          watching(waiter, rereading, deadline, read)
         } finally waiters.remove(waiter)
       } finally {
         val _ = under.decrementAndGet()
@@ -86,22 +114,21 @@ final class SqlWatch private[dbos] (
     }
 
   @tailrec
-  private def watching(
+  private def watching[E, A](
       waiter: Waiter,
-      by: Account,
-      room: Place,
-      what: WatchFor,
-      deadline: Long
-  ): Either[WatchError, Watched] = {
+      rereading: Boolean,
+      deadline: Long,
+      read: Vector[SqlNotices.Heard] => Either[E, Option[A]]
+  ): Either[E, Option[A]] = {
     waiter.bell.drainPermits()
-    read(by, room, what) match {
+    read(waiter.taken()) match {
       case Left(e) => Left(e)
-      case Right(Some(met)) => Right(met)
+      case Right(Some(met)) => Right(Some(met))
       case Right(None) =>
         val left = deadline - SqlWatch.monotonic()
-        if (left <= 0 || closed.get) Right(Watched.Lapsed)
+        if (left <= 0 || closed.get) Right(None)
         else {
-          val wait = if (up.get) left else left.min(SqlWatch.Reread.toNanos)
+          val wait = if (up.get && !rereading) left else left.min(reread.toNanos)
           val rung =
             try {
               asleep.incrementAndGet()
@@ -111,8 +138,8 @@ final class SqlWatch private[dbos] (
             finally {
               val _ = asleep.decrementAndGet()
             }
-          if (!rung || closed.get) Right(Watched.Lapsed)
-          else watching(waiter, by, room, what, deadline)
+          if (!rung || closed.get) Right(None)
+          else watching(waiter, rereading, deadline, read)
         }
     }
   }
@@ -134,13 +161,16 @@ final class SqlWatch private[dbos] (
     while (!closed.get) {
       try {
         Using.resource(config.connect(SqlWatch.ApplicationName)) { conn =>
-          SqlNotices.listen(conn, Vector(SqlNotices.Documents, SqlNotices.Sessions))
+          SqlNotices.listen(
+            conn,
+            Vector(SqlNotices.Documents, SqlNotices.Sessions, SqlNotices.Turns)
+          )
           up.set(true)
           backoff = SqlWatch.FirstBackoff
           waiters.forEach(_.ring())
           while (!closed.get) {
             val heard = SqlNotices.drain(conn, SqlWatch.Drain)
-            if (heard.nonEmpty) waiters.forEach(w => if (heard.exists(w.hears)) w.ring())
+            if (heard.nonEmpty) waiters.forEach(w => heard.filter(w.hears).foreach(w.hear))
           }
         }
       } catch { case NonFatal(_) => () }

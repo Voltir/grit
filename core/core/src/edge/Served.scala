@@ -23,8 +23,8 @@ import grit.core.visibility.Compartment
   * hosts tools in, `attesting`, through which its source says who the accounts of the realms
   * its attester answers for are, `files`, the file area it keeps the files it fetches in
   * (ADR 0045), `commands`, the plugins' commands it runs (ADR 0053), `sessions`, where it
-  * records the working sessions of the harness it serves (ADR 0050), and `watch`, what it waits
-  * on in the store for them (ADR 0051).
+  * records the working sessions of the harness it serves (ADR 0050), `watch`, what it waits on in
+  * the store for them (ADR 0051), and `spawns`, the coding runs it starts for them (ADR 0068).
   */
 final case class EdgeStores(
     inbox: Inbox,
@@ -43,7 +43,8 @@ final case class EdgeStores(
     files: Intake,
     commands: PluginCommands = PluginCommands.None,
     sessions: EdgeSessions = EdgeSessions.Refusing,
-    watch: EdgeWatch = EdgeWatch.Refusing
+    watch: EdgeWatch = EdgeWatch.Refusing,
+    spawns: EdgeSpawns = EdgeSpawns.Refusing
 )
 
 // Kept here by alias, not `export`: through an exported opaque type, a lambda's result is

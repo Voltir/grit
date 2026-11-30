@@ -5,7 +5,8 @@ import java.sql.Connection
 import scala.concurrent.duration.FiniteDuration
 import scala.util.Using
 
-import grit.core.id.{DocKey, PluginName}
+import grit.core.id.{DocKey, PluginName, WorkflowId}
+import grit.core.inbox.TurnEnding
 import grit.core.store.{StoreError, Tx}
 
 import org.postgresql.PGConnection
@@ -28,6 +29,23 @@ private[dbos] object SqlNotices {
     * per transaction.
     */
   val Sessions = "grit_sessions"
+
+  /** The channel a run of work's turn ending is told on as its ring's transaction commits, the
+    * payload `<workflow id> <ending>` ([[ended]]).
+    */
+  val Turns = "grit_turns"
+
+  def ended(turn: WorkflowId, ending: TurnEnding): String =
+    s"${WorkflowId.value(turn)} ${TurnEnding.word(ending)}"
+
+  /** How `turn` ended, as a notice on [[Turns]] told it; `None` for any other notice. */
+  def endingOf(turn: WorkflowId, heard: Heard): Option[TurnEnding] =
+    if (heard.channel != Turns) None
+    else
+      heard.payload.split(' ') match {
+        case Array(id, word) if id == WorkflowId.value(turn) => TurnEnding.read(word)
+        case _ => None
+      }
 
   /** A notice a listener heard: its `channel` and `payload`. */
   final case class Heard(channel: String, payload: String)
