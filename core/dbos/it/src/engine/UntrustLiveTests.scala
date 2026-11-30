@@ -96,8 +96,8 @@ object UntrustLiveTests extends TestSuite {
         Right(
           Vector(
             Linking.Unlinked(a, pA, Internal, Label.Public),
-            Linking.Standing(a, Membership.None, Internal, Label.Public),
-            Linking.Standing(b, Membership.None, Internal, Label.Public)
+            Linking.Attested(a, Membership.None, Internal, Label.Public),
+            Linking.Attested(b, Membership.None, Internal, Label.Public)
           )
         ),
         Vector(
@@ -125,7 +125,7 @@ object UntrustLiveTests extends TestSuite {
         Right(
           Vector(
             Linking.Unlinked(d, pD, Label.Public, Label.Public),
-            Linking.Standing(d, Membership.None, Label.Public, Label.Public)
+            Linking.Attested(d, Membership.None, Label.Public, Label.Public)
           )
         ),
         Vector(

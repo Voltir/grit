@@ -137,7 +137,7 @@ final class InMemoryVoucher(
           Linking.Linked(account, to, wasCleared, nowCleared)
         ),
         Option.when(was.membership != now.membership)(
-          Linking.Standing(account, now.membership, wasCleared, nowCleared)
+          Linking.Attested(account, now.membership, wasCleared, nowCleared)
         )
       ).flatten
     }

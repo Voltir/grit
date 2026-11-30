@@ -252,7 +252,7 @@ object AttestingLiveTests extends TestSuite {
       val look = checks.round(source)
       val after = (source.listed, Vector(a, b, gone).map(recent), attestation(gone))
       val reported = said(reports).collect {
-        case Attesting.Report.Changed(Linking.Standing(account, member, _, _)) => (account, member)
+        case Attesting.Report.Changed(Linking.Attested(account, member, _, _)) => (account, member)
       }
       val next = (checks.round(source), source.listed)
       (idle, look, after, reported, next) ==> (

@@ -24,9 +24,9 @@ object LinkingTests extends TestSuite {
 
     test("a standing names its account, what its realm attests it, and the clearances") {
       (
-        Linking.Standing(slack, Membership.Full, Label.Public, TestLabels.Trial).message,
-        Linking.Standing(slack, Membership.Automated, Label.Public, Label.Public).message,
-        Linking.Standing(slack, Membership.None, TestLabels.Trial, Label.Public).message
+        Linking.Attested(slack, Membership.Full, Label.Public, TestLabels.Trial).message,
+        Linking.Attested(slack, Membership.Automated, Label.Public, Label.Public).message,
+        Linking.Attested(slack, Membership.None, TestLabels.Trial, Label.Public).message
       ) ==> (
         "slack:T1/U1 is a full member of its realm: public -> public+trial",
         "slack:T1/U1 is a program its realm installed: public -> public",

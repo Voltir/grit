@@ -111,7 +111,7 @@ object VouchingLiveTests extends TestSuite {
       (said, whom(a), homeOf(a), people(config) - before) ==> (
         Vector(
           Linking.Linked(a, pE, Label.Public, Internal),
-          Linking.Standing(a, Membership.Full, Label.Public, Internal)
+          Linking.Attested(a, Membership.Full, Label.Public, Internal)
         ),
         PrincipalId.value(pE),
         home,
@@ -123,7 +123,7 @@ object VouchingLiveTests extends TestSuite {
       val a = TestAccounts.account("slack:T1/U-unseen")
       val said = vouch(a, Standing.Full(None))
       (said, held(homeOf(a)), attestation(a)) ==> (
-        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal)),
+        Vector(Linking.Attested(a, Membership.Full, Label.Public, Internal)),
         Vector(s"${Account.written(a)}:false"),
         Vector(Vector("", "full"))
       )
@@ -189,7 +189,7 @@ object VouchingLiveTests extends TestSuite {
         rows("SELECT count(*) FROM grit.emails WHERE email LIKE '%other.org'").flatten
       ) ==> (
         Vector(
-          Linking.Standing(a, Membership.Full, Label.Public, Internal),
+          Linking.Attested(a, Membership.Full, Label.Public, Internal),
           Linking.Unclaimed(a)
         ),
         Vector(Vector("", "full")),
@@ -213,7 +213,7 @@ object VouchingLiveTests extends TestSuite {
         rows("SELECT count(*) FROM grit.emails")(using unclaimed).flatten,
         opened
       ) ==> (
-        Vector(Linking.Standing(a, Membership.Full, Label.Public, Internal), Linking.Unclaimed(a)),
+        Vector(Linking.Attested(a, Membership.Full, Label.Public, Internal), Linking.Unclaimed(a)),
         true,
         true,
         Vector("0"),
@@ -233,7 +233,7 @@ object VouchingLiveTests extends TestSuite {
       (linked, moved, whom(named), whom(a)) ==> (
         Vector(
           Linking.Linked(a, pE1, Label.Public, Confidential),
-          Linking.Standing(a, Membership.Full, Label.Public, Confidential)
+          Linking.Attested(a, Membership.Full, Label.Public, Confidential)
         ),
         Vector(
           Linking.Unlinked(a, pE1, Confidential, Label.Public),
@@ -260,7 +260,7 @@ object VouchingLiveTests extends TestSuite {
       (outside, whom(a), attestation(a), noEmail, attestation(c)) ==> (
         Vector(
           Linking.Unlinked(a, pE, Internal, Label.Public),
-          Linking.Standing(a, Membership.None, Internal, Label.Public)
+          Linking.Attested(a, Membership.None, Internal, Label.Public)
         ),
         home,
         Vector(Vector("", "none")),
@@ -382,9 +382,9 @@ object VouchingLiveTests extends TestSuite {
         opensAt(turn, "14.0", Label.Public)
       ) ==> (
         true,
-        Vector(Linking.Standing(u, Membership.Full, Label.Public, Internal)),
+        Vector(Linking.Attested(u, Membership.Full, Label.Public, Internal)),
         true,
-        Vector(Linking.Standing(u, Membership.None, Internal, Label.Public)),
+        Vector(Linking.Attested(u, Membership.None, Internal, Label.Public)),
         true
       )
     }

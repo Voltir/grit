@@ -15,7 +15,6 @@ enum Standing {
     */
   case Outside
 
-  /** What the realm attests the account by saying this. */
   def membership: Membership = this match {
     case Full(_) => Membership.Full
     case Automated => Membership.Automated
@@ -23,8 +22,8 @@ enum Standing {
   }
 }
 
-/** What a trusted realm attests an account: a full member, a program it installed, or neither.
-  * Ordered by how far it is believed: `None`, then `Automated`, then `Full`.
+/** What a trusted realm attests an account, ordered by how far it is believed: its cases in
+  * declaration order.
   */
 enum Membership {
   case None, Automated, Full

@@ -26,9 +26,7 @@ enum Principal {
   /** A person, and their accounts, as the store resolved them. */
   case Person(id: PrincipalId, accounts: Set[Held])
 
-  /** Whether a trusted realm vouches this a full member, through any account: what clearance
-    * and authority read.
-    */
+  /** Whether a trusted realm vouches this a full member, through any account. */
   def vouched: Boolean = attested == Membership.Full
 
   /** The highest membership a trusted realm attests of any of its accounts, `None` for grit:

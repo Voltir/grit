@@ -26,7 +26,7 @@ object ReportedTests extends TestSuite {
     test("a change is information") {
       levels(
         Attesting.Report.Changed(
-          Linking.Standing(account, Membership.None, Label.Public, Label.Public)
+          Linking.Attested(account, Membership.None, Label.Public, Label.Public)
         )
       ) ==> (
         Vector(

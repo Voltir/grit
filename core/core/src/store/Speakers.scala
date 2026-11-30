@@ -5,9 +5,8 @@ import grit.core.identity.Membership
 
 /** Who wrote inbound entries, by the name each one's account goes by, and the link each was
   * recorded with when its edge gave one ([[Principals]]): what a window needs to say whose a
-  * person's message is and where to open it. An entry not among them has neither. A program a
-  * trusted realm attests its realm installed is named with [[AppMark]] after its name; one no
-  * trusted realm attests is named as its account is.
+  * person's message is and where to open it, each name as [[Speakers.naming]] gives it. An
+  * entry not among them has neither.
   */
 opaque type Speakers = (Map[EntryId, String], Map[EntryId, Href])
 
@@ -16,8 +15,8 @@ object Speakers {
   /** What follows a program's name wherever a window names it. */
   val AppMark: String = "(an app)"
 
-  /** The name a window gives an author whose account goes by `name` and is attested
-    * `membership` now.
+  /** The name a window gives an author whose account goes by `name`: followed by [[AppMark]]
+    * when a trusted realm attests it a program it installed, else `name` as it is.
     */
   def naming(name: String, membership: Membership): String = membership match {
     case Membership.Automated => s"$name $AppMark"
@@ -40,7 +39,7 @@ object Speakers {
     /** The link `entry` was recorded with, if its edge gave one. */
     def link(entry: EntryId): Option[Href] = s._2.get(entry)
 
-    /** The union; an entry named or linked by both is one recorded message, so they agree. */
+    /** The union; on a clash, `other`'s name or link wins. */
     def ++(other: Speakers): Speakers = (s._1 ++ other._1, s._2 ++ other._2)
   }
 }

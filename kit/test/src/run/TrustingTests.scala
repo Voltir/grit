@@ -21,7 +21,7 @@ object TrustingTests extends TestSuite {
   private val account = TestAccounts.account("slack:T0123/U1")
   private val ended: Vector[Linking] = Vector(
     Linking.Unlinked(account, TestPrincipalIds.stored("p1"), Label.Public, Label.Public),
-    Linking.Standing(account, Membership.None, Label.Public, Label.Public)
+    Linking.Attested(account, Membership.None, Label.Public, Label.Public)
   )
 
   /** What [[Kit.trusted]] said at info and at warn, untrusting with `untrust`, and its result. */

@@ -118,9 +118,7 @@ object Explanation {
     given Ordering[Namespace] = Ordering.String
   }
 
-  /** An account as a room may be told of it: its kind, how it is its person's, and what a
-    * trusted realm attests it.
-    */
+  /** An account as a room may be told of it. */
   final case class Shown(namespace: Namespace, evidence: Evidence, membership: Membership)
 
   /** `group`, granted `label`, which the asker is in through an account of each kind in

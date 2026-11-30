@@ -134,9 +134,7 @@ private[dbos] final class SqlVoucher(
       }.map(_ => ())
     } yield ()
 
-  /** `account`'s attestation made `kept` and `membership`, answered now; what it held before, if
-    * anything, and what it holds now.
-    */
+  /** `account`'s attestation made `kept` and `membership`, answered now. */
   private def recorded(account: Account, kept: Option[Email], membership: Membership)(using
       tx: Tx^
   ): Either[StoreError, Row] =
@@ -185,7 +183,7 @@ private[dbos] final class SqlVoucher(
           Linking.Linked(account, PrincipalIds.stored(to), wasCleared, nowCleared)
         ),
         Option.when(was.membership != row.now.membership)(
-          Linking.Standing(account, row.now.membership, wasCleared, nowCleared)
+          Linking.Attested(account, row.now.membership, wasCleared, nowCleared)
         )
       ).flatten
     }
@@ -198,25 +196,19 @@ private[dbos] final class SqlVoucher(
     was.email match {
       case Some(e) =>
         many(
-          s"""SELECT e.principal_id, $HeldColumn
-             |  FROM grit.emails e
-             |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership))
-             |                       AS held
-             |                      FROM grit.links n
-             |                     WHERE n.principal_id = e.principal_id AND n.account <> ?) h
-             |    ON true
-             | WHERE e.email = ?""".stripMargin
-        ) { ps =>
-          ps.setString(1, SqlIdentities.written(account))
-          ps.setString(2, e)
-        }(rs => (rs.getString(1), rs.getString(2))).flatMap(person(account, was))
+          s"""SELECT e.principal_id, ${held("e.principal_id")}
+             |  FROM grit.emails e WHERE e.email = ?""".stripMargin
+        )(_.setString(1, e))(rs => (rs.getString(1), rs.getString(2)))
+          .flatMap(person(account, was))
       case None =>
         many("SELECT home, '[]' FROM grit.identities WHERE account = ?")(
           _.setString(1, SqlIdentities.written(account))
         )(rs => (rs.getString(1), rs.getString(2))).flatMap(person(account, was))
     }
 
-  /** The person the first of `rows` names, holding its accounts and `account` as `was` says. */
+  /** The person the first of `rows` names, holding its other accounts and `account` as `was`
+    * says.
+    */
   private def person(account: Account, was: Said)(
       rows: Vector[(String, String)]
   ): Either[StoreError, Principal] =
@@ -227,7 +219,7 @@ private[dbos] final class SqlVoucher(
         case Principal.Person(id, held) =>
           Principal.Person(
             id,
-            held + Held(
+            held.filterNot(_.account == account) + Held(
               account,
               if (was.email.isDefined) Evidence.Vouched else Evidence.Home,
               was.membership
@@ -239,13 +231,8 @@ private[dbos] final class SqlVoucher(
   /** Whom `account` is now, as `grit.links` says, with every account they hold. */
   private def now(account: Account)(using tx: Tx^): Either[StoreError, Principal] =
     many(
-      s"""SELECT l.principal_id, $HeldColumn
-         |  FROM grit.links l
-         |  LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_array(n.account, n.vouched, n.membership))
-         |                       AS held
-         |                      FROM grit.links n WHERE n.principal_id = l.principal_id) h
-         |    ON true
-         | WHERE l.account = ?""".stripMargin
+      s"""SELECT l.principal_id, ${held("l.principal_id")}
+         |  FROM grit.links l WHERE l.account = ?""".stripMargin
     )(_.setString(1, SqlIdentities.written(account)))(rs => (rs.getString(1), rs.getString(2)))
       .flatMap(
         _.headOption
@@ -280,8 +267,10 @@ private object SqlVoucher {
   val Ago: String =
     "greatest(0, (extract(epoch FROM now() - grit.attestations.seen_at) * 1000000)::bigint)"
 
-  /** The held accounts' JSON column, an empty array for none. */
-  val HeldColumn: String = "coalesce(h.held, '[]'::jsonb)::text"
+  /** [[SqlIdentities.heldOf]] the principal whose id the SQL expression `id` gives, `[]` for
+    * none.
+    */
+  def held(id: String): String = s"coalesce(${SqlIdentities.heldOf(id)}, '[]')"
 
   /** `prefix` matched literally by `LIKE … ESCAPE '\'`. */
   def escaped(prefix: String): String =

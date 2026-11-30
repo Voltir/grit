@@ -17,7 +17,7 @@ enum Linking {
   case Unlinked(account: Account, person: PrincipalId, was: Label, now: Label)
 
   /** Its realm now attests `account` `membership`, where it attested another. */
-  case Standing(account: Account, membership: Membership, was: Label, now: Label)
+  case Attested(account: Account, membership: Membership, was: Label, now: Label)
 
   /** No realm the voucher holds holds `account`: nothing was recorded. */
   case Outside(account: Account)
@@ -31,7 +31,7 @@ enum Linking {
       s"${Account.written(account)} linked to ${PrincipalId.value(person)}: ${Linking.change(was, now)}"
     case Unlinked(account, person, was, now) =>
       s"${Account.written(account)} unlinked from ${PrincipalId.value(person)}: ${Linking.change(was, now)}"
-    case Standing(account, membership, was, now) =>
+    case Attested(account, membership, was, now) =>
       val is = membership match {
         case Membership.Full => "a full member of its realm"
         case Membership.Automated => "a program its realm installed"

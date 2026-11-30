@@ -18,7 +18,7 @@ object AttestingTests extends TestSuite {
   val tests = Tests {
     test("a change's line is its linking's own") {
       Attesting.Report
-        .Changed(Linking.Standing(account, Membership.Full, Label.Public, TestLabels.Trial))
+        .Changed(Linking.Attested(account, Membership.Full, Label.Public, TestLabels.Trial))
         .message ==> "slack:T1/U1 is a full member of its realm: public -> public+trial"
     }
 

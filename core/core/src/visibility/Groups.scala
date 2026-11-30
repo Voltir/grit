@@ -47,10 +47,3 @@ final case class Grant(group: GroupName, label: DeclaredLabel)
   * stewards.
   */
 final case class Steward(compartment: Compartment, group: GroupName)
-
-/** Which groups an account is in, as one source knows it: the declared groups are one; an
-  * edge's (a workspace's user groups) another.
-  */
-trait Memberships extends caps.Pure {
-  def groups(account: Account): Set[GroupName]
-}

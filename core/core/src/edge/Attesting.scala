@@ -94,9 +94,8 @@ final class Attesting(voucher: Voucher, jot: Jot, report: Attesting.Report => Un
     * `source` answers when asked about it alone ([[RealmSource.ask]]; one it cannot be asked
     * about is reported and keeps what was said before), in the order of their spelling; an
     * account listed but never seen is not recorded. When `source` cannot list a realm, nothing
-    * of it is recorded, and its due
-    * accounts are reported, with an alarm when any has gone unanswered `2 × Due` or more, or
-    * never; the next look asks again. How many accounts it recorded; a store failure stops the
+    * of it is recorded, and its due accounts are reported, with an alarm when any has gone
+    * unanswered `2 × Due` or more, or never; the next look asks again. How many accounts it recorded; a store failure stops the
     * look, keeping what it recorded before.
     */
   def round(source: RealmSource^): Either[StoreError, Int] =
