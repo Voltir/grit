@@ -1,6 +1,6 @@
 # 0062. An outside harness reaches a deployment over HTTP through an edge that writes no files, each request from a caller and each machine named by its credential
 
-Status: accepted (2026-11-13); revised (2026-11-14)
+Status: accepted (2026-11-13); revised (2026-11-30)
 
 Context: a coding harness beside grit (one that edits code on a machine or in a sandbox) runs a
 deployment's plugin commands, calls them as MCP tools, and waits on the store for what another
@@ -69,6 +69,11 @@ Decision:
   reaches the script as its argument, never as a path into another repository.
 - **Serve writes no files.** A join writes the harness's files in the person's checkout, never
   the edge.
+- **The edge starts coding runs** for its callers (`EdgeSpawns`, ADR 0068): `/mcp`'s `delegate`
+  starts one of a declared coding type and answers `<repository>/<run>` at once, and
+  `delegate_status` waits a bounded time for how it stands. Both are refused below member; a run
+  is started as its caller, at the caller's integrity. The run's turns hold its conversation, not
+  the edge, and its status is read as the caller's person reads the run's room.
 
 Consequences:
 
@@ -89,5 +94,7 @@ Consequences:
   refuse a plain `http://` address beyond loopback. With a credential it checks the file is the
   person's alone and the edge takes it, keeps it off every command line, and sends it only to
   the edge it was joined to.
+- What grit believes a run's reply at is not carried over MCP: the harness weighs it as any
+  tool's result.
 - Enforced by the law (`commands-names-core-edge-and-mcp-wire`, `claudecode-names-core-alone`),
   `CommandsEdge.of`'s refusals, `HostsTests`, `CallersTests` and the sessions contract.
