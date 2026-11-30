@@ -214,7 +214,7 @@ abstract class SlackContract extends TestSuite {
     }
 
     test(
-      "bot: an app's bot with no bot user names none, one with a bot user names it, each with the name it posts under; no such bot is Refused(bot_not_found)"
+      "bot: an app's bot as bots.info reads it; no such bot is Refused(bot_not_found)"
     ) {
       withSlack() { slack =>
         (slack.bot(Webhook), slack.bot(OwnBot), slack.bot(NoBot)) ==> (

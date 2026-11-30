@@ -79,6 +79,10 @@ final class InMemoryVoucher(
   def known(account: Account): Option[Principal] =
     Option.when(account == Account.Grit || homes.contains(account))(principal(account))
 
+  /** What `account`'s realm attests it now; `None` when never answered for. */
+  def membership(account: Account): Membership =
+    attested.get(account).fold(Membership.None)(_.membership)
+
   /** Arranges `account`'s last answer as given `ago` before now; nothing when it has none. */
   def aged(account: Account, ago: FiniteDuration): Unit =
     attested.get(account).foreach(s => attested = attested.updated(account, s.copy(ago = ago)))

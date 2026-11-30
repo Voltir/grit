@@ -31,9 +31,9 @@ import grit.kit.run.Launch
 import grit.models.{StubClassifier, StubModels}
 import grit.prose.markdown.Markdown
 import grit.remind.Reminders
-import grit.slack.client.{FakeSlack, Self}
+import grit.slack.client.FakeSlack
 import grit.slack.edge.{SlackAccounts, SlackEdge}
-import grit.slack.event.{BotId, Payloads, TeamId, Ts, UserId}
+import grit.slack.event.{Payloads, TeamId, Ts}
 import grit.slack.text.RichText
 import grit.turn.{Turn, TurnLoop}
 
@@ -173,12 +173,7 @@ object ReminderLiveTests extends TestSuite {
   private def edge(engine: Engine^, slack: FakeSlack^): SlackEdge^ =
     new SlackEdge(
       slack,
-      Self(
-        TeamId(Team),
-        UserId(Bot),
-        BotId(OwnBot),
-        grit.core.id.Href.of("https://acme.slack.com/")
-      ),
+      FakeSlack.Me,
       EdgeStores(
         engine.inbox,
         engine.administration,

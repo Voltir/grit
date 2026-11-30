@@ -17,7 +17,7 @@ import grit.core.id.{
   TurnSeq,
   WorkflowId
 }
-import grit.core.identity.{Account, Principal, TestAccounts}
+import grit.core.identity.{Account, Membership, Principal, TestAccounts}
 import grit.core.job.{InFlight, InMemorySchedules, LastRun, Slot, Starting}
 import grit.core.message.{AssistantBlock, Cost, Message, SpendCap, Tokens, Usage}
 import grit.core.occasion.{Occasion, OccasionKey}
@@ -808,13 +808,15 @@ final class InMemoryInbox(
 object InMemoryInbox {
 
   /** Empty in-memory stores, under `visibility`, taking an account's person to be as `person`
-    * says, reading what `records` holds of rooms and groups.
+    * says and what a trusted realm attests it as `membership` says, reading what `records`
+    * holds of rooms and groups.
     */
   def fresh(
       budget: Budget = Budget(java.time.ZoneOffset.UTC, None),
       visibility: Visibility = Visibility.Shipped,
       person: Account -> Principal = TestAccounts.principal,
-      records: InMemoryRecorded = new InMemoryRecorded()
+      records: InMemoryRecorded = new InMemoryRecorded(),
+      membership: Account -> Membership = _ => Membership.None
   ): InMemoryInbox = {
     val conversations = new InMemoryConversationStore
     new InMemoryInbox(
@@ -822,7 +824,7 @@ object InMemoryInbox {
       new InMemoryEntryStore(room =
         Some(id => conversations.all.find(_.id == id).map(_.origin.room))
       ),
-      new InMemoryPrincipals,
+      new InMemoryPrincipals(membership),
       new InMemoryUsageLedger,
       budget,
       visibility,

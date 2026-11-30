@@ -82,25 +82,25 @@ object AuthorityTests extends TestSuite {
             compartments,
             ownGroups
           )
+          .map(_.change),
+        // A program its realm installed is believed at member, but not vouched.
+        Authority
+          .decide(
+            raise,
+            person(Membership.Automated),
+            Some(RoomAccess.Invited),
+            false,
+            Set.empty,
+            compartments,
+            ownGroups
+          )
           .map(_.change)
-      ) ==> (Right(raise), Left(Refusal.NotVouched), Left(Refusal.NotVouched))
-    }
-
-    test(
-      "a program its realm installed is not vouched: it may not raise a label, even one free to a full member"
-    ) {
-      val raise = relabel(at(Level.Internal, trial), at(Level.Confidential, trial, acme))
-      Authority
-        .decide(
-          raise,
-          person(Membership.Automated),
-          Some(RoomAccess.Invited),
-          false,
-          Set.empty,
-          compartments,
-          ownGroups
-        )
-        .map(_.change) ==> Left(Refusal.NotVouched)
+      ) ==> (
+        Right(raise),
+        Left(Refusal.NotVouched),
+        Left(Refusal.NotVouched),
+        Left(Refusal.NotVouched)
+      )
     }
 
     test("in a public room, or one whose access is unreported, only an administrator relabels") {

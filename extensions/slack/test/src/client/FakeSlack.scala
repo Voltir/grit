@@ -79,7 +79,7 @@ final class FakeSlack extends Slack {
   @caps.unsafe.untrackedCaptures
   var zones: Map[UserId, ZoneId] = Map.empty
 
-  /** When set, `member` and `members` fail so, and nothing else does. */
+  /** When set, `member`, `members` and `bot` fail so, and nothing else does. */
   @caps.unsafe.untrackedCaptures
   var unasked: Option[SlackError] = None
 
@@ -359,7 +359,17 @@ final class FakeSlack extends Slack {
     }
 
   def bot(bot: BotId): Either[SlackError, BotInfo] =
-    request(bots.get(bot).toRight(SlackError.Refused("bot_not_found")))
+    request {
+      unasked.toLeft(()).flatMap { _ =>
+        botsAsked = botsAsked :+ bot
+        bots.get(bot).toRight(SlackError.Refused("bot_not_found"))
+      }
+    }
+
+  /** Which bots `bot` was asked about, in order. */
+  // Replaced whole by the fake's own calls, on the test's one thread; nothing else holds it.
+  @caps.unsafe.untrackedCaptures
+  var botsAsked = Vector.empty[BotId]
 
   /** The apps' bots in the workspace, as `bots.info` reads each; any other is no such bot. */
   // Set by the test before the calls it makes, on its one thread; read by bot there.
@@ -486,7 +496,7 @@ object FakeSlack {
   private val Micro = BigDecimal("0.000001")
 
   /** grit in [[Payloads]]' workspace. */
-  private val Me = Self(
+  val Me = Self(
     TeamId(Payloads.Team),
     UserId(Payloads.Bot),
     BotId(Payloads.OwnBot),

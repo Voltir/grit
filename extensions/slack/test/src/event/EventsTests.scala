@@ -2,13 +2,15 @@ package grit.slack.event
 
 import java.time.Instant
 
+import grit.slack.client.FakeSlack
+
 import utest.*
 
 /** [[Events.read]] over payloads shaped as Slack's docs give them. */
 object EventsTests extends TestSuite {
   import Payloads.*
 
-  private val bot = Own(UserId(Bot), BotId(OwnBot))
+  private val bot = FakeSlack.Me.own
 
   /** Said at `ts`'s whole seconds: every ts below but the first names no fraction. */
   private def said(ts: String, thread: String, text: String, mentions: Boolean): Event =

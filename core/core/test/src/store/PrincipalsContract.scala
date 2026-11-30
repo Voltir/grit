@@ -53,7 +53,7 @@ abstract class PrincipalsContract extends TestSuite {
     }
 
     test(
-      "an account its realm attests a program it installed is named as an app; a full member's and an unattested account's names are unmarked"
+      "only an account attested a program its realm installed is named as an app"
     ) {
       val principals = fresh()
       val report = TestAccounts.account("slack:T1/B1")

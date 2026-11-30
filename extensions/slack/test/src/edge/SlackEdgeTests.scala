@@ -49,7 +49,7 @@ import grit.core.visibility.{
 }
 import grit.dbos.sql.TestTx
 import grit.prose.markdown.Markdown
-import grit.slack.client.{BotInfo, FakeSlack, Self, Tag}
+import grit.slack.client.{BotInfo, FakeSlack, Tag}
 import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 import grit.slack.text.RichText
 
@@ -120,14 +120,9 @@ object SlackEdgeTests extends TestSuite {
     private val voucher =
       if (staff) new InMemoryVoucher(Set(Ours), Set.empty, Staff) else InMemoryVoucher.none()
     private val visibility = if (staff) Staff else Visibility.Shipped
-
-    /** Writes each answer the voucher was given where the principals read it, as the SQL
-      * stores share one table; the in-memory ones share none.
-      */
-    def shareAttested(): Unit =
-      voucher.vouched.foreach(v => inbox.principals.attested(v.account, v.standing.membership))
     val inbox: InMemoryInbox =
-      if (staff) InMemoryInbox.fresh(budget, Staff, voucher.principal, voucher.records)
+      if (staff)
+        InMemoryInbox.fresh(budget, Staff, voucher.principal, voucher.records, voucher.membership)
       else InMemoryInbox.fresh(budget, records = voucher.records)
 
     /** Records a call that cost `usd` today. */
@@ -177,12 +172,7 @@ object SlackEdgeTests extends TestSuite {
     def edge(conversations: Conversations = conversations): SlackEdge^{this} =
       new SlackEdge(
         slack,
-        Self(
-          TeamId(Team),
-          UserId(Bot),
-          BotId(OwnBot),
-          grit.core.id.Href.of("https://acme.slack.com/")
-        ),
+        FakeSlack.Me,
         EdgeStores(
           inbox,
           admin,
@@ -830,7 +820,7 @@ object SlackEdgeTests extends TestSuite {
     }
 
     test(
-      "a reply that begins its thread hears the unheard root first, by its app, its table in its text, when it was said and with nowhere to reply"
+      "a reply that begins its thread hears its unheard root first, as Slack lists it"
     ) {
       // Staff, so an account's principal is the one Slack vouched for: the app's, a program.
       val w = new World(staff = true)
@@ -868,7 +858,6 @@ object SlackEdgeTests extends TestSuite {
         )
       )
       w.slack.deliver(mentionIn("5.0", "5.1", s"<@$Bot> what drove search?")) ==> true
-      w.shareAttested()
       val report = "**Weekly signups**\n\n| Source | Visits |\n|---|---|\n| Search | 1,204 |"
       (
         w.written("5.0"),
@@ -882,7 +871,6 @@ object SlackEdgeTests extends TestSuite {
         Some(Reach(None, Set.empty))
       )
     }
-
     test("with rooms, a reply that begins its thread hears the unheard root in its room") {
       val w = new World(conversations = Conversations.PerRoom)
       w.slack.histories = Map(
@@ -1460,7 +1448,7 @@ object SlackEdgeTests extends TestSuite {
     }
 
     test(
-      "an app's mention of grit starts a turn as a person's does, believed at member when grit's own team installed it and at outside when another did, its writer named as an app"
+      "an app's mention of grit starts a turn as a person's does, believed and named as far as its own team attests it"
     ) {
       val w = new World(staff = true)
       w.slack.names = w.slack.names + (UserId(AppUser) -> Some("deploy-bot"))
@@ -1471,7 +1459,6 @@ object SlackEdgeTests extends TestSuite {
       ) ==> true
       w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
       w.slack.deliver(webhookPost("3.0", "the nightly report")) ==> true
-      w.shareAttested()
       (
         Vector("1.0", "2.0").map(ts =>
           w.turnOf(ts, ts).map(t => w.inbox.entries.believed(t)(using TestTx.fake))

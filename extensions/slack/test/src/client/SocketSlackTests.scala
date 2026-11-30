@@ -7,20 +7,8 @@ import scala.jdk.CollectionConverters.*
 import grit.core.id.{ToolCallId, WorkflowId}
 import grit.core.identity.{Email, Standing}
 import grit.prose.form.{Block, Doc, Text}
-import grit.slack.event.{
-  BotId,
-  ChannelId,
-  Clicked,
-  Event,
-  Events,
-  Listed,
-  Own,
-  TeamId,
-  Ts,
-  UserId,
-  Writer
-}
-import grit.slack.text.{Incoming, RichText}
+import grit.slack.event.{BotId, ChannelId, Clicked, Listed, TeamId, Ts, UserId, Writer}
+import grit.slack.text.RichText
 
 import com.slack.api.model.{Message, User}
 import utest.*
@@ -140,7 +128,7 @@ object SocketSlackTests extends TestSuite {
     }
 
     test(
-      "a user is a full member with their confirmed address, whatever its domain, only of their own team and when none of guest, stranger, bot, app, invited or deactivated; a bot or an app's user of their own team, not deactivated, is automated"
+      "a user's standing is what Slack says of them in their own team: a full member with their confirmed address, a program, or outside"
     ) {
       def standing(change: User -> Unit): Standing = SocketSlack.member(Ours, user(change)).standing
       val outside = Vector[(String, User -> Unit)](
@@ -239,7 +227,7 @@ object SocketSlackTests extends TestSuite {
       )
     }
 
-    test("a listed app's report keeps its blocks, so its table is stored as markdown") {
+    test("a listed message keeps its blocks as Slack lists them") {
       val bot =
         BotToken.of("xoxb-contract").fold(e => throw new java.lang.AssertionError(e), identity)
       val app =
@@ -247,33 +235,17 @@ object SocketSlackTests extends TestSuite {
       val stub = new SlackStub(0)
       val slack = new SocketSlack(bot, app, stub.api)
       val reports = ChannelId("C0000000004")
-      val own = Own(UserId("U0000000002"), BotId("B0000000001"))
+      val path = "/slack-api/057-conversations.history.json"
+      val stream = Option(getClass.getResourceAsStream(path))
+        .getOrElse(throw new java.lang.AssertionError(s"$path is missing"))
+      val listed =
+        try ujson.read(stream)("body")("messages")(0)
+        finally stream.close()
       try {
-        val stored = slack
+        slack
           .history(reports, java.time.Instant.ofEpochSecond(1764460800L))
-          .map(
-            _.map(l => Events.listed(l, SlackContract.Team, reports, own)).collect {
-              case Right(m: Event.Said) =>
-                Incoming.message(m.text, m.blocks, own.user, _ => None, _ => None)
-            }
-          )
-        stored ==> Right(
-          Vector(
-            Vector(
-              "**Weekly signups** on example.com: 85 from 2,879 visits, up 12% on last week.",
-              "",
-              "| Source | Visits | Signups |",
-              "|---|---|---|",
-              "| Search | 1,204 | 38 |",
-              "| Direct | 860 | 21 |",
-              "| Newsletter | 412 | 17 |",
-              "| Social | 305 | 6 |",
-              "| Referral | 98 | 3 |",
-              "",
-              "Data through Sunday & refreshed daily"
-            ).mkString("\n")
-          )
-        )
+          .map(_.map(_.blocks)) ==>
+          Right(Vector(Some(ujson.Obj("blocks" -> listed("blocks")))))
       } finally {
         slack.close()
         stub.close()

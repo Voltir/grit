@@ -7,9 +7,11 @@ import grit.core.identity.{Account, Membership}
 
 /** An in-memory [[Principals]] for tests, keeping [[PrincipalsContract]]. It ignores the `Tx`.
   * Who wrote an inbound entry is told to it ([[authored]]), as SqlInbox writes it beside the
-  * entry.
+  * entry. What a trusted realm attests an account is `membership`'s answer, as SqlPrincipals
+  * reads the table SqlVoucher writes, unless a test says otherwise ([[attested]]).
   */
-final class InMemoryPrincipals extends Principals {
+final class InMemoryPrincipals(membership: Account -> Membership = _ => Membership.None)
+    extends Principals {
 
   // Replaced whole by the store's own methods, which the test calls on its one thread.
   @caps.unsafe.untrackedCaptures
@@ -28,7 +30,7 @@ final class InMemoryPrincipals extends Principals {
   private var memberships = Map.empty[Account, Membership]
 
   /** Records that `account`'s trusted realm attests it `membership` now, as SqlVoucher writes
-    * it to the table SqlPrincipals reads; an account never attested is attested nothing.
+    * it to the table SqlPrincipals reads.
     */
   def attested(account: Account, membership: Membership): Unit =
     memberships = memberships.updated(account, membership)
@@ -87,7 +89,7 @@ final class InMemoryPrincipals extends Principals {
           authors.get(e).flatMap { a =>
             names
               .get(a)
-              .map(n => e -> Speakers.naming(n, memberships.getOrElse(a, Membership.None)))
+              .map(n => e -> Speakers.naming(n, memberships.getOrElse(a, membership(a))))
           }
         }.toMap,
         entries.flatMap(e => links.get(e).map(e -> _)).toMap

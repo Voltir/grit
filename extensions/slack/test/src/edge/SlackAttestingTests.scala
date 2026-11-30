@@ -24,7 +24,7 @@ import grit.core.spend.Budget
 import grit.core.store.{InMemoryVoucher, Origin, TestJot}
 import grit.core.visibility.Visibility
 import grit.dbos.sql.TestTx
-import grit.slack.client.{BotInfo, FakeSlack, Self, SlackError}
+import grit.slack.client.{BotInfo, FakeSlack, SlackError}
 import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 
 import utest.*
@@ -79,12 +79,7 @@ object SlackAttestingTests extends TestSuite {
     val edge: SlackEdge^ =
       new SlackEdge(
         slack,
-        Self(
-          TeamId(Team),
-          UserId(Bot),
-          BotId(OwnBot),
-          grit.core.id.Href.of("https://acme.slack.com/")
-        ),
+        FakeSlack.Me,
         EdgeStores(
           inbox,
           InMemoryAdministration.none(),
@@ -159,11 +154,15 @@ object SlackAttestingTests extends TestSuite {
       "an author Slack cannot be asked about, never answered for, is not recorded, and the message is left for Slack to send again"
     ) {
       val refusals = Vector(SlackError.Limited(1.second), SlackError.Refused("missing_scope"))
-      refusals.map { refusal =>
-        val w = new World
-        w.slack.unasked = Some(refusal)
-        (w.slack.deliver(mention("1.0")), w.kept("1.0"), w.voucher.vouched)
-      } ==> Vector.fill(2)((false, false, Vector.empty))
+      // A person's message, and an incoming webhook's, whose bot is asked about.
+      refusals.flatMap { refusal =>
+        Vector(mention("1.0"), webhookPost("1.0", "the nightly report")).map { payload =>
+          val w = new World
+          w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
+          w.slack.unasked = Some(refusal)
+          (w.slack.deliver(payload), w.kept("1.0"), w.voucher.vouched)
+        }
+      } ==> Vector.fill(4)((false, false, Vector.empty))
     }
 
     test(
@@ -246,8 +245,13 @@ object SlackAttestingTests extends TestSuite {
       val w = new World
       w.slack.bots = Map(BotId(Webhook) -> BotInfo(None, Some("report-script"), false))
       w.slack.deliver(webhookPost("1.0", "the nightly report")) ==> true
-      (w.voucher.vouched, w.slack.asked, w.kept("1.0")) ==>
-        (Vector(Vouched(of(Webhook), Standing.Automated)), Vector.empty, true)
+      (w.voucher.vouched, w.slack.botsAsked, w.slack.asked, w.kept("1.0")) ==>
+        (
+          Vector(Vouched(of(Webhook), Standing.Automated)),
+          Vector(BotId(Webhook)),
+          Vector.empty,
+          true
+        )
     }
 
     test(
@@ -255,17 +259,22 @@ object SlackAttestingTests extends TestSuite {
     ) {
       val w = new World
       w.slack.names = w.slack.names + (UserId(AppUser) -> Some("deploy-bot"))
-      w.slack.standings = Map(UserId(AppUser) -> Standing.Automated)
+      // Deactivated, so its standing is not the automated a bot with no user gets.
+      w.slack.standings = Map(UserId(AppUser) -> Standing.Outside)
       w.slack.bots = Map(
         BotId(AppBot) -> BotInfo(Some(UserId(AppUser)), Some("deploy-bot"), false),
-        BotId(Webhook) -> BotInfo(None, Some("report-script"), true)
+        // Deleted, its bot user not asked about.
+        BotId(Webhook) -> BotInfo(Some(UserId(AppUser)), Some("report-script"), true)
       )
       Vector(AppBot, Webhook, "B0NOBODY1").foreach(b => w.voucher.saw(of(b)))
       w.edge.attest() ==> Right(3)
-      w.voucher.vouched.toSet ==> Set(
-        Vouched(of(AppBot), Standing.Automated),
-        Vouched(of(Webhook), Standing.Outside),
-        Vouched(of("B0NOBODY1"), Standing.Outside)
+      (w.voucher.vouched.toSet, w.slack.asked) ==> (
+        Set(
+          Vouched(of(AppBot), Standing.Outside),
+          Vouched(of(Webhook), Standing.Outside),
+          Vouched(of("B0NOBODY1"), Standing.Outside)
+        ),
+        Vector(UserId(AppUser))
       )
     }
 

@@ -613,7 +613,8 @@ object VisibilityTests extends TestSuite {
 
     test(
       "grit is believed at top; the local operator and a declared administrator at authority; a " +
-        "steward at authority in what they steward; a realm's full member at member; anyone else, " +
+        "steward at authority in what they steward; a realm's full member, or a program it " +
+        "installed, at member; anyone else, " +
         "or one added to the administrators through grit, outside"
     ) {
       val admins =
@@ -636,6 +637,7 @@ object VisibilityTests extends TestSuite {
         person(bo -> Membership.None),
         person(ana -> Membership.None),
         person(TestAccounts.account("slack:T1/U1") -> Membership.Full),
+        person(TestAccounts.account("slack:T1/U1") -> Membership.Automated),
         person(TestAccounts.account("slack:T1/U1") -> Membership.None),
         person(cy -> Membership.None)
       ).map(Tx.integrityOf) ==> Vector(
@@ -644,29 +646,10 @@ object VisibilityTests extends TestSuite {
         Integrity.at(Integrity.Level.Authority),
         Integrity.at(Integrity.Level.Authority, trial),
         Integrity.Member,
+        Integrity.Member,
         Integrity.Outside,
         Integrity.Outside
       )
-    }
-
-    test(
-      "a program its realm installed is believed at member, then met with its room's cap; a person attested neither, outside"
-    ) {
-      val (team, guests) = (place("slack:acme/C-team"), place("slack:acme/C-guests"))
-      val v = Visibility
-        .of(
-          compartments,
-          RoomLabels.Public,
-          groups,
-          grants,
-          caps = Vector(Cap(team, Integrity.Member), Cap(guests, Integrity.Outside))
-        )
-        .fold(r => throw new java.lang.AssertionError(r.toString), identity)
-      given Tx = TestTx.inForce(v, Recorded.Empty)
-      val app = Tx.integrityOf(person(TestAccounts.account("test:app") -> Membership.Automated))
-      val stranger = Tx.integrityOf(person(TestAccounts.account("test:guest") -> Membership.None))
-      (v.believedIn(team, app), v.believedIn(guests, app), stranger) ==>
-        (Integrity.Member, Integrity.Outside, Integrity.Outside)
     }
   }
 }

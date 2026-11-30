@@ -99,7 +99,7 @@ abstract class VoucherContract extends TestSuite {
     }
 
     test(
-      "an answer that an account is a program its realm installed attests it automated, cleared for nothing; the same answer again changes nothing; a later answer that it is a full member clears it as its realm's members are"
+      "a program its realm installed is attested automated, cleared for nothing, until it is said to be a full member"
     ) {
       val v = fresh()
       val a = TestAccounts.account("slack:T1/U-app")

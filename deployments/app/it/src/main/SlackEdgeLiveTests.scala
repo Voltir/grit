@@ -28,9 +28,9 @@ import grit.core.visibility.{
 import grit.dbos.engine.{Engine, LiveEngine}
 import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
 import grit.prose.markdown.Markdown
-import grit.slack.client.{FakeSlack, Self, Tag}
+import grit.slack.client.{FakeSlack, Tag}
 import grit.slack.edge.{SlackAccounts, SlackEdge}
-import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
+import grit.slack.event.{ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
 import grit.slack.text.RichText
 import grit.turn.Turn
 
@@ -44,7 +44,7 @@ object SlackEdgeLiveTests extends TestSuite {
   import Payloads.*
 
   private val self =
-    Self(TeamId(Team), UserId(Bot), BotId(OwnBot), grit.core.id.Href.of("https://acme.slack.com/"))
+    FakeSlack.Me
 
   private def edge(engine: Engine^, slack: FakeSlack): SlackEdge^ =
     new SlackEdge(

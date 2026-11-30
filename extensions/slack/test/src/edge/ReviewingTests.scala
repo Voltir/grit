@@ -21,8 +21,8 @@ import grit.core.review.{Label, Prompt, Reason, Reviews, Verdict}
 import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot, Tx}
 import grit.dbos.sql.TestTx
 import grit.prose.form.{Block, Doc, Mark, Span, Text}
-import grit.slack.client.{FakeSlack, Self, Tag}
-import grit.slack.event.{BotId, ChannelId, Listed, Payloads, TeamId, Ts, UserId, Writer}
+import grit.slack.client.{FakeSlack, Tag}
+import grit.slack.event.{ChannelId, Listed, Payloads, Ts, UserId, Writer}
 import grit.slack.text.RichText
 
 import utest.*
@@ -108,12 +108,7 @@ object ReviewingTests extends TestSuite {
 
     val edge: SlackEdge^ = new SlackEdge(
       slack,
-      Self(
-        TeamId(Team),
-        UserId(Bot),
-        BotId(OwnBot),
-        grit.core.id.Href.of("https://acme.slack.com/")
-      ),
+      FakeSlack.Me,
       EdgeStores(
         inbox,
         InMemoryAdministration.none(),
