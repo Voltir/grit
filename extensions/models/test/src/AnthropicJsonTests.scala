@@ -105,9 +105,11 @@ object AnthropicJsonTests extends TestSuite {
       "request: a breakpoint after system and after the task's, the established and the stable messages, never on thinking, a block two counts share marked once"
     ) {
       val shared = boundary.copy(repeats = Repeats.of(3, 3, 3))
+      // The brief and the drawn message are one user message, as are the dated line and the
+      // turn's own: the marks are the same blocks', at their joined places.
       Vector(marksIn(sent(boundary)), marksIn(sent(shared))) ==> Vector(
-        Vector("system", "0:0", "2:0", "4:0"),
-        Vector("system", "2:0")
+        Vector("system", "0:0", "1:0", "2:1"),
+        Vector("system", "1:0")
       )
     }
 
@@ -154,16 +156,40 @@ object AnthropicJsonTests extends TestSuite {
                 "tool_use_id" -> "toolu_1",
                 "content" -> "contents",
                 "cache_control" -> breakpoint
-              )
+              ),
+              ujson.Obj("type" -> "text", "text" -> "note")
             )
-          ),
-          ujson.Obj(
-            "role" -> "user",
-            "content" -> ujson.Arr(ujson.Obj("type" -> "text", "text" -> "note"))
           )
         )
       )
       ujson.write(sent(exchange)) ==> ujson.write(expected)
+    }
+
+    test(
+      "request: parallel calls' results and a note after them go in the one user message after the calls, results first"
+    ) {
+      val messages = sent(
+        ModelRequest(
+          "s",
+          Vector(
+            called(
+              AssistantBlock.ToolCall(ToolCallId("toolu_a"), "read", ujson.Obj()),
+              AssistantBlock.ToolCall(ToolCallId("toolu_b"), "read", ujson.Obj())
+            ),
+            Message.ToolResult(ToolCallId("toolu_a"), "a", isError = false),
+            Message.ToolResult(ToolCallId("toolu_b"), "b", isError = false),
+            Message.User("note")
+          ),
+          Vector(read)
+        )
+      )("messages")
+      messages.arr.map(_("role").str).toVector ==> Vector("assistant", "user")
+      messages(1)("content").arr
+        .map(b =>
+          b("type").str + ":" + b.obj.get("tool_use_id").orElse(b.obj.get("text")).fold("")(_.str)
+        )
+        .toVector ==>
+        Vector("tool_result:toolu_a", "tool_result:toolu_b", "text:note")
     }
 
     test("request: a failed result says so; a call whose arguments are not an object sends {}") {
@@ -198,7 +224,8 @@ object AnthropicJsonTests extends TestSuite {
       marked(0) ==> Vector.empty
       marked(-2) ==> Vector.empty
       marked(1) ==> Vector(0)
-      marked(9) ==> Vector(3)
+      // The result and the note after it are one user message (message 2).
+      marked(9) ==> Vector(2)
       sent(exchange.copy(repeats = Repeats.stable(0)))("system")(0)("cache_control") ==> breakpoint
     }
 

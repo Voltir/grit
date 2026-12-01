@@ -63,9 +63,29 @@ object AnthropicJson {
     CacheMarks
       .marked(request.system, tools, messages, request.repeats)
       .foreach(block => body("system") = ujson.Arr(block))
-    body("messages") = ujson.Arr.from(messages.flatten)
+    body("messages") = ujson.Arr.from(joined(messages.flatten))
     body
   }
+
+  /** `messages` with each run of one role made one message, its blocks in order. Anthropic's docs
+    * ask for alternating roles and combine consecutive ones; DeepSeek refuses a call's results
+    * spread over several user messages ("Each `tool_use` block must have a corresponding
+    * `tool_result` block in the next message"), so parallel calls' results, and a note after
+    * them, are sent as the one user message after the calls.
+    */
+  private def joined(messages: Vector[ujson.Obj]): Vector[ujson.Obj] =
+    messages.foldLeft(Vector.empty[ujson.Obj]) { (done, m) =>
+      done.lastOption match {
+        case Some(last) if last("role") == m("role") =>
+          done.init :+ wire(
+            last("role").str,
+            (last("content").arr ++ m("content").arr).collect { case o: ujson.Obj =>
+              o
+            }.toSeq*
+          )
+        case _ => done :+ m
+      }
+    }
 
   /** What Anthropic's cache keys the last breakpoint of `body` (a [[request]]) on, as text:
     * each tool, each block of the system prompt, and each message's role and blocks through
