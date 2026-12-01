@@ -141,7 +141,7 @@ object PricingTests extends TestSuite {
     }
 
     test(
-      "pricing refuses a price by the hour with a step, no peak, off-peak rates not below its own, or a peak with no days or not ending after it begins"
+      "pricing refuses a price by the hour with a step, no peak, off-peak rates not below its own, or a peak with no days or not ending after it begins, naming it"
     ) {
       (
         Pricing.of(
@@ -166,7 +166,10 @@ object PricingTests extends TestSuite {
           Vector.empty,
           Some(
             Pricing.OffPeak(
-              Vector(Pricing.Peak(weekdays, LocalTime.of(4, 0), LocalTime.of(4, 0))),
+              Vector(
+                Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+                Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(6, 0))
+              ),
               offR
             )
           )
@@ -176,7 +179,7 @@ object PricingTests extends TestSuite {
         Left("an off-peak price names no peak hours"),
         Left("the off-peak rates are not below the peak's"),
         Left("peak 0 names no days"),
-        Left("peak 0 ends at 04:00, not after 04:00")
+        Left("peak 1 ends at 06:00, not after 06:00")
       )
     }
   }
