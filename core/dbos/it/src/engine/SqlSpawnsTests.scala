@@ -14,10 +14,10 @@ import grit.core.durable.Durable
 import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, OutcomeJson, Permit, ToolRequest}
 import grit.core.id.{ConversationId, PrincipalId, SourceId, TurnRef, TurnSeq, WorkflowId}
 import grit.core.identity.TestAccounts
-import grit.core.inbox.{InboxError, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, TurnEnding}
 import grit.core.message.Message
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.{Origin, Tx}
+import grit.core.store.{Origin, Tx, WentOn}
 import grit.core.tool.Retry
 import grit.core.visibility.{Integrity, Label, Level}
 import grit.dbos.sql.{LiveDb, SqlToolRequests, TestPostgres}
@@ -138,7 +138,7 @@ object SqlSpawnsTests extends TestSuite {
           spawns.status(ana, new Origin.Work(held, named), Duration.Zero)
         ) ==> (
           Left(Delegated.Refused(grit.core.act.Delegation.Refused.Unlisted(unlisted))),
-          Delegated.Unspawned(SqlSpawns.NoRun)
+          Delegated.Unspawned(EdgeSpawns.NoRun)
         )
       } finally engine.close()
     }
@@ -158,7 +158,7 @@ object SqlSpawnsTests extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val none = new Origin.Work(held, ok(WorkName.of("w-none")))
         val stranger = TestAccounts.account("task:never-seen-sql-spawns")
-        val told = Delegated.Unspawned(SqlSpawns.NoRun)
+        val told = Delegated.Unspawned(EdgeSpawns.NoRun)
         (
           spawns.status(bo, anas, Duration.Zero),
           spawns.status(ana, none, Duration.Zero),
@@ -337,6 +337,62 @@ object SqlSpawnsTests extends TestSuite {
         }
         (stood("w-public", Label.Public), stood("w-internal", Label.at(Level.Internal))) ==>
           (true, false)
+      } finally engine.close()
+    }
+    test(
+      "findings to a caller's run start its next turn, and delegate_status then reports that turn"
+    ) {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_reviewed"), "test")
+      try {
+        def body(@unused id: WorkflowId)(using @unused d: Durable^): String =
+          s"${TurnEnding.Replied}: done"
+        engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
+        val spawns = spawnsOn(engine, held)
+        val origin = spawns
+          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-reviewed"))
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        // Its first turn runs and ends; its end is what a review reads.
+        def endedRun(): Option[TurnRef] =
+          engine.sqlInbox
+            .run(origin, ana)
+            .toOption
+            .flatten
+            .flatMap((turn, _) => engine.sqlInbox.ended(turn).toOption.flatten.map(_ => turn))
+        val until = System.nanoTime() + 60.seconds.toNanos
+        while (endedRun().isEmpty && System.nanoTime() < until) Thread.sleep(50)
+        val first = endedRun().fold(sys.error("the run's first turn never ended"))(identity)
+        val findings = WentOn.Findings
+          .of("Add a test.")
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val next = spawns.reviewed(ana, Integrity.Member, origin, findings)
+        val began = next match {
+          case Right(NextTurn.Started(turn)) => Some(turn.turnSeq)
+          case _ => None
+        }
+        val reported = spawns.status(ana, origin, 10.seconds) match {
+          case Delegated.Waiting(child, _) => Some(child)
+          case Delegated.Failed(child, _) => Some(child)
+          case _ => None
+        }
+        (first.turnSeq, began, reported.map(_.turnSeq)) ==> (
+          TurnSeq.First,
+          Some(TurnSeq(1)),
+          Some(TurnSeq(1))
+        )
+      } finally engine.close()
+    }
+
+    test("findings to another account's run are refused as no run of theirs") {
+      val engine = LiveEngine.open(TestPostgres.freshDatabase("spawns_theirs_reviewed"), "test")
+      try {
+        val spawns = spawnsOn(engine, held)
+        val origin = spawns
+          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-not-anas"))
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val findings = WentOn.Findings
+          .of("Add a test.")
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        spawns.reviewed(bo, Integrity.Member, origin, findings) ==> Left(InboxError.NotAsker(bo))
       } finally engine.close()
     }
   }

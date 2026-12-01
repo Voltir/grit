@@ -7,8 +7,9 @@ import grit.core.agent.{Subagent, Subagents}
 import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.identity.Account
+import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.Origin
+import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.Integrity
 
 /** The coding runs an edge starts for the people it serves: each a run of work of a declared
@@ -42,6 +43,16 @@ trait EdgeSpawns extends caps.SharedCapability {
     */
   def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated
 
+  /** [[grit.core.inbox.SpawnInbox.reviewed]] for `run`'s newest turn, as `by` believed at
+    * `believed`, classified at the label of the room the run is served in, ringing no one.
+    */
+  def reviewed(
+      by: Account,
+      believed: Integrity,
+      run: Origin.Work,
+      findings: WentOn.Findings
+  ): Either[InboxError, NextTurn]
+
   /** The types a run may be started as, each with the repository it works in, by type: those
     * `start` refuses as neither `Unspawned` nor `NotWorking`.
     */
@@ -49,6 +60,11 @@ trait EdgeSpawns extends caps.SharedCapability {
 }
 
 object EdgeSpawns {
+
+  /** What a status or a review says of a run that is not its asker's or does not exist: the
+    * same words for each.
+    */
+  val NoRun: String = "no run of that name is yours"
 
   /** 50 seconds: the longest a status waits, under the 60 seconds Claude Code waits for an MCP
     * call's first byte before it fails the call.
@@ -111,8 +127,8 @@ object EdgeSpawns {
         }
     }
 
-  /** Starts nothing: it lists no coding type, `start` refuses and `status` is `Unspawned`, each
-    * saying the edge was built without runs.
+  /** Starts nothing: it lists no coding type, `start` refuses, `status` is `Unspawned` and
+    * `reviewed` is `Invalid`, each saying the edge was built without runs.
     */
   def Refusing: EdgeSpawns = new EdgeSpawns {
     def start(
@@ -126,6 +142,12 @@ object EdgeSpawns {
     def coding: Vector[(AgentType, Repository)] = Vector.empty
     def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =
       Delegated.Unspawned(Unbuilt)
+    def reviewed(
+        by: Account,
+        believed: Integrity,
+        run: Origin.Work,
+        findings: WentOn.Findings
+    ): Either[InboxError, NextTurn] = Left(InboxError.Invalid(Unbuilt))
   }
 
   /** The text a run is named by when none is: its account's and its brief's. */

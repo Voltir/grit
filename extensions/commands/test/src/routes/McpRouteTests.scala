@@ -10,10 +10,11 @@ import grit.core.either.Got.got
 import grit.core.flow.TestTainted
 import grit.core.host.Argv
 import grit.core.id.{AgentType, ConversationId, TurnRef, TurnSeq}
+import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.message.Cost
 import grit.core.place.{Repository, WorkName}
 import grit.core.plugin.CommandOutcome
-import grit.core.store.Origin
+import grit.core.store.{Origin, WentOn}
 import grit.core.tool.ToolName
 import grit.core.visibility.Integrity
 import grit.edge.http.Verb
@@ -64,7 +65,8 @@ object McpRouteTests extends TestSuite {
   /** Spawns coding as `coder` in `scratch` and `fixer` in `tools`, answering as told. */
   private def spawning(
       onStart: Either[Delegated, Origin.Work] = Right(fixTypo),
-      onStatus: Delegated = Delegated.Unspawned("unasked")
+      onStatus: Delegated = Delegated.Unspawned("unasked"),
+      onReview: Either[InboxError, NextTurn] = Right(NextTurn.Running)
   ): ScriptedSpawns =
     new ScriptedSpawns(
       Vector(
@@ -72,7 +74,8 @@ object McpRouteTests extends TestSuite {
         got(AgentType.of("fixer")) -> got(Repository.of("tools"))
       ),
       onStart,
-      onStatus
+      onStatus,
+      onReview
     )
 
   /** `delegate`'s arguments asking a `coder` run on a task with a check and a name. */
@@ -85,6 +88,18 @@ object McpRouteTests extends TestSuite {
 
   private def delegated(r: Routes^, args: ujson.Obj, name: String = "delegate") =
     called(rpc(r, "tools/call", ujson.Obj("name" -> name, "arguments" -> args)))
+
+  /** `delegate_findings`'s arguments sending findings to the run `Delegate` named. */
+  private val Finding = ujson.Obj(
+    "run" -> "scratch/fix-typo",
+    "findings" -> "Add a test for the typo."
+  )
+
+  private def findings(r: Routes^, args: ujson.Obj) =
+    delegated(r, args, "delegate_findings")
+
+  private def found(text: String): WentOn.Findings =
+    WentOn.Findings.of(text).fold(e => throw new java.lang.AssertionError(e), identity)
 
   private def call(r: Routes^, name: String) =
     called(
@@ -153,14 +168,25 @@ object McpRouteTests extends TestSuite {
     ) {
       val (_, listed) = rpc(routed(offered, spawns = spawning()), "tools/list", ujson.Obj())
       val tools = listed("result")("tools").arr.toVector
-      // The tools' wire form, which an outside harness and its model read: pinned whole.
-      (tools.map(_("name").str), tools.drop(2).map(ujson.write(_))) ==> (
-        Vector("done", "look", "delegate", "delegate_status"),
+      // The tools' wire form, which an outside harness and its model read: pinned whole. The
+      // findings tool is pinned by its own test.
+      (tools.map(_("name").str), tools.drop(2).take(2).map(ujson.write(_))) ==> (
+        Vector("done", "look", "delegate", "delegate_status", "delegate_findings"),
         Vector(
           """{"name":"delegate","description":"Start one of grit's coding runs on a task, in its own copy of the repository and on a branch of its own, and answer at once with the run's name. The run sees only the task you write, so say everything it needs. Ask delegate_status for its reply.","inputSchema":{"type":"object","additionalProperties":false,"required":["agent","task"],"properties":{"agent":{"type":"string","enum":["coder","fixer"],"description":"Which kind of run:\ncoder: writes code in the repository scratch\nfixer: writes code in the repository tools"},"task":{"type":"string","description":"The task, whole: the run reads nothing else."},"check":{"type":"array","items":{"type":"string"},"description":"A command, as its words, that grit runs in the run's copy after each of its turns, which must pass; it must be one the run's own commands allow."},"run":{"type":"string","description":"A name for the run, as a branch name's last part: lower-case letters, digits and -; by default one is made from the task."}}},"annotations":{"readOnlyHint":false}}""",
           """{"name":"delegate_status","description":"How a run stands: waiting for its machine to start it, and for how long; still working; or its reply, its branch, how that differs from the default branch, its check's verdict and its cost. Read its change with the git command given.","inputSchema":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it: <repository>/<run>."},"within":{"type":"integer","minimum":0,"maximum":50,"description":"Seconds to wait for its turn to end; 45 when not given."}}},"annotations":{"readOnlyHint":true}}"""
         )
       )
+    }
+
+    test("tools/list lists delegate_findings after delegate_status, its text pinned whole") {
+      val (_, listed) = rpc(routed(offered, spawns = spawning()), "tools/list", ujson.Obj())
+      listed("result")("tools").arr.toVector
+        .filter(_("name").str == "delegate_findings")
+        .map(ujson.write(_)) ==>
+        Vector(
+          """{"name":"delegate_findings","description":"Send findings to a run that has ended, as its next turn on the same branch and copy; it answers at once, and delegate_status gives the new reply. A run takes at most 3 turns.","inputSchema":{"type":"object","additionalProperties":false,"required":["run","findings"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it."},"findings":{"type":"string","description":"What must change, each finding specific enough to check: the run reads these and nothing else of your review."}}},"annotations":{"readOnlyHint":false}}"""
+        )
     }
 
     test("tools/list lists no delegation tool where no coding type is") {
@@ -174,12 +200,69 @@ object McpRouteTests extends TestSuite {
         routed(spawns = spawns, callers = Callers.owner(Owner.copy(believed = Integrity.Outside)))
       (
         delegated(r, Delegating),
-        delegated(r, ujson.Obj("run" -> "scratch/fix-typo"), "delegate_status")
+        delegated(r, ujson.Obj("run" -> "scratch/fix-typo"), "delegate_status"),
+        findings(r, Finding)
       ) ==> (
         Right(("delegate is given only by a caller believed at member", true)),
-        Right(("delegate_status is given only by a caller believed at member", true))
+        Right(("delegate_status is given only by a caller believed at member", true)),
+        Right(("delegate_findings is given only by a caller believed at member", true))
       )
-      (spawns.started, spawns.asked) ==> (Vector.empty, Vector.empty)
+      (spawns.started, spawns.asked, spawns.reviewed) ==> (
+        Vector.empty,
+        Vector.empty,
+        Vector.empty
+      )
+    }
+
+    test(
+      "delegate_findings starts the run's next turn as its caller asks, and answers its name"
+    ) {
+      val turn = TurnRef(ConversationId("run"), TurnSeq(2))
+      val spawns = spawning(onReview = Right(NextTurn.Started(turn)))
+      findings(routed(spawns = spawns, callers = Callers.owner(Own)), Finding) ==>
+        Right(
+          ("scratch/fix-typo has begun its next turn: delegate_status gives its reply.", false)
+        )
+      spawns.reviewed ==> Vector(
+        ScriptedSpawns.Review(
+          Own.account,
+          Integrity.Authority,
+          fixTypo,
+          found("Add a test for the typo.")
+        )
+      )
+    }
+
+    test("delegate_findings says a run is still working, and one that has had its three turns") {
+      def told(onReview: Either[InboxError, NextTurn]) =
+        findings(routed(spawns = spawning(onReview = onReview)), Finding)
+      (
+        told(Right(NextTurn.Running)),
+        told(Right(NextTurn.Spent(grit.core.inbox.SpawnInbox.Turns)))
+      ) ==> (
+        Right(("scratch/fix-typo is still working.", true)),
+        Right(("scratch/fix-typo has had its 3 turns; it takes no more.", true))
+      )
+    }
+
+    test(
+      "delegate_findings refuses blank findings, findings over the bound, and a name that is not a run, unrun"
+    ) {
+      val spawns = spawning(onReview = Right(NextTurn.Running))
+      val r = routed(spawns = spawns)
+      val over = "f" * (WentOn.TailBytes + 1)
+      (
+        findings(r, ujson.Obj("run" -> "scratch/fix-typo", "findings" -> "  ")),
+        findings(r, ujson.Obj("run" -> "scratch/fix-typo", "findings" -> over)),
+        findings(r, ujson.Obj("run" -> "fix-typo", "findings" -> "Do it.")),
+        findings(r, ujson.Obj("run" -> "scratch/fix-typo", "findings" -> "Do it.", "why" -> "x"))
+      ) ==> (
+        Right(("findings: the findings are empty", true)),
+        Right((s"findings: the findings are over ${WentOn.TailBytes} bytes", true)),
+        Right(("`fix-typo` is not a run as delegate answers one, <repository>/<run>.", true)),
+        Right(("why: not an argument of delegate_findings", true))
+      )
+      spawns.reviewed ==> Vector.empty
     }
 
     test(

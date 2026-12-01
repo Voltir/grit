@@ -24,8 +24,10 @@ import grit.std.collect.Collect.firstRepeat
   *     session, 400), whose writes of a key another session's claim works are refused
   *     ([[grit.core.plugin.KeepingCommand.run]]);
   *   - `POST /mcp` takes one MCP message: `tools/list` lists the plugins' offered commands and,
-  *     when its stores' `spawns` lists a coding type, `delegate` and `delegate_status`;
-  *     `tools/call` runs an offered command as `/command` would, or starts or reads one of those
+  *     when its stores' `spawns` lists a coding type, `delegate`, `delegate_status` and
+  *     `delegate_findings`;
+  *     `tools/call` runs an offered command as `/command` would, or starts, reads or sends findings
+  *     back to one of those
   *     runs, refused to a caller believed below member, as
   *     [[grit.commands.routes.DelegationTools]] says;
   *   - `POST /wait` waits on the store for a commit, or for what `holding` reads, blocking for the

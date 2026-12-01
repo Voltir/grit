@@ -7,26 +7,29 @@ import grit.core.act.Delegated
 import grit.core.edge.EdgeSpawns
 import grit.core.host.Argv
 import grit.core.id.AgentType
+import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.place.{Repository, WorkName}
 import grit.core.provider.ToolSchema
-import grit.core.store.Origin
+import grit.core.store.{Origin, WentOn}
 import grit.core.tool.{Outcome, ToolName}
 import grit.core.visibility.Integrity
 import grit.mcp.wire.{CallResult, McpTool}
 
-/** `/mcp`'s two tools over an edge's coding runs: `delegate` starts one, `delegate_status` tells
-  * how one stands, each refused to a caller believed below [[Integrity.Member]], as an own
-  * command's `least` refuses one.
+/** `/mcp`'s three tools over an edge's coding runs: `delegate` starts one, `delegate_status` tells
+  * how one stands, `delegate_findings` sends a reviewer's findings back to one that has ended,
+  * each refused to a caller believed below [[Integrity.Member]], as an own command's `least`
+  * refuses one.
   */
 private[commands] object DelegationTools {
 
   val Delegate: ToolName = ToolName("delegate")
   val Status: ToolName = ToolName("delegate_status")
+  val Findings: ToolName = ToolName("delegate_findings")
 
-  /** Both tools' names, which no offered command may take. */
-  val Names: Set[ToolName] = Set(Delegate, Status)
+  /** All three tools' names, which no offered command may take. */
+  val Names: Set[ToolName] = Set(Delegate, Status, Findings)
 
-  /** Both tools as `tools/list` lists them, `delegate_status` alone reading, or why not
+  /** All three tools as `tools/list` lists them, `delegate_status` alone reading, or why not
     * ([[McpTool.described]]); none when `coding` is empty, as no `agent` could then be named.
     */
   def listed(coding: Vector[(AgentType, Repository)]): Either[String, Vector[ujson.Obj]] =
@@ -38,7 +41,11 @@ private[commands] object DelegationTools {
           false
         )
         status <- McpTool.described(ToolSchema(ToolName.value(Status), Stands, Standing), true)
-      } yield Vector(delegate, status)
+        findings <- McpTool.described(
+          ToolSchema(ToolName.value(Findings), Sends, Sending),
+          false
+        )
+      } yield Vector(delegate, status, findings)
 
   /** What `name` came to, called by `caller` with `args` over `spawns`; `None` for a name neither
     * tool has.
@@ -53,7 +60,8 @@ private[commands] object DelegationTools {
       if (!caller.believed.dominates(Integrity.Member))
         RouteReply.call(RouteReply.below(name, Integrity.Member))
       else if (name == Delegate) delegate(spawns, caller, args)
-      else status(spawns, caller, args)
+      else if (name == Status) status(spawns, caller, args)
+      else review(spawns, caller, args)
     }
 
   private def delegate(spawns: EdgeSpawns, caller: Caller, args: ujson.Obj): CallResult =
@@ -117,6 +125,46 @@ private[commands] object DelegationTools {
         }
     }
 
+  private def review(spawns: EdgeSpawns, caller: Caller, args: ujson.Obj): CallResult =
+    (for {
+      _ <- only(args, Findings, Set("run", "findings"))
+      written <- args.value
+        .get("run")
+        .flatMap(_.strOpt)
+        .toRight("run: give the run as delegate answered it")
+      found <- args.value
+        .get("findings")
+        .flatMap(_.strOpt)
+        .toRight("findings: give what must change")
+        .flatMap(WentOn.Findings.of(_).left.map(why => s"findings: $why"))
+    } yield (written, found)) match {
+      case Left(why) => CallResult.BadArguments(why)
+      case Right((written, found)) =>
+        runOf(written) match {
+          case None =>
+            CallResult.Failed(
+              s"`$written` is not a run as delegate answers one, <repository>/<run>."
+            )
+          case Some(run) =>
+            spawns.reviewed(caller.account, caller.believed, run, found) match {
+              case Right(NextTurn.Started(_)) =>
+                CallResult.Done(
+                  s"${Delegated.written(run)} has begun its next turn: delegate_status gives " +
+                    "its reply."
+                )
+              case Right(NextTurn.Running) =>
+                CallResult.Failed(s"${Delegated.written(run)} is still working.")
+              case Right(NextTurn.Spent(turns)) =>
+                CallResult.Failed(
+                  s"${Delegated.written(run)} has had its $turns turns; it takes no more."
+                )
+              case Left(InboxError.Invalid(why)) => CallResult.Failed(why)
+              case Left(InboxError.NotAsker(_)) => CallResult.Failed(EdgeSpawns.NoRun)
+              case Left(e) => CallResult.Failed(InboxError.told(e))
+            }
+        }
+    }
+
   /** `args` when it names no argument outside `known`, else why not. */
   private def only(args: ujson.Obj, tool: ToolName, known: Set[String]): Either[String, Unit] =
     args.value.keys
@@ -159,6 +207,28 @@ private[commands] object DelegationTools {
     "How a run stands: waiting for its machine to start it, and for how long; still working; " +
       "or its reply, its branch, how that differs from the default branch, its check's verdict " +
       "and its cost. Read its change with the git command given."
+
+  private val Sends =
+    "Send findings to a run that has ended, as its next turn on the same branch and copy; it " +
+      "answers at once, and delegate_status gives the new reply. A run takes at most 3 turns."
+
+  private val Sending: ujson.Obj =
+    ujson.Obj(
+      "type" -> "object",
+      "additionalProperties" -> false,
+      "required" -> ujson.Arr("run", "findings"),
+      "properties" -> ujson.Obj(
+        "run" -> ujson.Obj(
+          "type" -> "string",
+          "description" -> "The run, as delegate answered it."
+        ),
+        "findings" -> ujson.Obj(
+          "type" -> "string",
+          "description" -> ("What must change, each finding specific enough to check: the run " +
+            "reads these and nothing else of your review.")
+        )
+      )
+    )
 
   private def delegating(coding: Vector[(AgentType, Repository)]): ujson.Obj =
     ujson.Obj(

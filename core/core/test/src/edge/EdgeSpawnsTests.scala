@@ -7,7 +7,7 @@ import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.identity.TestAccounts
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.Origin
+import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.Integrity
 
 import utest.*
@@ -123,6 +123,15 @@ object EdgeSpawnsTests extends TestSuite {
         asked() == asked(by = bo),
         asked() == asked(brief = "Fix the other typo.")
       ) ==> (Right(Origin.Work(scratch, fix)), true, false, false)
+    }
+
+    test("an edge built without runs refuses findings, saying so") {
+      EdgeSpawns.Refusing.reviewed(
+        ana,
+        Integrity.WritesOut,
+        Origin.Work(scratch, ok(WorkName.of("fix-a"))),
+        WentOn.Findings.of("Add a test.").fold(e => throw new java.lang.AssertionError(e), identity)
+      ) ==> Left(grit.core.inbox.InboxError.Invalid("this edge was built without runs"))
     }
   }
 }

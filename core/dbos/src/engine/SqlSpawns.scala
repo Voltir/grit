@@ -11,11 +11,11 @@ import grit.core.edge.{BranchRequest, EdgeSpawns, ToolRequests}
 import grit.core.host.Argv
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.{ConversationStore, Origin}
-import grit.core.visibility.Integrity
+import grit.core.store.{ConversationStore, Origin, Tx, WentOn}
+import grit.core.visibility.{Integrity, Label}
 import grit.dbos.sql.{Opener, SqlAsking, SqlNotices}
 
 /** [[EdgeSpawns]] over Postgres: a run is started through `inbox`, of a type `subagents`
@@ -23,7 +23,7 @@ import grit.dbos.sql.{Opener, SqlAsking, SqlNotices}
   * watches, woken by its turn's ending ([[SqlNotices.Turns]]) and reading the workflow's status
   * at once and every reread, and reads the run's reply, spend and branch
   * ([[BranchRequest.read]], from `conversations` and `requests`) as the asker's person on
-  * `dataSource` ([[SqlAsking]]). What an ended run comes to is `delegated`'s: grit.act's, as
+  * `dataSource` ([[SqlAsking]]), and sends findings back to a run `by`'s as its next turn at the\n  * label of the room the run is served in. What an ended run comes to is `delegated`'s: grit.act's, as
   * only the turn, the moves and the kit may say what a reply is believed at (ADR 0036).
   */
 final class SqlSpawns private[dbos] (
@@ -65,9 +65,29 @@ final class SqlSpawns private[dbos] (
       case Right(()) =>
         inbox.run(run, by) match {
           case Left(e) => Delegated.Unspawned(s"the run could not be read: $e")
-          case Right(None) => Delegated.Unspawned(SqlSpawns.NoRun)
+          case Right(None) => Delegated.Unspawned(EdgeSpawns.NoRun)
           case Right(Some((turn, cap))) => stood(by, run, turn, cap, within)
         }
+    }
+
+  def reviewed(
+      by: Account,
+      believed: Integrity,
+      run: Origin.Work,
+      findings: WentOn.Findings
+  ): Either[InboxError, NextTurn] =
+    inbox.run(run, by) match {
+      case Left(e) => Left(e)
+      case Right(None) => Left(InboxError.NotAsker(by))
+      case Right(Some((turn, _))) =>
+        SqlAsking
+          .read[InboxError, Label](dataSource, opener, by, run.room)(
+            _ => InboxError.NotAsker(by),
+            why => InboxError.Unavailable(why)
+          )((_, tx) => Right(Tx.roomLabel(run.room)(using tx)))
+          .flatMap(classification =>
+            inbox.reviewed(turn, findings, by, believed, classification, None)
+          )
     }
 
   /** How `turn`, `run`'s newest, capped at `cap`, stands once it ends or `within` passes. */
@@ -120,15 +140,7 @@ final class SqlSpawns private[dbos] (
       body: grit.core.store.Tx^ => Either[Delegated, A]
   ): Either[Delegated, A] =
     SqlAsking.read(dataSource, opener, by, run.room)(
-      _ => Delegated.Unspawned(SqlSpawns.NoRun),
+      _ => Delegated.Unspawned(EdgeSpawns.NoRun),
       why => Delegated.Unspawned(s"the run could not be read: $why")
     )((_, tx) => body(tx))
-}
-
-object SqlSpawns {
-
-  /** What a status says of a run that is not its asker's, does not exist, or is asked by an
-    * account no person is linked to: the same words for each.
-    */
-  val NoRun: String = "no run of that name is yours"
 }

@@ -162,7 +162,7 @@ In dependency order, each with the core packages it imports:
   deployment's `PlaceNames` read a person's words. ← `place`, `identity`, `model`, `visibility`, `store`
 - **`edge`**: what an edge and the engine share (ADRs 0002, 0017, 0021, 0071): served edges,
   attesting, joins, deliveries, tool requests, a turn's reply read back, the coding runs an edge
-  starts (`EdgeSpawns`), and an outside harness's adapter (ADR 0062). Named for the same idea as the `grit.edge`
+  starts and sends a reviewer's findings back to (`EdgeSpawns`), and an outside harness's adapter (ADR 0062). Named for the same idea as the `grit.edge`
   module: this package is the types every side agrees on, that module the loop an edge runs
   over them. ← `clock`, `id`, `place`, `identity`, `visibility`, `prompt`, `store`, `model`,
   `message`, `approval`, `tool`, `admin`, `secret` (it re-exports `Variable`), `agent`, `act`

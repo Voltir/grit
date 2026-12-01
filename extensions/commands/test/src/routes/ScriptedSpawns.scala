@@ -7,30 +7,38 @@ import grit.core.edge.EdgeSpawns
 import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.identity.Account
+import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.place.{Repository, WorkName}
-import grit.core.store.Origin
+import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.Integrity
 
-/** [[EdgeSpawns]] listing `coding`, each start answered `onStart` and each status `onStatus`,
-  * every call recorded as asked. Its answers are the test's to choose, so it is held to no spec.
+/** [[EdgeSpawns]] listing `coding`, each start answered `onStart`, each status `onStatus` and each
+  * review `onReview`, every call recorded as asked. Its answers are the test's to choose, so it is
+  * held to no spec.
   */
 final class ScriptedSpawns(
     val coding: Vector[(AgentType, Repository)],
     onStart: Either[Delegated, Origin.Work],
-    onStatus: Delegated
+    onStatus: Delegated,
+    onReview: Either[InboxError, NextTurn] = Right(NextTurn.Running)
 ) extends EdgeSpawns {
-  // Each replaced whole by `start` or `status`, under this fake's lock, and read whole by
-  // `started` or `asked`; nothing else holds them.
+  // Each replaced whole by `start`, `status` or `reviewed`, under this fake's lock, and read
+  // whole by `started`, `asked` or `reviewed`; nothing else holds them.
   @caps.unsafe.untrackedCaptures
   private var starts: Vector[ScriptedSpawns.Start] = Vector.empty
   @caps.unsafe.untrackedCaptures
   private var statuses: Vector[(Account, Origin.Work, FiniteDuration)] = Vector.empty
+  @caps.unsafe.untrackedCaptures
+  private var reviews: Vector[ScriptedSpawns.Review] = Vector.empty
 
   /** Every start asked, first first. */
   def started: Vector[ScriptedSpawns.Start] = synchronized(starts)
 
   /** Every status asked, first first. */
   def asked: Vector[(Account, Origin.Work, FiniteDuration)] = synchronized(statuses)
+
+  /** Every review asked, first first. */
+  def reviewed: Vector[ScriptedSpawns.Review] = synchronized(reviews)
 
   def start(
       by: Account,
@@ -48,6 +56,16 @@ final class ScriptedSpawns(
     statuses = statuses :+ (by, run, within)
     onStatus
   }
+
+  def reviewed(
+      by: Account,
+      believed: Integrity,
+      run: Origin.Work,
+      findings: WentOn.Findings
+  ): Either[InboxError, NextTurn] = synchronized {
+    reviews = reviews :+ ScriptedSpawns.Review(by, believed, run, findings)
+    onReview
+  }
 }
 
 object ScriptedSpawns {
@@ -60,5 +78,13 @@ object ScriptedSpawns {
       brief: String,
       check: Option[Argv],
       run: Option[WorkName]
+  )
+
+  /** One review, as it was asked. */
+  final case class Review(
+      by: Account,
+      believed: Integrity,
+      run: Origin.Work,
+      findings: WentOn.Findings
   )
 }
