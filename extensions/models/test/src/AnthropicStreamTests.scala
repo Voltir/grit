@@ -256,6 +256,41 @@ object AnthropicStreamTests extends TestSuite {
       assert(signature.exists(_.nonEmpty), call.nonEmpty)
     }
 
+    test(
+      "under the seed's pin for DeepSeek flash at DeepSeek's API, a reply is priced at DeepSeek's peak rates, never below what any hour bills, and its thinking goes back"
+    ) {
+      val pin = (for {
+        seed <- Seed.catalog
+        id <- ModelId.of("deepseek/deepseek-flash").toRight("no id")
+      } yield seed
+        .pinned(Ladder.one(Assignment(ModelRef(id, Some(Upstream.DeepSeekApi)), 8192, None)))
+        .first).fold(why => throw new java.lang.AssertionError(why), identity)
+      // DeepSeek's usage: `input_tokens` leaves out cache hits, which `cache_read_input_tokens`
+      // counts; it writes no cache. A million of each, at peak: $0.30 missed, $0.006 hit, $1.20
+      // out.
+      val lines = event(
+        """{"type":"message_start","message":{"model":"deepseek-flash","content":[],"usage":{"input_tokens":1000000,"cache_read_input_tokens":1000000,"cache_creation_input_tokens":0,"output_tokens":1}}}"""
+      ) ++ event(
+        """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"sum","signature":"sig"}}"""
+      ) ++ event("""{"type":"content_block_stop","index":0}""") ++ event(
+        """{"type":"content_block_start","index":1,"content_block":{"type":"text","text":"done"}}"""
+      ) ++ event("""{"type":"content_block_stop","index":1}""") ++ event(
+        """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1000000}}"""
+      ) ++ event("""{"type":"message_stop"}""")
+      val reply = AnthropicStream
+        .fold(lines.iterator, _ => ())
+        .flatMap(AnthropicJson.response(_, pin.settings.pricing, Upstream.DeepSeekApi))
+      val next =
+        reply.map(r => ModelRequest("s", Vector(Message.User("add"), r, Message.User("go on"))))
+      val sentBack = next
+        .flatMap(AnthropicProvider.wire(MessagesApi.DeepSeek, "k", pin, _))
+        .map(_.body("messages").arr(1)("content").arr.toVector.map(_("type").str))
+      (reply.map(r => (r.usage.costUsd, r.upstream)), sentBack) ==> (
+        Right((Some(BigDecimal("1.506")), Some("api.deepseek.com"))),
+        Right(Vector("thinking", "text"))
+      )
+    }
+
     test("a refusal partway through is Refused naming its category") {
       val refused = event(
         """{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"bio"}},"usage":{"output_tokens":3}}"""

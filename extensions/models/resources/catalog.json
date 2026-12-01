@@ -28,6 +28,17 @@
       "quirks": { "value": ["empty-reasoning-content"], "source": { "kind": "advertised", "on": "2026-11-26" } }
     },
     {
+      "model": "deepseek/deepseek-flash",
+      "upstream": "api.deepseek.com",
+      "replay": { "value": "details", "source": { "kind": "advertised", "on": "2026-11-30" } },
+      "contextLength": { "value": 1000000, "source": { "kind": "advertised", "on": "2026-11-30" } },
+      "effectiveContext": { "value": 256000, "source": { "kind": "declared", "by": "nick", "on": "2026-12-01" } },
+      "pricing": {
+        "value": { "first": { "input": 0.3, "write": 0.3, "read": 0.006, "output": 1.2 }, "steps": [] },
+        "source": { "kind": "advertised", "on": "2026-11-30" }
+      }
+    },
+    {
       "model": "z-ai/glm-5.3-flash",
       "upstream": "z-ai/fp8",
       "replay": {
