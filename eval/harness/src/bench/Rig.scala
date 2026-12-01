@@ -32,6 +32,7 @@ import grit.models.{
   AnthropicProvider,
   AnthropicRates,
   JevConfig,
+  MessagesApi,
   ModelRole,
   OpenRouterConfig
 }
@@ -59,11 +60,11 @@ final case class Caps private (
   def claudeModel: Option[String] =
     Option.when(upstream == Upstream.AnthropicApi)(Caps.anthropicId(model))
 
-  /** The variable holding the key its pair is called with: `ANTHROPIC_API_KEY` at the Anthropic
-    * API, else `OPENROUTER_API_KEY`.
+  /** The variable holding the key its pair is called with: a [[MessagesApi]]'s own at its
+    * upstream, else `OPENROUTER_API_KEY`.
     */
   def key: Variable =
-    if (upstream == Upstream.AnthropicApi) AnthropicProvider.KeyVar else OpenRouterConfig.KeyVar
+    MessagesApi.values.find(_.upstream == upstream).fold(OpenRouterConfig.KeyVar)(_.keyVar)
 }
 
 object Caps {

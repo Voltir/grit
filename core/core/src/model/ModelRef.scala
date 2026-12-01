@@ -21,8 +21,8 @@ object ModelId {
 }
 
 /** An OpenRouter upstream's slug, with an optional variant: `open-inference/fp8`,
-  * `fireworks`; or [[Upstream.AnthropicApi]], Anthropic's API reached directly. Lower-case
-  * letters, digits, `.`, `_` and `-`, at most one `/`.
+  * `fireworks`; or an API reached directly, [[Upstream.AnthropicApi]] or
+  * [[Upstream.DeepSeekApi]]. Lower-case letters, digits, `.`, `_` and `-`, at most one `/`.
   */
 opaque type Upstream = String
 
@@ -40,6 +40,12 @@ object Upstream {
     * (`anthropic/claude-haiku-5-5`); OpenRouter's own slug for Anthropic is `anthropic`.
     */
   val AnthropicApi: Upstream = "api.anthropic.com"
+
+  /** `api.deepseek.com`: DeepSeek's Anthropic-compatible Messages API, reached directly rather
+    * than through OpenRouter. A pair it serves names its model `deepseek/` and DeepSeek's own
+    * id (`deepseek/deepseek-flash`).
+    */
+  val DeepSeekApi: Upstream = "api.deepseek.com"
 }
 
 /** `model` served by `upstream` alone, or by whichever upstream OpenRouter picks when `None`:

@@ -3,7 +3,7 @@ package grit.kit.environment
 import grit.core.model.{Assignment, ModelId, ModelRef, Policy, Upstream}
 import grit.core.secret.Secret
 import grit.kit.deployment.{Deployments, Placer}
-import grit.models.{AnthropicProvider, JevConfig, OpenRouterConfig}
+import grit.models.{JevConfig, MessagesApi, OpenRouterConfig}
 
 import utest.*
 
@@ -52,9 +52,9 @@ object SecretsTests extends TestSuite {
         Secrets.of(db + ("ANTHROPIC_API_KEY" -> ""), d).map(_ => ())
       ) ==> (
         Right(None),
-        Right(Some("Keys(openRouter: set, anthropic: unset)")),
+        Right(Some("Keys(openRouter: set, anthropic: unset, deepseek: unset)")),
         Left(SecretsRefusal.Key(Secret.Refusal.Blank(OpenRouterConfig.KeyVar))),
-        Left(SecretsRefusal.Key(Secret.Refusal.Blank(AnthropicProvider.KeyVar)))
+        Left(SecretsRefusal.Key(Secret.Refusal.Blank(MessagesApi.Anthropic.keyVar)))
       )
     }
 

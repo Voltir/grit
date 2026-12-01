@@ -100,11 +100,12 @@ object AnthropicJson {
     * [[ProviderError.Refused]] naming its category. Its blocks keep the response's order, each
     * thinking block kept whole as its `replay`; `input` counts uncached, read and written
     * tokens; its cost is `pricing`'s, the pin's, and unknown under none; its upstream is
-    * [[Upstream.AnthropicApi]].
+    * `served`.
     */
   def response(
       body: ujson.Value,
-      pricing: Option[Pricing]
+      pricing: Option[Pricing],
+      served: Upstream
   ): Either[ProviderError, Message.Assistant] =
     for {
       root <- body.objOpt.toRight(ProviderHttp.unreadable("not an object"))
@@ -127,7 +128,7 @@ object AnthropicJson {
         stopped,
         Pricing.priced(counted, pricing),
         model,
-        Some(Upstream.value(Upstream.AnthropicApi))
+        Some(Upstream.value(served))
       )
     }
 
@@ -145,7 +146,6 @@ object AnthropicJson {
       kind,
       kind(error).exists(t => t == "overloaded_error" || t == "api_error")
     )
-
   private def tool(t: ToolSchema): ujson.Obj = {
     val wire =
       ujson.Obj("name" -> t.name, "description" -> t.description, "input_schema" -> t.parameters)

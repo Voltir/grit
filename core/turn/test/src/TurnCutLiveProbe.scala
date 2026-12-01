@@ -5,9 +5,8 @@ import grit.core.message.{Message, Tokens}
 import grit.core.model.{Assignment, Catalog, ModelId, ModelRef, Policy, Upstream}
 import grit.core.provider.{ModelRequest, Provider, ProviderError}
 import grit.core.recipe.TurnRecipe
-import grit.core.secret.Secret
 import grit.core.store.{InMemoryEntryStore, InMemoryUsageLedger}
-import grit.models.{AnthropicProvider, StubProvider}
+import grit.models.{AnthropicProvider, MessagesApi, StubProvider}
 
 /** Live probe of a turn its input limit cuts, on Claude Opus 5.5 at its default effort, thinking
   * on: the check that every call of a cut turn sends the same tools and tool choice, which a
@@ -41,10 +40,10 @@ object TurnCutLiveProbe {
   private val Limit = Tokens(7000)
 
   def main(args: Array[String]): Unit =
-    Secret.read(sys.env, AnthropicProvider.KeyVar) match {
+    MessagesApi.Key.read(sys.env, MessagesApi.Anthropic) match {
       case Left(why) =>
         println(
-          s"[probe] skipped: ${AnthropicProvider.KeyVar} not read ($why), so no call was made"
+          s"[probe] skipped: ${MessagesApi.Anthropic.keyVar} not read ($why), so no call was made"
         )
       case Right(key) =>
         val catalog = Catalog.of(

@@ -1,7 +1,7 @@
 package grit.models
 
 import grit.core.message.{Cost, Tokens, Usage}
-import grit.core.model.{Catalog, ModelId, Pricing, Upstream}
+import grit.core.model.{Catalog, ModelId, Pricing}
 
 /** What Anthropic bills a recorded call, which has no pin: the prices of the [[Seed]]'s profiles
   * of Anthropic's models at its API. A live call is priced by its pin's settings
@@ -61,10 +61,10 @@ object AnthropicRates {
   private[models] def pricedIn(catalog: Catalog): Vector[(String, Pricing)] =
     catalog.profiles.flatMap { p =>
       val id = ModelId.value(p.ref.model)
-      val direct = p.ref.upstream.contains(Upstream.AnthropicApi) &&
-        id.startsWith(AnthropicProvider.Vendor)
+      val api = MessagesApi.Anthropic
+      val direct = p.ref.upstream.contains(api.upstream) && id.startsWith(api.prefix)
       p.pricing.toOption
         .filter(_ => direct)
-        .map(id.stripPrefix(AnthropicProvider.Vendor) -> _)
+        .map(id.stripPrefix(api.prefix) -> _)
     }
 }

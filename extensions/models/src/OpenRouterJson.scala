@@ -22,7 +22,7 @@ object OpenRouterJson {
     * [[ModelRequest.cacheKey]] is its `session_id`, which OpenRouter routes by, except under a
     * pinned upstream's provider order.
     *
-    * For a model under [[AnthropicProvider.Vendor]], every text that is not empty goes as
+    * For a model under [[MessagesApi.Anthropic]]'s prefix, every text that is not empty goes as
     * text parts, an empty system prompt is left out, and its breakpoints are those
     * [[CacheMarks.marked]] places. Any other model's body has none, and its texts are strings.
     */
@@ -35,7 +35,7 @@ object OpenRouterJson {
       replay: ReasoningReplay = ReasoningReplay.Details,
       quirks: Set[WireQuirk] = Set.empty
   ): ujson.Value = {
-    val cached = model.startsWith(AnthropicProvider.Vendor)
+    val cached = model.startsWith(MessagesApi.Anthropic.prefix)
     val tools = request.tools.map(tool)
     val messages =
       // Every assistant message is sent, its reasoning or not.

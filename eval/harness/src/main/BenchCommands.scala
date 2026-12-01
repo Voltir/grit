@@ -35,7 +35,7 @@ import grit.eval.harness.sent.{ConversationSent, Cut, SentMarkdown}
 import grit.host.blobs.LocalBlobs
 import grit.host.checkout.{LocalHanding, LocalMemory, LocalProcesses, Redaction}
 import grit.kit.environment.DotEnv
-import grit.models.AnthropicProvider
+import grit.models.MessagesApi
 import grit.turn.{TurnFailure, TurnRecord}
 
 import Cli.*
@@ -196,7 +196,7 @@ private[main] object BenchCommands {
                 for {
                   claude <- need(f, "claude")
                   agent <- need(f, "agent").flatMap(a => read(Path.of(a)))
-                  key <- Secret.read(env, AnthropicProvider.KeyVar).left.map(_.message)
+                  key <- Secret.read(env, MessagesApi.Anthropic.keyVar).left.map(_.message)
                   _ = println(s"the run's log: $output")
                   _ <- kept(f, env, clock)(() =>
                     Rig.trial(work, handing, clock)(

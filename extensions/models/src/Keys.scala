@@ -1,35 +1,31 @@
 package grit.models
 
 import grit.core.message.Message
-import grit.core.model.{ModelRef, Pinned, Policy, Upstream}
+import grit.core.model.{ModelRef, Pinned, Policy}
 import grit.core.provider.{ModelRequest, Provider, ProviderError}
 import grit.core.secret.{Secret, Variable}
 
 /** The keys of the gateways grit calls models through, at least one of them set: OpenRouter's
-  * ([[OpenRouterConfig.KeyVar]]) and Anthropic's ([[AnthropicProvider.KeyVar]]).
+  * ([[OpenRouterConfig.KeyVar]]) and each [[MessagesApi]]'s ([[MessagesApi.keyVar]]).
   */
-final class Keys private (openRouter: Option[Secret], anthropic: Option[Secret]) {
+final class Keys private (openRouter: Option[Secret], direct: Map[MessagesApi, MessagesApi.Key]) {
 
   /** A provider whose every call is made under `pinned`, through the gateway that serves its
-    * pair: [[AnthropicProvider]] for a pair served by
-    * [[grit.core.model.Upstream.AnthropicApi]], [[OpenRouterProvider]] for any other. When that
-    * gateway's key is not set here, every call is [[grit.core.provider.ProviderError.Refused]]
-    * with [[Keys.Unkeyed.message]], and none is made. An Anthropic model's requests are marked
-    * for caching as [[CacheMarks]] says.
+    * pair: [[AnthropicProvider]] for a pair a [[MessagesApi]] serves ([[MessagesApi.serving]]),
+    * [[OpenRouterProvider]] for any other. When that gateway's key is not set here, every call
+    * is [[grit.core.provider.ProviderError.Refused]] with [[Keys.Unkeyed.message]], and none is
+    * made. An Anthropic model's requests are marked for caching as [[CacheMarks]] says.
     */
-  def provider(pinned: Pinned): Provider^ = {
-    val ref = pinned.assignment.ref
-    keyed(ref) match {
+  def provider(pinned: Pinned): Provider^ =
+    keyed(pinned.assignment.ref) match {
       case Left(unkeyed) =>
         new Provider {
           def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] =
             Left(ProviderError.Refused(unkeyed.message))
         }
-      case Right(key) =>
-        if (direct(ref)) new AnthropicProvider(key, pinned)
-        else new OpenRouterProvider(key, OpenRouterConfig.of(pinned))
+      case Right(Left(key)) => new AnthropicProvider(key, pinned)
+      case Right(Right(key)) => new OpenRouterProvider(key, OpenRouterConfig.of(pinned))
     }
-  }
 
   /** The first pair `policy` assigns, role by role and rung by rung, whose gateway's key is not
     * set here; `None` when every pair's is.
@@ -40,16 +36,20 @@ final class Keys private (openRouter: Option[Secret], anthropic: Option[Secret])
       .map(rung => keyed(rung.assignment.ref))
       .collectFirst { case Left(unkeyed) => unkeyed }
 
-  private def direct(ref: ModelRef): Boolean = ref.upstream.contains(Upstream.AnthropicApi)
-
-  /** The key `ref`'s gateway is called with, or the variable it is missing from. */
-  private def keyed(ref: ModelRef): Either[Keys.Unkeyed, Secret] =
-    if (direct(ref)) anthropic.toRight(Keys.Unkeyed(AnthropicProvider.KeyVar, ref))
-    else openRouter.toRight(Keys.Unkeyed(OpenRouterConfig.KeyVar, ref))
+  /** The key `ref`'s gateway is called with, a Messages API's or OpenRouter's, or the variable
+    * it is missing from.
+    */
+  private def keyed(ref: ModelRef): Either[Keys.Unkeyed, Either[MessagesApi.Key, Secret]] =
+    MessagesApi.serving(ref) match {
+      case Some(api) =>
+        direct.get(api).map(Left(_)).toRight(Keys.Unkeyed(api.keyVar, ref))
+      case None => openRouter.map(Right(_)).toRight(Keys.Unkeyed(OpenRouterConfig.KeyVar, ref))
+    }
 
   override def toString: String =
-    s"Keys(openRouter: ${openRouter.fold("unset")(_ => "set")}, " +
-      s"anthropic: ${anthropic.fold("unset")(_ => "set")})"
+    (("openRouter" -> openRouter.isDefined) +: MessagesApi.values.toVector.map { api =>
+      api.toString.toLowerCase -> direct.contains(api)
+    }).map((name, set) => s"$name: ${if (set) "set" else "unset"}").mkString("Keys(", ", ", ")")
 }
 
 object Keys {
@@ -61,22 +61,24 @@ object Keys {
   }
 
   /** `env`'s keys, each read as [[Secret.read]] reads one, but optional: an unset variable is no
-    * key, and one set but blank is refused. `None` when neither is set: the stub model, so no
-    * key, no spend.
+    * key, and one set but blank is refused. `None` when none is set: the stub model, so no key,
+    * no spend.
     */
   def of(env: Map[String, String]): Either[Secret.Refusal, Option[Keys]] =
     for {
-      openRouter <- read(env, OpenRouterConfig.KeyVar)
-      anthropic <- read(env, AnthropicProvider.KeyVar)
-    } yield Option.when(openRouter.isDefined || anthropic.isDefined)(
-      new Keys(openRouter, anthropic)
-    )
+      openRouter <- optional(Secret.read(env, OpenRouterConfig.KeyVar))
+      direct <- MessagesApi.values.toVector
+        .foldLeft[Either[Secret.Refusal, Map[MessagesApi, MessagesApi.Key]]](Right(Map.empty)) {
+          (acc, api) =>
+            acc.flatMap(keys =>
+              optional(MessagesApi.Key.read(env, api)).map(_.fold(keys)(keys.updated(api, _)))
+            )
+        }
+    } yield Option.when(openRouter.isDefined || direct.nonEmpty)(new Keys(openRouter, direct))
 
-  private def read(
-      env: Map[String, String],
-      variable: Variable
-  ): Either[Secret.Refusal, Option[Secret]] =
-    Secret.read(env, variable) match {
+  /** `read`, an unset variable as no key. */
+  private def optional[A](read: Either[Secret.Refusal, A]): Either[Secret.Refusal, Option[A]] =
+    read match {
       case Right(key) => Right(Some(key))
       case Left(Secret.Refusal.Unset(_)) => Right(None)
       case Left(refused) => Left(refused)

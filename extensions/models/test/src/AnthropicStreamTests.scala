@@ -22,7 +22,9 @@ object AnthropicStreamTests extends TestSuite {
     val told = Vector.newBuilder[Delta]
     val body = AnthropicStream.fold(lines.iterator, d => told += d)
     (
-      body.flatMap(AnthropicJson.response(_, AnthropicRates.pricing("claude-haiku-5-5"))),
+      body.flatMap(
+        AnthropicJson.response(_, AnthropicRates.pricing("claude-haiku-5-5"), Upstream.AnthropicApi)
+      ),
       told.result()
     )
   }
@@ -113,11 +115,15 @@ object AnthropicStreamTests extends TestSuite {
       val lines = resource("/anthropic-live-haiku.sse")
       val streamed = AnthropicStream
         .fold(lines.iterator, _ => ())
-        .flatMap(AnthropicJson.response(_, AnthropicRates.pricing("claude-haiku-5-5")))
+        .flatMap(
+          AnthropicJson
+            .response(_, AnthropicRates.pricing("claude-haiku-5-5"), Upstream.AnthropicApi)
+        )
       val plain =
         AnthropicJson.response(
           ujson.read(resource("/anthropic-live-haiku.json").mkString("\n")),
-          AnthropicRates.pricing("claude-haiku-5-5")
+          AnthropicRates.pricing("claude-haiku-5-5"),
+          Upstream.AnthropicApi
         )
       // Anthropic's message_delta counts are cumulative: the last one's output is the stream's.
       val lastOutput = lines
@@ -189,7 +195,7 @@ object AnthropicStreamTests extends TestSuite {
       // The turn's path: the stream folded, then read under the pin's pricing.
       val reply = AnthropicStream
         .fold(resource("/anthropic-live-haiku.sse").iterator, _ => ())
-        .flatMap(AnthropicJson.response(_, pin.settings.pricing))
+        .flatMap(AnthropicJson.response(_, pin.settings.pricing, Upstream.AnthropicApi))
         .fold(e => throw new java.lang.AssertionError(e.toString), identity)
       val (call, signature) = (
         reply.blocks.collectFirst { case AssistantBlock.ToolCall(id, _, _) => id },
@@ -205,7 +211,10 @@ object AnthropicStreamTests extends TestSuite {
           Message.ToolResult(call.getOrElse(ToolCallId("")), "found", isError = false)
         )
       )
-      val body = AnthropicProvider.wire("k", "claude-haiku-5-5", pin, next)._2
+      val body = AnthropicProvider
+        .wire(MessagesApi.Anthropic, "k", pin, next)
+        .map(_.body)
+        .getOrElse(ujson.Null)
       def blocks(i: Int, kind: String) =
         body("messages").arr(i)("content").arr.toVector.filter(_("type").str == kind)
       (

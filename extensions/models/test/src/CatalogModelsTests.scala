@@ -175,9 +175,10 @@ object CatalogModelsTests extends TestSuite {
     }
 
     test(
-      "a pin served by api.anthropic.com goes to Anthropic, any other to OpenRouter; one without its key refuses every call naming the variable"
+      "a pin served by a Messages API goes to its Messages provider, any other to OpenRouter; one without its key refuses every call naming the variable"
     ) {
       val direct = pinned("anthropic/claude-haiku-5-5", "api.anthropic.com")
+      val deepSeek = pinned("deepseek/deepseek-flash", "api.deepseek.com")
       val routed = pinned("anthropic/claude-haiku-5.5", "anthropic")
       val hi = ModelRequest("s", Vector(Message.User("hi")))
       // Which provider serves `p`; a refusing one says why, with no call made.
@@ -188,17 +189,21 @@ object CatalogModelsTests extends TestSuite {
           case _: OpenRouterProvider => "OpenRouter"
           case other => other.complete(hi).fold(_.toString, _ => "answered")
         }
-      val both = keys(OpenRouterConfig.KeyVar, AnthropicProvider.KeyVar)
+      val both = keys(OpenRouterConfig.KeyVar, MessagesApi.Anthropic.keyVar)
       (
         served(both, direct),
         served(both, routed),
-        served(keys(AnthropicProvider.KeyVar), routed),
-        served(keys(OpenRouterConfig.KeyVar), direct)
+        served(keys(MessagesApi.Anthropic.keyVar), routed),
+        served(keys(OpenRouterConfig.KeyVar), direct),
+        served(keys(MessagesApi.DeepSeek.keyVar), deepSeek),
+        served(both, deepSeek)
       ) ==> (
         "Anthropic",
         "OpenRouter",
         "Refused(OPENROUTER_API_KEY is not set, but the model catalog calls anthropic/claude-haiku-5.5 @ anthropic, which needs it)",
-        "Refused(ANTHROPIC_API_KEY is not set, but the model catalog calls anthropic/claude-haiku-5-5 @ api.anthropic.com, which needs it)"
+        "Refused(ANTHROPIC_API_KEY is not set, but the model catalog calls anthropic/claude-haiku-5-5 @ api.anthropic.com, which needs it)",
+        "Anthropic",
+        "Refused(DEEPSEEK_API_KEY is not set, but the model catalog calls deepseek/deepseek-flash @ api.deepseek.com, which needs it)"
       )
     }
 

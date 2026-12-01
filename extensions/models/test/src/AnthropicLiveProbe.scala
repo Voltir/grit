@@ -8,7 +8,7 @@ import java.time.Duration
 import scala.jdk.CollectionConverters.*
 
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
-import grit.core.model.{Effort, ReasoningReplay}
+import grit.core.model.{Effort, ReasoningReplay, Upstream}
 import grit.core.provider.{ModelRequest, ProviderError, Repeats, ToolSchema}
 import grit.core.secret.Variable
 
@@ -50,7 +50,8 @@ object AnthropicLiveProbe {
   private def priced(body: ujson.Value) =
     AnthropicJson.response(
       body,
-      body.objOpt.flatMap(_.get("model")).flatMap(_.strOpt).flatMap(AnthropicRates.pricing)
+      body.objOpt.flatMap(_.get("model")).flatMap(_.strOpt).flatMap(AnthropicRates.pricing),
+      Upstream.AnthropicApi
     )
   private val Sonnet = "claude-sonnet-5-5"
 
@@ -72,11 +73,11 @@ object AnthropicLiveProbe {
 
   def main(args: Array[String]): Unit =
     (
-      sys.env.get(Variable.value(AnthropicProvider.KeyVar)).filter(_.trim.nonEmpty),
+      sys.env.get(Variable.value(MessagesApi.Anthropic.keyVar)).filter(_.trim.nonEmpty),
       args.headOption
     ) match {
       case (None, _) =>
-        println(s"[probe] skipped: ${AnthropicProvider.KeyVar} is not set, so no call was made")
+        println(s"[probe] skipped: ${MessagesApi.Anthropic.keyVar} is not set, so no call was made")
       case (Some(_), None) =>
         println("[probe] usage: AnthropicLiveProbe <the directory the recordings are saved in>")
         sys.exit(2)
@@ -280,7 +281,7 @@ object AnthropicLiveProbe {
       streaming("stream") = true
       val response = http.send(
         ProviderHttp.post(
-          AnthropicProvider.Endpoint,
+          MessagesApi.Anthropic.endpoint,
           Duration.ofMinutes(2),
           AnthropicProvider.headers(key, dropBlock = false),
           streaming
@@ -372,7 +373,7 @@ object AnthropicLiveProbe {
       )
       val response = http.send(
         ProviderHttp.post(
-          AnthropicProvider.Endpoint,
+          MessagesApi.Anthropic.endpoint,
           Duration.ofMinutes(2),
           AnthropicProvider.headers(key, dropBlock),
           body
