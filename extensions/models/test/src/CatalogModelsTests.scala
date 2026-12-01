@@ -3,7 +3,7 @@ package grit.models
 import java.time.{DayOfWeek, Instant, LocalDate, LocalTime}
 
 import grit.core.clock.SetClock
-import grit.core.message.{Message, Tokens}
+import grit.core.message.{Message, Tokens, Usage}
 import grit.core.model.{
   Assignment,
   Catalog,
@@ -24,7 +24,7 @@ import grit.core.model.{
   Source,
   Upstream
 }
-import grit.core.provider.ModelRequest
+import grit.core.provider.{ModelRequest, Models, Provider, ProviderError}
 import grit.core.secret.Variable
 import grit.core.store.{Db, InMemoryModelSettingStore, StoreError, Tx}
 import grit.core.visibility.Subject
@@ -83,6 +83,22 @@ object CatalogModelsTests extends TestSuite {
     Assignment(ModelRef(id, Some(at)), 64, None),
     Settings.of(None)
   )).getOrElse(sys.error(s"$model @ $upstream"))
+
+  /** [[Models]] that calls no model: every pin's provider answers one reply, [[StubProvider]]'s,
+    * carrying `usage`'s figures.
+    */
+  private final class RatedModels(usage: Usage) extends Models {
+
+    private val reply: Message.Assistant = Message.said("hi", StubProvider.Model, usage)
+
+    private val one: Provider = new Provider {
+      def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] = Right(reply)
+    }
+
+    def catalog(): Either[String, Catalog] = Right(seed)
+
+    def provider(pinned: Pinned): Provider^ = one
+  }
 
   val tests = Tests {
     test(
@@ -247,22 +263,30 @@ object CatalogModelsTests extends TestSuite {
     }
 
     test(
-      "over models, the seed's DeepSeek flash pin is priced at the instant its call started, at half its peak rates outside them"
+      "over models, the seed's DeepSeek flash pin is priced by the instant its call started: half its peak rates outside them, its peak rates in them"
     ) {
       val id = ModelId.of("deepseek/deepseek-flash").getOrElse(sys.error("no id"))
       val pin = seed
         .pinned(Ladder.one(Assignment(ModelRef(id, Some(Upstream.DeepSeekApi)), 8192, None)))
         .first
       val asked = ModelRequest("s", Vector(Message.User("hi")))
-      val stub = new StubModels()
-      val over = PricedByStart.over(stub, new SetClock(Instant.parse("2026-12-01T05:00:00Z")))
-      val reply = stub.provider(pin).complete(asked)
-      // 05:00 UTC on a Tuesday is outside DeepSeek's peak hours: half every rate.
-      assert(over.provider(pin) ne stub.provider(pin))
+      // 2,000,000 in, 1,000,000 of them cache reads, and 1,000,000 out: $1.506 at peak, $0.753
+      // off it. The provider's own cost is none of the pricing's, so a wrap never made shows.
+      val rated = new RatedModels(
+        Usage(Tokens(2_000_000), Tokens(1_000_000), Tokens(1_000_000), Some(BigDecimal(999)))
+      )
+      def cost(started: String): Either[ProviderError, Option[BigDecimal]] =
+        PricedByStart
+          .over(rated, new SetClock(Instant.parse(started)))
+          .provider(pin)
+          .complete(asked)
+          .map(_.usage.costUsd)
+      // 02:30 UTC on a Tuesday is in DeepSeek's peak hours; 05:00 is outside them.
       (
-        over.provider(pin).complete(asked).map(_.usage.costUsd),
-        reply.map(r => Some(Pricing.flat(offR).cost(r.usage)))
-      ) ==> (Right(Some(BigDecimal(0))), Right(Some(BigDecimal(0))))
+        cost("2026-12-01T05:00:00Z"),
+        cost("2026-12-01T02:30:00Z"),
+        PricedByStart.over(rated, new SetClock(Instant.EPOCH)).provider(pin) ne rated.provider(pin)
+      ) ==> (Right(Some(BigDecimal("0.753"))), Right(Some(BigDecimal("1.506"))), true)
     }
 
     test("the stub answers the turn's pin with its delayed provider, every other role's with one") {
