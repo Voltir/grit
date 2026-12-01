@@ -1,5 +1,7 @@
 package grit.core.model
 
+import java.time.{DayOfWeek, Instant, LocalTime, ZoneOffset}
+
 import grit.core.message.{Tokens, Usage}
 
 /** One tier's prices, USD per million tokens: uncached input, input written to the prompt
@@ -34,11 +36,25 @@ object Rates {
 
 /** What a pair bills one call, by its prompt's length (a request's input, `Usage.input`, cache
   * reads and writes counted): `first` up to the first step, and each step's rates for a prompt
-  * longer than its `past`.
+  * longer than its `past`; with `offPeak`, by the hour the call started ([[startedAt]]). Its
+  * own rates, and so [[cost]], are the most any hour bills.
   */
 // As for Rates, the private constructor keeps `apply` and `copy` private: every Pricing is one
 // `of` admitted, its steps lengthening and rising.
-final case class Pricing private (first: Rates, steps: Vector[Pricing.Tier]) derives CanEqual {
+final case class Pricing private (
+    first: Rates,
+    steps: Vector[Pricing.Tier],
+    offPeak: Option[Pricing.OffPeak]
+) derives CanEqual {
+
+  /** What a call started at `started` is billed by: `offPeak`'s rates at any length when it
+    * started in none of its peak hours, else this. Public holidays are not known: a call on one
+    * is billed as on any other day, so a holiday's discount is never counted.
+    */
+  def startedAt(started: Instant): Pricing =
+    offPeak
+      .filterNot(h => h.peak.exists(Pricing.inPeak(_, started)))
+      .fold(this)(h => Pricing.flat(h.rates))
 
   /** The rates a call whose prompt is `prompt` tokens is billed at. */
   def at(prompt: Tokens): Rates =
@@ -83,10 +99,25 @@ object Pricing {
   /** Rates for a prompt longer than `past`. */
   final case class Tier(past: Tokens, rates: Rates) derives CanEqual
 
-  /** `first`, then `steps`; `Left` when a step's `past` is not above the one before it's (above
-    * 0 for the first), or its rates do not rise: none below the tier before it's, and one above.
+  /** Rates for a call started outside every one of `peak`'s hours. */
+  final case class OffPeak(peak: Vector[Peak], rates: Rates) derives CanEqual
+
+  /** Hours a provider bills its peak rates: from `from` until `until` (not included), UTC, on
+    * each of `days`.
     */
-  def of(first: Rates, steps: Vector[Tier]): Either[String, Pricing] =
+  final case class Peak(days: Set[DayOfWeek], from: LocalTime, until: LocalTime) derives CanEqual
+
+  /** `first`, then `steps`, and with `offPeak` the rates outside its peak hours; `Left` when a
+    * step's `past` is not above the one before it's (above 0 for the first), or its rates do
+    * not rise: none below the tier before it's, and one above; or, with `offPeak`, when there
+    * is a step, no peak, off-peak rates not below `first` (none above, one below), or a peak
+    * with no days or not ending after it begins.
+    */
+  def of(
+      first: Rates,
+      steps: Vector[Tier],
+      offPeak: Option[OffPeak] = None
+  ): Either[String, Pricing] =
     steps.zipWithIndex
       .foldLeft[Either[String, (Tokens, Rates)]](Right((Tokens.Zero, first))) {
         case (Right((past, before)), (step, i)) =>
@@ -97,10 +128,31 @@ object Pricing {
           else Right((step.past, step.rates))
         case (refused, _) => refused
       }
-      .map(_ => Pricing(first, steps))
+      .flatMap(_ => offPeak.fold[Either[String, Unit]](Right(()))(hourly(first, steps, _)))
+      .map(_ => Pricing(first, steps, offPeak))
 
   /** `rates` at any length. */
-  def flat(rates: Rates): Pricing = Pricing(rates, Vector.empty)
+  def flat(rates: Rates): Pricing = Pricing(rates, Vector.empty, None)
+
+  private def hourly(first: Rates, steps: Vector[Tier], h: OffPeak): Either[String, Unit] =
+    if (steps.nonEmpty) Left("a price by the hour has one tier")
+    else if (h.peak.isEmpty) Left("an off-peak price names no peak hours")
+    else if (!rises(h.rates, first)) Left("the off-peak rates are not below the peak's")
+    else {
+      h.peak.zipWithIndex
+        .collectFirst {
+          case (k, i) if k.days.isEmpty => s"peak $i names no days"
+          case (k, i) if !k.until.isAfter(k.from) =>
+            s"peak $i ends at ${k.until}, not after ${k.from}"
+        }
+        .toLeft(())
+    }
+
+  private def inPeak(k: Peak, started: Instant): Boolean = {
+    val t = started.atOffset(ZoneOffset.UTC)
+    k.days.contains(t.getDayOfWeek) && !t.toLocalTime.isBefore(k.from) &&
+    t.toLocalTime.isBefore(k.until)
+  }
 
   private def rises(before: Rates, after: Rates): Boolean = {
     val pairs = Vector(

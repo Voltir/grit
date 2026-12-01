@@ -1,5 +1,8 @@
 package grit.core.model
 
+import java.time.DayOfWeek.{FRIDAY, MONDAY, THURSDAY, TUESDAY, WEDNESDAY}
+import java.time.{DayOfWeek, Instant, LocalTime}
+
 import grit.core.message.{Tokens, Usage}
 
 import utest.*
@@ -23,6 +26,26 @@ object PricingTests extends TestSuite {
 
   private def usage(input: Long, read: Long, write: Long, output: Long): Usage =
     Usage(Tokens(input), Tokens(output), Tokens(read), None, Tokens(write))
+
+  private val weekdays: Set[DayOfWeek] =
+    Set(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY)
+
+  private val peaks: Vector[Pricing.Peak] = Vector(
+    Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+    Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
+  )
+
+  private val peakR = rates("0.3", "0.3", "0.006", "1.2")
+  private val offR = rates("0.15", "0.15", "0.003", "0.6")
+
+  private val flash = Pricing
+    .of(peakR, Vector.empty, Some(Pricing.OffPeak(peaks, offR)))
+    .fold(why => throw new java.lang.AssertionError(why), identity)
+
+  // 1,000,000 uncached, 1,000,000 read and 1,000,000 out: 0.3 + 0.006 + 1.2 at peak.
+  private val million = usage(2_000_000, 1_000_000, 0, 1_000_000)
+
+  private def t(s: String): Instant = Instant.parse(s)
 
   val tests = Tests {
     test(
@@ -95,6 +118,66 @@ object PricingTests extends TestSuite {
       val used = usage(1_000, 0, 0, 1_000)
       (Pricing.priced(used, Some(haiku)).costUsd, Pricing.priced(used, None)) ==>
         (Some(BigDecimal("0.0006")), used.copy(costUsd = None))
+    }
+
+    test(
+      "a price by the hour bills a call started in its peak hours at its peak rates, and any other at its off-peak rates, by its UTC weekday"
+    ) {
+      // 2026-12-01 is a Tuesday, 2026-12-05 a Saturday.
+      val starts =
+        Vector("01:00:00", "02:30:00", "03:59:59", "09:59:59", "04:00:00", "05:00:00", "10:00:00")
+          .map(h => s"2026-12-01T${h}Z") :+ "2026-12-05T02:30:00Z"
+      starts.map(s => flash.startedAt(t(s)).cost(million)) ==>
+        Vector("1.506", "1.506", "1.506", "1.506", "0.753", "0.753", "0.753", "0.753").map(
+          BigDecimal(_)
+        )
+      flash.cost(million) ==> BigDecimal("1.506")
+    }
+
+    test("a price with no hours is the same pricing at every hour") {
+      Vector("2026-12-01T02:30:00Z", "2026-12-01T05:00:00Z", "2026-12-05T02:30:00Z")
+        .map(s => haiku.startedAt(t(s))) ==> Vector(haiku, haiku, haiku)
+      flash.startedAt(t("2026-12-01T02:30:00Z")) ==> flash
+    }
+
+    test(
+      "pricing refuses a price by the hour with a step, no peak, off-peak rates not below its own, or a peak with no days or not ending after it begins"
+    ) {
+      (
+        Pricing.of(
+          peakR,
+          Vector(Pricing.Tier(Tokens(100_000), rates("0.6", "0.6", "0.012", "2.4"))),
+          Some(Pricing.OffPeak(peaks, offR))
+        ),
+        Pricing.of(peakR, Vector.empty, Some(Pricing.OffPeak(Vector.empty, offR))),
+        Pricing.of(peakR, Vector.empty, Some(Pricing.OffPeak(peaks, peakR))),
+        Pricing.of(
+          peakR,
+          Vector.empty,
+          Some(
+            Pricing.OffPeak(
+              Vector(Pricing.Peak(Set.empty, LocalTime.of(1, 0), LocalTime.of(4, 0))),
+              offR
+            )
+          )
+        ),
+        Pricing.of(
+          peakR,
+          Vector.empty,
+          Some(
+            Pricing.OffPeak(
+              Vector(Pricing.Peak(weekdays, LocalTime.of(4, 0), LocalTime.of(4, 0))),
+              offR
+            )
+          )
+        )
+      ) ==> (
+        Left("a price by the hour has one tier"),
+        Left("an off-peak price names no peak hours"),
+        Left("the off-peak rates are not below the peak's"),
+        Left("peak 0 names no days"),
+        Left("peak 0 ends at 04:00, not after 04:00")
+      )
     }
   }
 }
