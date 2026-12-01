@@ -1,14 +1,17 @@
 package grit.models
 
-import java.time.{Instant, LocalDate}
+import java.time.{DayOfWeek, Instant, LocalDate, LocalTime}
 
+import grit.core.clock.SetClock
 import grit.core.message.{Message, Tokens}
 import grit.core.model.{
   Assignment,
   Catalog,
+  CatalogJson,
   CatalogVersion,
   Grade,
   Known,
+  Ladder,
   ModelId,
   ModelRef,
   NameRepair,
@@ -38,6 +41,30 @@ object CatalogModelsTests extends TestSuite {
 
   private val seed: Catalog = Seed.catalog.getOrElse(sys.error("the seed"))
   private val turnPair = seed.policy.turn.first.assignment.ref
+
+  /** DeepSeek flash's advertised rates, by the hour: its peak 01:00-04:00 and 06:00-10:00 UTC on
+    * weekdays, and half of every rate at any other hour.
+    */
+  private def rates(input: String, write: String, read: String, output: String): Rates =
+    Rates
+      .of(BigDecimal(input), BigDecimal(write), BigDecimal(read), BigDecimal(output))
+      .fold(why => throw new java.lang.AssertionError(why), identity)
+  private val weekdays: Set[DayOfWeek] =
+    Set(
+      DayOfWeek.MONDAY,
+      DayOfWeek.TUESDAY,
+      DayOfWeek.WEDNESDAY,
+      DayOfWeek.THURSDAY,
+      DayOfWeek.FRIDAY
+    )
+  private val peaks: Vector[Pricing.Peak] = Vector(
+    Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+    Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
+  )
+  private val offR: Rates = rates("0.15", "0.15", "0.003", "0.6")
+  private val flashPricing: Pricing = Pricing
+    .of(rates("0.3", "0.3", "0.006", "1.2"), Vector.empty, Some(Pricing.OffPeak(peaks, offR)))
+    .fold(why => throw new java.lang.AssertionError(why), identity)
 
   /** Keys with each of `variables` set. */
   private def keys(variables: Variable*): Keys =
@@ -205,6 +232,37 @@ object CatalogModelsTests extends TestSuite {
         "Anthropic",
         "Refused(DEEPSEEK_API_KEY is not set, but the model catalog calls deepseek/deepseek-flash @ api.deepseek.com, which needs it)"
       )
+    }
+
+    test(
+      "the seed prices DeepSeek flash at DeepSeek's API by the hour, peak 01:00-04:00 and 06:00-10:00 UTC on weekdays and half at other hours; every seed profile's stored form reads back"
+    ) {
+      val byHour = Known.Of(flashPricing, Source.Advertised(LocalDate.of(2026, 11, 30)))
+      (
+        seed
+          .profile(pinned("deepseek/deepseek-flash", "api.deepseek.com").assignment.ref)
+          .map(_.pricing),
+        seed.profiles.map(p => CatalogJson.readProfile(CatalogJson.writeProfile(p)))
+      ) ==> (Some(byHour), seed.profiles.map(Right(_)))
+    }
+
+    test(
+      "over models, the seed's DeepSeek flash pin is priced at the instant its call started, at half its peak rates outside them"
+    ) {
+      val id = ModelId.of("deepseek/deepseek-flash").getOrElse(sys.error("no id"))
+      val pin = seed
+        .pinned(Ladder.one(Assignment(ModelRef(id, Some(Upstream.DeepSeekApi)), 8192, None)))
+        .first
+      val asked = ModelRequest("s", Vector(Message.User("hi")))
+      val stub = new StubModels()
+      val over = PricedByStart.over(stub, new SetClock(Instant.parse("2026-12-01T05:00:00Z")))
+      val reply = stub.provider(pin).complete(asked)
+      // 05:00 UTC on a Tuesday is outside DeepSeek's peak hours: half every rate.
+      assert(over.provider(pin) ne stub.provider(pin))
+      (
+        over.provider(pin).complete(asked).map(_.usage.costUsd),
+        reply.map(r => Some(Pricing.flat(offR).cost(r.usage)))
+      ) ==> (Right(Some(BigDecimal(0))), Right(Some(BigDecimal(0))))
     }
 
     test("the stub answers the turn's pin with its delayed provider, every other role's with one") {
