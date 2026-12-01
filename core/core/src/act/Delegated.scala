@@ -64,7 +64,7 @@ object Delegated {
 
   /** What a caller is told of a run of `agent` that came to `came`: `Done` holding its reply
     * fenced in `<reply>`, its branch, its diff stat, its check's verdict, the `git diff` command
-    * that shows its change, and its cost when every call was priced, believed at
+    * that shows its change, and its cost in cents ([[Cost.cents]]) when every call was priced, believed at
     * [[believedAt]]; `Failed` saying why no reply came, where the caller can act on it.
     */
   def said(agent: AgentType, came: Delegated): Outcome =
@@ -90,7 +90,7 @@ object Delegated {
   private def told(run: String, came: Delegated, status: Option[Origin.Work]): Outcome = {
     // What it spent, when every call of it was priced; nothing, when one was not.
     def priced(spent: Cost, said: String -> String): String = spent match {
-      case Cost.Exact(_) => said(spent.written)
+      case Cost.Exact(_) => said(spent.inCents)
       case Cost.AtLeast(_) => ""
     }
     def done(text: String, reply: Option[Tainted[String]], branch: Option[BranchState]) =

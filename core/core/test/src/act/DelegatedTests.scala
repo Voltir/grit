@@ -4,9 +4,11 @@ import scala.concurrent.duration.*
 
 import grit.core.agent.SubagentFixtures.{ok, scratch}
 import grit.core.id.{ConversationId, TurnRef, TurnSeq}
+import grit.core.message.Cost
 import grit.core.place.WorkName
 import grit.core.store.Origin
 import grit.core.tool.Outcome
+import grit.core.visibility.Integrity
 
 import utest.*
 
@@ -16,6 +18,30 @@ object DelegatedTests extends TestSuite {
   private val turn = TurnRef(ConversationId("run"), TurnSeq.First)
 
   val tests = Tests {
+    test(
+      "what a run spent is written in cents, every call priced, and not at all when one was not"
+    ) {
+      val spent = Cost.Exact(BigDecimal("0.0064"))
+      val reply = grit.core.flow.TestTainted.at("Fixed.", Integrity.Member)
+      Vector(
+        Delegated.said(run, Delegated.Replied(turn, reply, spent, None)),
+        Delegated.said(run, Delegated.Limited(turn, Some(reply), spent, None)),
+        Delegated.said(run, Delegated.Limited(turn, None, spent, None)),
+        Delegated.said(run, Delegated.Limited(turn, None, Cost.AtLeast(BigDecimal("0.0064")), None))
+      ).map {
+        case Outcome.Done(text, _, _, _, _) => text
+        case other => other.toString
+      } ==> Vector(
+        "The run scratch/fix-parse replied, spending 0.64¢:\n<reply>\nFixed.\n</reply>",
+        "The run scratch/fix-parse stopped before finishing, at its spending or step limit, " +
+          "after spending 0.64¢. What it handed back:\n<reply>\nFixed.\n</reply>",
+        "The run scratch/fix-parse stopped before finishing, at its spending or step limit, " +
+          "after spending 0.64¢, and handed back nothing.",
+        "The run scratch/fix-parse stopped before finishing, at its spending or step limit, " +
+          "and handed back nothing."
+      )
+    }
+
     test("a status names its run as <repository>/<run>") {
       assert(
         Delegated.said(run, Delegated.Unanswered(turn)) == Outcome.Failed(

@@ -216,7 +216,7 @@ object TurnReplayTests extends TestSuite {
         (replayed.isRight, world.results)
       }
       told ==> Some(
-        (true, Vector("The scholar run replied, spending $0.001:\n<reply>\nFound it.\n</reply>"))
+        (true, Vector("The scholar run replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>"))
       )
     }
 
