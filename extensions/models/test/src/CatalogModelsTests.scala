@@ -3,7 +3,7 @@ package grit.models
 import java.time.{DayOfWeek, Instant, LocalDate, LocalTime}
 
 import grit.core.clock.SetClock
-import grit.core.message.{Message, Tokens}
+import grit.core.message.{Message, Tokens, Usage}
 import grit.core.model.{
   Assignment,
   Catalog,
@@ -24,7 +24,7 @@ import grit.core.model.{
   Source,
   Upstream
 }
-import grit.core.provider.ModelRequest
+import grit.core.provider.{ModelRequest, Models, Provider, ProviderError}
 import grit.core.secret.Variable
 import grit.core.store.{Db, InMemoryModelSettingStore, StoreError, Tx}
 import grit.core.visibility.Subject
@@ -49,6 +49,23 @@ object CatalogModelsTests extends TestSuite {
       .toOption
       .flatten
       .getOrElse(sys.error("no keys"))
+
+  /** Models over the seed whose every provider replies with 1,000,000 uncached, 1,000,000 read
+    * and 1,000,000 out, costed 999: 1.506 at DeepSeek flash's peak rates, 0.753 off-peak.
+    */
+  private object Metered extends Models {
+    def catalog(): Either[String, Catalog] = Right(seed)
+    def provider(pinned: Pinned): Provider^ = new Provider {
+      def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] =
+        new StubProvider()
+          .complete(request)
+          .map(
+            _.copy(usage =
+              Usage(Tokens(2_000_000), Tokens(1_000_000), Tokens(1_000_000), Some(BigDecimal(999)))
+            )
+          )
+    }
+  }
 
   private def pinned(model: String, upstream: String): Pinned = (for {
     id <- ModelId.of(model)
@@ -240,6 +257,18 @@ object CatalogModelsTests extends TestSuite {
           )
         )
         .fold(why => throw new java.lang.AssertionError(why), identity)
+      seed
+        .profile(pinned("deepseek/deepseek-flash", "api.deepseek.com").assignment.ref)
+        .map(
+          _.pricing
+        ) ==> Some(Known.Of(flash, Source.Advertised(LocalDate.of(2026, 11, 30))))
+      seed.profiles.map(p => CatalogJson.readProfile(CatalogJson.writeProfile(p))) ==>
+        seed.profiles.map(Right(_))
+    }
+
+    test(
+      "over models, the seed's DeepSeek flash pin bills a call started 05:00 UTC Tuesday off-peak and one started 02:30 at peak"
+    ) {
       val pin = ModelId
         .of("deepseek/deepseek-flash")
         .map(id =>
@@ -248,24 +277,13 @@ object CatalogModelsTests extends TestSuite {
             .first
         )
         .getOrElse(sys.error("deepseek/deepseek-flash"))
-      val asked = ModelRequest("s", Vector(Message.User("hi")))
-      val reply = new StubModels().provider(pin).complete(asked)
-      val over =
-        PricedByStart.over(new StubModels(), new SetClock(Instant.parse("2026-12-01T05:00:00Z")))
-      // The stub's reply costs nothing at any hour, so which provider serves the pin is asked too.
-      val served = over.provider(pin) match {
-        case _: PricedByStart => "priced by its start"
-        case _ => "its models' own"
-      }
-      seed
-        .profile(pinned("deepseek/deepseek-flash", "api.deepseek.com").assignment.ref)
-        .map(
-          _.pricing
-        ) ==> Some(Known.Of(flash, Source.Advertised(LocalDate.of(2026, 11, 30))))
-      seed.profiles.map(p => CatalogJson.readProfile(CatalogJson.writeProfile(p))) ==>
-        seed.profiles.map(Right(_))
-      (over.provider(pin).complete(asked).map(_.usage.costUsd), served) ==>
-        (reply.map(r => Some(Pricing.flat(offR).cost(r.usage))), "priced by its start")
+      Vector("2026-12-01T05:00:00Z", "2026-12-01T02:30:00Z").map(at =>
+        PricedByStart
+          .over(Metered, new SetClock(Instant.parse(at)))
+          .provider(pin)
+          .complete(ModelRequest("s", Vector(Message.User("hi"))))
+          .map(_.usage.costUsd)
+      ) ==> Vector(Right(Some(BigDecimal("0.753"))), Right(Some(BigDecimal("1.506"))))
     }
 
     test("the stub answers the turn's pin with its delayed provider, every other role's with one") {
