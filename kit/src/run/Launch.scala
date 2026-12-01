@@ -44,7 +44,15 @@ import grit.lifecycle.settle.{Settle, SettleEnv, SettleRecords}
 import grit.lifecycle.shadow.{Shadow, ShadowAsking, ShadowEnv, ShadowVariant}
 import grit.lifecycle.stitch.{Stitch, StitchEnv}
 import grit.lifecycle.triage.{Mentions, Triage, TriageEnv, TriageRecords}
-import grit.models.{CatalogModels, JevClassifier, JevConfig, Seed, StubClassifier, StubModels}
+import grit.models.{
+  CatalogModels,
+  JevClassifier,
+  JevConfig,
+  PricedByStart,
+  Seed,
+  StubClassifier,
+  StubModels
+}
 import grit.std.either.Proven
 import grit.tools.{About, Administering, Cleared, Coding, FileReading, MessageIds, Probes, Tuning}
 import grit.turn.{
@@ -148,11 +156,9 @@ private[grit] object Launch {
       case Some(keys) =>
         // The catalog is bundled (CatalogModelsTests reads it): a Left is a fault of the build.
         val seed = Proven.right(Seed.catalog)
-        new CatalogModels(
-          keys,
-          seed.withPolicy(d.policy),
-          engine.db,
-          engine.modelSettings
+        PricedByStart.over(
+          new CatalogModels(keys, seed.withPolicy(d.policy), engine.db, engine.modelSettings),
+          engine.clock
         )
     }
     asking(
