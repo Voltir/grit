@@ -1508,6 +1508,245 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
+      "a reviewed run's next turn begins with the findings note"
+    ) {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed")
+        store.name(ana, "Ana")
+        val work = InboxContract.work("reviewed_run", "w-reviewed")
+        val findings = TestWentOn.findings("the branch prints the wrong answer")
+        val waiter =
+          TurnRef(ConversationId("0190a000-0000-7000-8000-0000000000aa"), TurnSeq.First)
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        val next = TurnRef(first.conversationId, TurnSeq.First.next)
+        (
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, Some(waiter)),
+          next.turnSeq > first.turnSeq,
+          store.started(next),
+          store.written(work)
+        ) ==> (
+          Right(NextTurn.Started(next)),
+          true,
+          true,
+          Vector(
+            (Payload.Spawn(InboxContract.Coder, "Fix the typo.", InboxContract.Cap), Some("Ana")),
+            (
+              Payload.Continuation(TurnSeq.First, 2, findings, Unread, Some(waiter)),
+              Some("Ana")
+            )
+          )
+        )
+      }
+    }
+
+    test("a rerun with the same findings returns the same turn and records nothing more") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-again")
+        val work = InboxContract.work("reviewed_again", "w-reviewed-again")
+        val findings = TestWentOn.findings("the tests do not run")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        def review =
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+        val next = TurnRef(first.conversationId, TurnSeq.First.next)
+        val once = review
+        val recorded = store.written(work).size
+        (once, review, recorded, store.written(work).size) ==> (
+          Right(NextTurn.Started(next)),
+          Right(NextTurn.Started(next)),
+          2,
+          2
+        )
+      }
+    }
+
+    test("a run whose newest turn has not ended is Running, and nothing is recorded") {
+      withInbox(Uncapped) { (inbox, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-running")
+        val work = InboxContract.work("reviewed_running", "w-reviewed-running")
+        val findings = TestWentOn.findings("the tests do not run")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        // A turn recorded and not started yet, as one queued behind the engine's work is.
+        val waiting = inbox
+          .continued(work, SourceId("w:2"), TurnSeq.First, 2, WentOn.AtLimit, Unread, ana)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        (
+          store.spawns.reviewed(waiting, findings, ana, Integrity.Member, Label.Public, None),
+          store.written(work).size
+        ) ==> (Right(NextTurn.Running), 2)
+      }
+    }
+
+    test("a run that has had three turns is Spent") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-spent")
+        val work = InboxContract.work("reviewed_spent", "w-reviewed-spent")
+        val findings = TestWentOn.findings("the tests do not run")
+        val again = TestWentOn.findings("the tests still do not run")
+        val more = TestWentOn.findings("the branch is not pushed")
+        def began(next: Either[InboxError, NextTurn]): TurnRef = next match {
+          case Right(NextTurn.Started(turn)) => turn
+          case other => throw new java.lang.AssertionError(s"no turn began: $other")
+        }
+        def review(run: TurnRef, why: WentOn.Findings) =
+          store.spawns.reviewed(run, why, ana, Integrity.Member, Label.Public, None)
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        val second = began(review(first, findings))
+        store.end(second)
+        val third = began(review(second, again))
+        store.end(third)
+        (
+          second.turnSeq,
+          third.turnSeq,
+          review(third, more),
+          store.written(work).size
+        ) ==> (TurnSeq.First.next, TurnSeq(2), Right(NextTurn.Spent(3)), 3)
+      }
+    }
+
+    test("only the spawn note's writer reviews a run") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-writer")
+        val bo = TestAccounts.account("task:bo-reviewed-writer")
+        val work = InboxContract.work("reviewed_writer", "w-reviewed-writer")
+        val findings = TestWentOn.findings("the tests do not run")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        (
+          store.spawns.reviewed(first, findings, bo, Integrity.Member, Label.Public, None),
+          store.written(work).size
+        ) ==> (Left(InboxError.NotAsker(bo)), 1)
+      }
+    }
+
+    test("a conversation with no spawn note is not reviewed") {
+      withInbox(Uncapped) { (inbox, store) =>
+        val here = Origin.Task("inbox", "reviewed-message")
+        val ana = TestAccounts.account("task:ana-reviewed-message")
+        val message = inbox
+          .ingest(here, SourceId("m"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.spawns
+          .reviewed(
+            message,
+            TestWentOn.findings("the tests do not run"),
+            ana,
+            Integrity.Member,
+            Label.Public,
+            None
+          )
+          .left
+          .map {
+            case InboxError.Invalid(_) => "invalid"
+            case other => s"$other"
+          } ==> Left("invalid")
+      }
+    }
+
+    test("a classification above the run's room is refused") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-above")
+        val work = InboxContract.work("reviewed_above", "w-reviewed-above")
+        val findings = TestWentOn.findings("the tests do not run")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        (
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Internal, None),
+          store.written(work).size
+        ) ==> (Left(InboxError.Above(Internal, Label.Public)), 1)
+      }
+    }
+
+    test("the findings note is believed no higher than Member") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-reviewed-believed")
+        val work = InboxContract.work("reviewed_believed", "w-reviewed-believed")
+        val findings = TestWentOn.findings("the tests do not run")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Authority
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        (
+          store.spawns
+            .reviewed(first, findings, ana, Integrity.Authority, Label.Public, None)
+            .isRight,
+          store.believed(work)
+        ) ==> (true, Vector(Integrity.Authority, Integrity.Member))
+      }
+    }
+
+    test(
       "a spawned child's reply kept above the reader's clearance is Unread, never its text, and Said to a reader cleared for it; one that wrote none is Silent to either"
     ) {
       val room = TestLabels.place("task:spawned-internal")

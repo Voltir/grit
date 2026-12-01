@@ -88,6 +88,27 @@ trait SpawnInbox extends caps.SharedCapability {
       believed: Integrity
   ): Either[InboxError, TurnRef]
 
+  /** Begins the next turn of the run in `run`'s conversation, a spawned child's or a run of
+    * work's whose first entry is a spawn note, with grit's note of `findings`
+    * ([[grit.core.store.Payload.Continuation]], its checkout unread), written through `by` and
+    * believed at `believed` met with its spawn note's, then as [[grit.core.store.WentOn.believed]]
+    * allows; starts it; and stores `waiter` on the note, the turn rung once it ends. The turn
+    * runs under the run's type, its pins and cap read from its spawn note. A rerun with the same
+    * findings returns the same turn. [[NextTurn.Running]] while the run's newest turn runs;
+    * [[NextTurn.Spent]] once it has had [[SpawnInbox.Turns]]; [[InboxError.NotAsker]] when `by`
+    * did not write its spawn note; [[InboxError.Above]] when its room's label does not dominate
+    * `classification`; [[InboxError.Invalid]] for a conversation with no spawn note. A refusal
+    * records nothing.
+    */
+  def reviewed(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      classification: Label,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn]
+
   /** How `child` ended, from its workflow alone; `None` until it has. Its reply is not read. */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]]
 
@@ -116,6 +137,9 @@ trait SpawnInbox extends caps.SharedCapability {
 }
 
 object SpawnInbox {
+
+  /** 3: the most turns a run is given, its first included. */
+  val Turns: Int = 3
 
   /** The topic a child's ring reaches its parent's workflow on: one per child. */
   def topic(child: TurnRef): String = s"returned:${WorkflowId.value(child.workflowId)}"

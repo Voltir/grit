@@ -11,11 +11,11 @@ import grit.core.durable.Durable
 import grit.core.host.{Machines, ProcessIdentity}
 import grit.core.id.{AgentType, PluginName, TurnRef, WorkflowId}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.occasion.Occasion
 import grit.core.spend.Budget
-import grit.core.store.{Origin, StoreError, Tx}
+import grit.core.store.{Origin, StoreError, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label, Visibility}
 import grit.dbos.sql.DbConfig
 import grit.dbos.workflow.{
@@ -78,6 +78,17 @@ private[engine] abstract class Executing(
       classification: Label
   ): Either[InboxError, TurnRef] =
     sqlInbox.spawned(origin, agent, brief, spendCap, believed, classification)
+
+  /** [[grit.core.inbox.SpawnInbox.reviewed]], through this executor's inbox. */
+  def reviewed(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      classification: Label,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn] =
+    sqlInbox.reviewed(run, findings, by, believed, classification, waiter)
 
   /** [[grit.core.inbox.SpawnInbox.ended]], through this executor's inbox. */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] = sqlInbox.ended(child)

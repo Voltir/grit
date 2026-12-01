@@ -205,12 +205,16 @@ private[engine] final class Recorder(
   def roomOf(origin: Origin)(using Tx^): Either[StoreError, Label] =
     SqlRooms.label(origin)
 
+  /** `turn`'s first entry, the one furthest back in it; `None` when the transaction reads none. */
+  private def firstEntryOf(turn: TurnRef)(using Tx^): Either[StoreError, Option[Entry]] =
+    entries.ofTurn(turn).map(_.minByOption(e => EntrySeq.value(e.seq)))
+
   /** `turn`'s first entry and the account that wrote it, as `grit.inbound` keeps it; `None` for
     * a turn with no first entry this transaction reads, or one no account is kept for.
     */
   private def firstOf(turn: TurnRef)(using Tx^): Either[StoreError, Option[(Entry, String)]] =
     for {
-      first <- entries.ofTurn(turn).map(_.minByOption(e => EntrySeq.value(e.seq)))
+      first <- firstEntryOf(turn)
       wrote <- first.fold[Either[StoreError, Option[String]]](Right(None))(f =>
         SqlStatements
           .many("SELECT account FROM grit.inbound WHERE entry_id = ?")(
@@ -240,7 +244,7 @@ private[engine] final class Recorder(
       begun <- known.fold[Either[StoreError, Boolean]](Right(true))(c =>
         noteOf(c.id).map {
           case Recorder.Begun.Unbegun => true
-          case Recorder.Begun.Noted(_, wrote) => wrote.contains(by)
+          case Recorder.Begun.Noted(_, _, wrote) => wrote.contains(by)
           case Recorder.Begun.Otherwise => false
         }
       )
@@ -265,6 +269,16 @@ private[engine] final class Recorder(
       }
     } yield turn
 
+  /** The newest turn of `conversation`, as [[Recorder.run]] reads it; `None` when it has none. */
+  private def newestOf(conversation: ConversationId)(using
+      Tx^
+  ): Either[StoreError, Option[TurnRef]] =
+    SqlStatements
+      .one("SELECT max(turn_seq) FROM grit.entries WHERE conversation_id = ?::uuid")(
+        _.setString(1, ConversationId.value(conversation))
+      )(_.getLong(1))
+      .map(_.map(newest => TurnRef(conversation, TurnSeq(newest))))
+
   /** The run of work `origin` names when its spawn note was written through `by`: its newest
     * turn and the cap its note holds; `None` for no such conversation, one begun otherwise, or
     * one begun through another account.
@@ -276,15 +290,74 @@ private[engine] final class Recorder(
       case None => Right(None)
       case Some(c) =>
         noteOf(c.id).flatMap {
-          case Recorder.Begun.Noted(cap, Some(wrote)) if wrote == by =>
-            SqlStatements
-              .one("SELECT max(turn_seq) FROM grit.entries WHERE conversation_id = ?::uuid")(
-                _.setString(1, ConversationId.value(c.id))
-              )(_.getLong(1))
-              .map(_.map(newest => (TurnRef(c.id, TurnSeq(newest)), cap)))
+          case Recorder.Begun.Noted(_, cap, Some(wrote)) if wrote == by =>
+            newestOf(c.id).map(_.map(newest => (newest, cap)))
           case _ => Right(None)
         }
     }
+
+  /** The run `run` names, as a review reads it ([[Recorder.reviewed]]'s first steps, in the
+    * transaction open): the newest turn, its number, the run's task, and its spawn note's label
+    * and worth, whether the newest turn already began with `findings`.
+    */
+  private[engine] def review(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      classification: Label
+  )(using Tx^): Either[StoreError, Either[InboxError, Recorder.Reviewed]] =
+    conversations.get(run.conversationId).flatMap {
+      case None => Right(Left(InboxError.Invalid(Recorder.NotARun)))
+      case Some(c) =>
+        for {
+          begun <- noteOf(c.id)
+          newest <- newestOf(c.id)
+          first <- newest.fold[Either[StoreError, Option[Entry]]](Right(None))(firstEntryOf)
+        } yield (begun, newest) match {
+          case (Recorder.Begun.Noted(note, _, Some(wrote)), Some(newest)) if wrote == by =>
+            if (!c.label.dominates(classification))
+              Left(InboxError.Above(classification, c.label))
+            else
+              Right(
+                Recorder.Reviewed(
+                  c.origin,
+                  newest,
+                  Recorder.numberOf(first),
+                  note.turnSeq,
+                  c.label,
+                  note.integrity,
+                  Recorder.again(first, findings)
+                )
+              )
+          case (Recorder.Begun.Noted(_, _, _), _) => Left(InboxError.NotAsker(by))
+          case _ => Left(InboxError.Invalid(Recorder.NotARun))
+        }
+    }
+
+  /** `found`'s next turn recorded at `at` as [[grit.core.inbox.SpawnInbox.reviewed]] records
+    * it: grit's note of `findings`, its checkout unread, written through `by`, believed at
+    * `found`'s spawn note met with `believed` and then as [[WentOn.believed]] allows, `waiter`
+    * the turn rung once it ends.
+    */
+  private[engine] def reviewed(
+      found: Recorder.Reviewed,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      waiter: Option[TurnRef],
+      at: Instant
+  )(using Tx^): Either[StoreError, Either[InboxError, TurnRef]] =
+    recorded(
+      found.origin,
+      SourceId(s"reviewed:${found.number + 1}"),
+      Payload.Continuation(found.task, found.number + 1, findings, CheckoutState.Unread, waiter),
+      by,
+      found.at,
+      Some(WentOn.believed(findings, CheckoutState.Unread, found.integrity.meet(believed))),
+      at,
+      capped = true,
+      None
+    )
 
   /** How `conversation` begins, as the transaction reads it: no entry yet, a spawn note with the
     * cap it holds and the account it was written through, or anything else.
@@ -302,7 +375,7 @@ private[engine] final class Recorder(
                 .flatMap(
                   _.fold(Right(None))((_, account) => SqlIdentities.read(account).map(Some(_)))
                 )
-                .map(Recorder.Begun.Noted(cap, _))
+                .map(Recorder.Begun.Noted(first, cap, _))
             case _ => Right(Recorder.Begun.Otherwise)
           }
       })
@@ -464,12 +537,44 @@ private[dbos] object Recorder {
   /** The source a spawned child's root is recorded under: one root to its conversation. */
   val SpawnSource: SourceId = SourceId("spawn")
 
+  /** Why a review of a conversation that is no run's is refused: it began with no spawn note,
+    * or with one no turn of it follows.
+    */
+  val NotARun: String = "only a run begun by a spawn note is reviewed"
+
   /** How a conversation begins ([[Recorder.noteOf]]). */
   private enum Begun {
     case Unbegun
-    case Noted(cap: SpendCap, by: Option[Account])
+    case Noted(first: Entry, cap: SpendCap, by: Option[Account])
     case Otherwise
   }
+
+  /** What a review reads of a run before it decides ([[Recorder.review]]): the run's origin and
+    * spawn note's label and worth, its newest turn and that turn's number, the run's task, and
+    * whether the newest turn already began with the findings.
+    */
+  private[engine] final case class Reviewed(
+      origin: Origin,
+      newest: TurnRef,
+      number: Int,
+      task: TurnSeq,
+      at: Label,
+      integrity: Integrity,
+      again: Boolean
+  )
+
+  /** The number `first` gives its turn: the continuation's, or 1 for a turn begun otherwise. */
+  private def numberOf(first: Option[Entry]): Int = first.map(_.payload) match {
+    case Some(Payload.Continuation(_, turn, _, _, _)) => turn
+    case _ => 1
+  }
+
+  /** Whether `first` is a continuation for `findings`' reason: a rerun of the same review. */
+  private def again(first: Option[Entry], findings: WentOn.Findings): Boolean =
+    first.exists(_.payload match {
+      case Payload.Continuation(_, _, reason, _, _) => reason == findings
+      case _ => false
+    })
 
   /** Records that the inbound entry `id` was written through `by`, with `link`, kept as a new
     * person's one account when not seen before.

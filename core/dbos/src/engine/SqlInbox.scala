@@ -30,6 +30,7 @@ import grit.core.inbox.{
   InboundId,
   Inbox,
   InboxError,
+  NextTurn,
   Progress,
   Slotted,
   SpawnInbox,
@@ -375,6 +376,33 @@ final class SqlInbox(
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))
   }
+
+  /** [[Recorder.review]] in a transaction of its own, then the run's newest turn's end, or its
+    * next turn recorded and started after that commits.
+    */
+  def reviewed(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      classification: Label,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn] =
+    inTransaction(recorder.review(run, findings, by, classification)).flatMap(identity).flatMap {
+      found =>
+        if (found.again) startTurn(found.newest).map(_ => NextTurn.Started(found.newest))
+        else
+          ended(found.newest).flatMap {
+            case None => Right(NextTurn.Running)
+            case Some(_) if found.number >= SpawnInbox.Turns =>
+              Right(NextTurn.Spent(SpawnInbox.Turns))
+            case Some(_) =>
+              val now = clock.now()
+              inTransaction(recorder.reviewed(found, findings, by, believed, waiter, now))
+                .flatMap(identity)
+                .flatMap(turn => startTurn(turn).map(_ => NextTurn.Started(turn)))
+          }
+    }
 
   /** From the child's workflow status alone ([[outcome]]). */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =

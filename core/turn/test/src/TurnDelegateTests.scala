@@ -4,10 +4,10 @@ import grit.core.act.Delegated
 import grit.core.durable.InMemoryDurable
 import grit.core.id.{AgentType, SourceId, ToolCallId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, InboxError, SpawnInbox, TurnEnding}
+import grit.core.inbox.{InMemoryInbox, InboxError, NextTurn, SpawnInbox, TurnEnding}
 import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
 import grit.core.place.Place
-import grit.core.store.{Entry, Origin, Payload, StoreError, Tx}
+import grit.core.store.{Entry, Origin, Payload, StoreError, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label}
 import grit.dbos.sql.TestTx
 
@@ -136,6 +136,15 @@ object TurnDelegateTests extends TestSuite {
           }
           c
         }
+      def reviewed(
+          run: TurnRef,
+          findings: WentOn.Findings,
+          by: Account,
+          believed: Integrity,
+          classification: Label,
+          waiter: Option[TurnRef]
+      ): Either[InboxError, NextTurn] =
+        inbox.reviewed(run, findings, by, believed, classification, waiter)
       def ended(c: TurnRef): Either[InboxError, Option[TurnEnding]] =
         if (dying) { dying = false; throw new InMemoryDurable.Crash }
         else inbox.ended(c)

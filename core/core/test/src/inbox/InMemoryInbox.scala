@@ -6,6 +6,7 @@ import grit.core.approval.Approval
 import grit.core.id.{
   AgentType,
   CallSlot,
+  ConversationId,
   EntrySeq,
   Href,
   JobName,
@@ -708,6 +709,130 @@ final class InMemoryInbox(
           case (None, _) => Left(InboxError.Invalid(InboxError.Unwritten))
         }
 
+  /** What a review reads of a run before it decides, as `Recorder.Reviewed` reads it. */
+  private final case class Reviewed(
+      origin: Origin,
+      newest: TurnRef,
+      number: Int,
+      task: TurnSeq,
+      at: Label,
+      integrity: Integrity,
+      again: Boolean
+  )
+
+  def reviewed(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      classification: Label,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn] =
+    if (down) unavailable
+    else
+      inTx(reviewing(run, findings, by, classification)).left
+        .map(InboxError.stored)
+        .flatMap(identity)
+        .flatMap(found =>
+          if (found.again) startTurn(found.newest).map(_ => NextTurn.Started(found.newest))
+          else
+            ended(found.newest).flatMap {
+              case None => Right(NextTurn.Running)
+              case Some(_) if found.number >= SpawnInbox.Turns =>
+                Right(NextTurn.Spent(SpawnInbox.Turns))
+              case Some(_) => beginning(found, findings, by, believed, waiter)
+            }
+        )
+
+  /** The run `run` names as a review reads it: its newest turn, that turn's number, its task,
+    * and its spawn note's label and worth, whether the newest turn already began with `findings`.
+    */
+  private def reviewing(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      classification: Label
+  )(using Tx^): Either[StoreError, Either[InboxError, Reviewed]] =
+    for {
+      known <- conversations.get(run.conversationId)
+      note <- known.fold(Right(None): Either[StoreError, Option[Entry]])(c =>
+        entries.at(c.id, Vector(EntrySeq.First)).map(_.headOption)
+      )
+      newest <- known.fold(Right(None): Either[StoreError, Option[TurnRef]])(c => newestOf(c.id))
+      first <- newest.fold(Right(None): Either[StoreError, Option[Entry]])(firstEntryOf)
+    } yield (known, note, newest) match {
+      case (Some(c), Some(note), Some(newest)) if isRun(c.id, note) =>
+        if (!principals.author(note.id).contains(by)) Left(InboxError.NotAsker(by))
+        else if (!c.label.dominates(classification)) Left(InboxError.Above(classification, c.label))
+        else
+          Right(
+            Reviewed(
+              c.origin,
+              newest,
+              numberOf(first),
+              note.turnSeq,
+              c.label,
+              note.integrity,
+              again(first, findings)
+            )
+          )
+      case _ => Left(InboxError.Invalid(InMemoryInbox.NotARun))
+    }
+
+  /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it, and
+    * started.
+    */
+  private def beginning(
+      found: Reviewed,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn] =
+    recorded(
+      found.origin,
+      SourceId(s"reviewed:${found.number + 1}"),
+      Payload.Continuation(found.task, found.number + 1, findings, CheckoutState.Unread, waiter),
+      by,
+      found.at,
+      Some(WentOn.believed(findings, CheckoutState.Unread, found.integrity.meet(believed))),
+      java.time.Instant.EPOCH,
+      capped = true,
+      None
+    ).flatMap(turn => startTurn(turn).map(_ => NextTurn.Started(turn)))
+
+  /** The newest turn of `conversation`; `None` when it has none. */
+  private def newestOf(conversation: ConversationId)(using
+      Tx^
+  ): Either[StoreError, Option[TurnRef]] =
+    entries.list(conversation).map(_.map(_.turnSeq).maxOption.map(TurnRef(conversation, _)))
+
+  /** `turn`'s first entry, the one furthest back in it; `None` when it has none. */
+  private def firstEntryOf(turn: TurnRef)(using Tx^): Either[StoreError, Option[Entry]] =
+    entries.ofTurn(turn).map(_.minByOption(e => EntrySeq.value(e.seq)))
+
+  /** Whether `note`, `conversation`'s first entry, is the run's spawn note: a spawn payload
+    * recorded under the spawn's source, as the SQL inbox reads it.
+    */
+  private def isRun(conversation: ConversationId, note: Entry): Boolean =
+    note.id == InboundId.of(conversation, SpawnSource) && (note.payload match {
+      case Payload.Spawn(_, _, _, _) => true
+      case _ => false
+    })
+
+  /** The number `first` gives its turn: the continuation's, or 1 for a turn begun otherwise. */
+  private def numberOf(first: Option[Entry]): Int = first.map(_.payload) match {
+    case Some(Payload.Continuation(_, turn, _, _, _)) => turn
+    case _ => 1
+  }
+
+  /** Whether `first` is a continuation for `findings`' reason: a rerun of the same review. */
+  private def again(first: Option[Entry], findings: WentOn.Findings): Boolean =
+    first.exists(_.payload match {
+      case Payload.Continuation(_, _, reason, _, _) => reason == findings
+      case _ => false
+    })
+
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
     if (down) unavailable else Right(finished.get(child).map(_.ending))
 
@@ -806,6 +931,11 @@ final class InMemoryInbox(
 }
 
 object InMemoryInbox {
+
+  /** Why a review of a conversation that is no run's is refused: it began with no spawn note,
+    * or with one no turn of it follows.
+    */
+  val NotARun: String = "only a run begun by a spawn note is reviewed"
 
   /** Empty in-memory stores, under `visibility`, taking an account's person to be as `person`
     * says and what a trusted realm attests it as `membership` says, reading what `records`

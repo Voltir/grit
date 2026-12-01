@@ -10,10 +10,10 @@ import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
 import grit.core.flow.{Tainted, Trusted}
 import grit.core.id.{AgentType, CallSlot, PrincipalId, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, InboxError, SpawnInbox, SpawnReply, TurnEnding}
+import grit.core.inbox.{InMemoryInbox, InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.place.Place
-import grit.core.store.{Origin, StoreError, Tx}
+import grit.core.store.{Origin, StoreError, Tx, WentOn}
 import grit.core.tool.Retry
 import grit.core.visibility.{
   Clearance,
@@ -142,6 +142,15 @@ object SpawningTests extends TestSuite {
           c
         }
       }
+      def reviewed(
+          run: TurnRef,
+          findings: WentOn.Findings,
+          by: Account,
+          believed: Integrity,
+          classification: Label,
+          waiter: Option[TurnRef]
+      ): Either[InboxError, NextTurn] =
+        inbox.reviewed(run, findings, by, believed, classification, waiter)
       def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
         if (crashing) { crashing = false; throw new InMemoryDurable.Crash }
         else if (endsLate) Right(None)

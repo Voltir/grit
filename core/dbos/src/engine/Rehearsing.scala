@@ -13,14 +13,14 @@ import grit.core.clock.Clock
 import grit.core.durable.Durable
 import grit.core.id.{AgentType, PluginName, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.occasion.Occasion
 import grit.core.plugin.Plugin
 import grit.core.speech.Reach
 import grit.core.spend.Budget
 import grit.core.stitch.Placements
-import grit.core.store.{Db, Jot, Origin, StoreError, Tx}
+import grit.core.store.{Db, Jot, Origin, StoreError, Tx, WentOn}
 import grit.core.triage.Shadowing
 import grit.core.visibility.{Integrity, Label, Subject, Visibility}
 import grit.dbos.sql.{DbConfig, SqlEntryStore, SqlStatements}
@@ -131,6 +131,17 @@ final class Rehearsing private (
       .map(InboxError.stored)
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))
+
+  /** Always `Invalid`: a rehearsal reviews no run, so no turn of one runs in its session. */
+  def reviewed(
+      run: TurnRef,
+      findings: WentOn.Findings,
+      by: Account,
+      believed: Integrity,
+      classification: Label,
+      waiter: Option[TurnRef]
+  ): Either[InboxError, NextTurn] =
+    Left(InboxError.Invalid("a rehearsal reviews no run"))
 
   /** Always `None`: its runner runs a turn a body started only after that body returns, so no
     * child a running body spawned has ended.
