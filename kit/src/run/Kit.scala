@@ -1,6 +1,6 @@
 package grit.kit.run
 
-import java.time.{Instant, LocalDate}
+import java.time.{Instant, LocalDate, ZoneId}
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.concurrent.duration.FiniteDuration
@@ -34,7 +34,7 @@ import grit.core.identity.{Domain, Identities, Realm}
 import grit.core.job.{Declared, Ending}
 import grit.core.message.Cost
 import grit.core.place.Place
-import grit.core.spend.Budget
+import grit.core.spend.{Budget, DailyCap}
 import grit.core.store.{Linking, Origin, StoreError, Tx, UsageLedger}
 import grit.core.visibility.{Label, Subject}
 import grit.dbos.engine.{
@@ -1133,8 +1133,14 @@ object Kit {
           }
         case Left(e) => s"; today's spend could not be read: $e"
       }
-      s"daily cap ${Cost.cents(cap.usd)}, days from midnight ${budget.zone}$unpriced"
+      meteredLine(cap, budget.zone, unpriced)
     }
+
+  /** The line the log carries of a daily cap `cap` in `zone`, followed by `unpriced`: the cap
+    * written in cents, and the midnight its days run from.
+    */
+  private[run] def meteredLine(cap: DailyCap, zone: ZoneId, unpriced: String): String =
+    s"daily cap ${Cost.cents(cap.usd)}, days from midnight $zone$unpriced"
 
   /** The dollars `link`'s ledger recorded on the day `now` falls on in `budget`'s zone, a call
     * no provider priced counted as nothing.
