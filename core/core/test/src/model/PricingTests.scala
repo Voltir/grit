@@ -1,5 +1,7 @@
 package grit.core.model
 
+import java.time.{DayOfWeek, Instant, LocalTime}
+
 import grit.core.message.{Tokens, Usage}
 
 import utest.*
@@ -23,6 +25,29 @@ object PricingTests extends TestSuite {
 
   private def usage(input: Long, read: Long, write: Long, output: Long): Usage =
     Usage(Tokens(input), Tokens(output), Tokens(read), None, Tokens(write))
+
+  // DeepSeek flash's advertised rates, by the hour: its peak 01:00-04:00 and 06:00-10:00 UTC on
+  // weekdays, and half of every rate at any other hour.
+  private val weekdays: Set[DayOfWeek] =
+    Set(
+      DayOfWeek.MONDAY,
+      DayOfWeek.TUESDAY,
+      DayOfWeek.WEDNESDAY,
+      DayOfWeek.THURSDAY,
+      DayOfWeek.FRIDAY
+    )
+  private val peaks = Vector(
+    Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+    Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
+  )
+  private val peakR = rates("0.3", "0.3", "0.006", "1.2")
+  private val offR = rates("0.15", "0.15", "0.003", "0.6")
+  private val flash = Pricing
+    .of(peakR, Vector.empty, Some(Pricing.OffPeak(peaks, offR)))
+    .fold(why => throw new java.lang.AssertionError(why), identity)
+  // A million read from the cache, a million uncached and a million out.
+  private val million = usage(2_000_000, 1_000_000, 0, 1_000_000)
+  private def t(s: String): Instant = Instant.parse(s)
 
   val tests = Tests {
     test(
@@ -95,6 +120,64 @@ object PricingTests extends TestSuite {
       val used = usage(1_000, 0, 0, 1_000)
       (Pricing.priced(used, Some(haiku)).costUsd, Pricing.priced(used, None)) ==>
         (Some(BigDecimal("0.0006")), used.copy(costUsd = None))
+    }
+
+    test(
+      "a price by the hour bills a call started in its peak hours at its peak rates, and any other at its off-peak rates, by its UTC weekday"
+    ) {
+      // A million read from the cache, a million uncached and a million out: $0.006 + $0.30 +
+      // $1.20 at peak, and half of each off it. Tuesday 2026-12-01, Saturday 2026-12-05.
+      Vector(
+        "2026-12-01T01:00:00Z",
+        "2026-12-01T02:30:00Z",
+        "2026-12-01T03:59:59Z",
+        "2026-12-01T09:59:59Z",
+        "2026-12-01T04:00:00Z",
+        "2026-12-01T05:00:00Z",
+        "2026-12-01T10:00:00Z",
+        "2026-12-05T02:30:00Z"
+      ).map(s => flash.startedAt(t(s)).cost(million)) ==> Vector[BigDecimal](
+        BigDecimal("1.506"),
+        BigDecimal("1.506"),
+        BigDecimal("1.506"),
+        BigDecimal("1.506"),
+        BigDecimal("0.753"),
+        BigDecimal("0.753"),
+        BigDecimal("0.753"),
+        BigDecimal("0.753")
+      )
+      flash.cost(million) ==> BigDecimal("1.506")
+    }
+
+    test("a price with no hours is the same pricing at every hour") {
+      Vector("2026-12-01T02:30:00Z", "2026-12-01T05:00:00Z", "2026-12-05T02:30:00Z")
+        .map(s => haiku.startedAt(t(s))) ==> Vector(haiku, haiku, haiku)
+      flash.startedAt(t("2026-12-01T02:30:00Z")) ==> flash
+    }
+
+    test(
+      "pricing refuses a price by the hour with a step, no peak, off-peak rates not below its own, or a peak with no days or not ending after it begins"
+    ) {
+      def at(hour: Int): LocalTime = LocalTime.of(hour, 0)
+      def hourly(offPeak: Pricing.OffPeak): Either[String, Pricing] =
+        Pricing.of(peakR, Vector.empty, Some(offPeak))
+      (
+        Pricing.of(
+          peakR,
+          Vector(Pricing.Tier(Tokens(100_000), rates("0.6", "0.6", "0.012", "2.4"))),
+          Some(Pricing.OffPeak(peaks, offR))
+        ),
+        hourly(Pricing.OffPeak(Vector.empty, offR)),
+        hourly(Pricing.OffPeak(peaks, peakR)),
+        hourly(Pricing.OffPeak(Vector(Pricing.Peak(Set.empty, at(1), at(4))), offR)),
+        hourly(Pricing.OffPeak(Vector(Pricing.Peak(weekdays, at(4), at(4))), offR))
+      ) ==> (
+        Left("a price by the hour has one tier"),
+        Left("an off-peak price names no peak hours"),
+        Left("the off-peak rates are not below the peak's"),
+        Left("peak 0 names no days"),
+        Left("peak 0 ends at 04:00, not after 04:00")
+      )
     }
   }
 }
