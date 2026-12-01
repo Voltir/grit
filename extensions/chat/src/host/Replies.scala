@@ -15,13 +15,13 @@ object Replies {
     * a new turn, which turn of it, and why. `None` for any other entry.
     */
   def wentOn(entry: Entry): Option[String] = entry.payload match {
-    case Payload.Continuation(_, turn, WentOn.AtLimit, _) =>
+    case Payload.Continuation(_, turn, WentOn.AtLimit, _, _) =>
       Some(s"── grit went on (turn $turn): the last turn reached its limit ──")
-    case Payload.Continuation(_, turn, _: WentOn.CheckFailed, _) =>
+    case Payload.Continuation(_, turn, _: WentOn.CheckFailed, _, _) =>
       Some(s"── grit went on (turn $turn): the check failed ──")
-    case Payload.Continuation(_, turn, WentOn.Unpushed | WentOn.Unopened, _) =>
+    case Payload.Continuation(_, turn, WentOn.Unpushed | WentOn.Unopened, _, _) =>
       Some(s"── grit went on (turn $turn): the branch was not offered ──")
-    case Payload.Continuation(_, turn, _: WentOn.Findings, _) =>
+    case Payload.Continuation(_, turn, _: WentOn.Findings, _, _) =>
       Some(s"── grit went on (turn $turn): a reviewer sent findings ──")
     case _ => None
   }

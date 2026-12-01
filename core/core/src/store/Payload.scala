@@ -11,6 +11,7 @@ import grit.core.id.{
   PieceId,
   Sha256,
   ToolCallId,
+  TurnRef,
   TurnSeq
 }
 import grit.core.message.{Message, SpendCap, Tokens}
@@ -44,9 +45,16 @@ enum Payload {
     * recorded through [[grit.core.inbox.Inbox.continued]]. It holds no words of grit's, only
     * its reason and what was read: the words are shown by [[grit.core.context.Shown.of]], never
     * escaped and never searched; a failed check's command and output, and what was read of the
-    * checkout, are shown as material, never as grit's words.
+    * checkout, are shown as material, never as grit's words. `waiter`, when it names one, is the
+    * turn rung once this turn ends.
     */
-  case Continuation(task: TurnSeq, turn: Int, reason: WentOn, checkout: CheckoutState)
+  case Continuation(
+      task: TurnSeq,
+      turn: Int,
+      reason: WentOn,
+      checkout: CheckoutState,
+      waiter: Option[TurnRef] = None
+  )
 
   /** grit's own note that an unprompted turn begins with, on a job's occasion
     * ([[grit.core.act.Keeping.occasion]]): its plugin's brief, the version of its plugin's

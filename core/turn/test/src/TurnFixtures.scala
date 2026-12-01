@@ -1396,7 +1396,7 @@ object TurnFixtures {
         case Payload.Message(other) => Some(other.toString)
         case Payload.Heard(text) => Some(s"heard: $text")
         case Payload.Posted(text) => Some(s"posted: $text")
-        case Payload.Continuation(task, turn, _, _) =>
+        case Payload.Continuation(task, turn, _, _, _) =>
           Some(s"continuation: turn $turn of ${TurnSeq.value(task)}")
         case Payload.Occasion(_, _, key) =>
           Some(s"occasion: ${grit.core.occasion.OccasionKey.value(key)}")

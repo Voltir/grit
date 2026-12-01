@@ -12,6 +12,7 @@ import grit.core.id.{
   PieceId,
   Sha256,
   ToolCallId,
+  TurnRef,
   TurnSeq
 }
 import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
@@ -32,7 +33,7 @@ object PayloadJson {
     case Payload.Message(m) => ujson.Obj("kind" -> "message", "message" -> message(m))
     case Payload.Heard(text) => ujson.Obj("kind" -> "heard", "text" -> text)
     case Payload.Posted(text) => ujson.Obj("kind" -> "posted", "text" -> text)
-    case Payload.Continuation(task, turn, reason, checkout) =>
+    case Payload.Continuation(task, turn, reason, checkout, waiter) =>
       val o =
         ujson.Obj("kind" -> "continuation", "task" -> TurnSeq.value(task).toDouble, "turn" -> turn)
       reason match {
@@ -44,6 +45,7 @@ object PayloadJson {
           o("reason") = ujson.Obj("kind" -> "findings", "text" -> f.text)
       }
       if (!checkout.isEmpty) o("checkout") = writeCheckout(checkout)
+      waiter.foreach(w => o("waiter") = writeTurnRef(w))
       o
     case Payload.Occasion(brief, about, key) =>
       ujson.Obj(
@@ -180,7 +182,8 @@ object PayloadJson {
             turn <- long(o, "turn").filterOrElse(_ >= 2, "a continuation's turn is 2 or more")
             reason <- o.value.get("reason").fold(Right(WentOn.AtLimit))(readWentOn)
             checkout <- o.value.get("checkout").fold(Right(CheckoutState.Unread))(readCheckout)
-          } yield Payload.Continuation(TurnSeq(task), turn.toInt, reason, checkout)
+            waiter <- o.value.get("waiter").fold(Right(None))(readTurnRef(_).map(Some(_)))
+          } yield Payload.Continuation(TurnSeq(task), turn.toInt, reason, checkout, waiter)
         case "occasion" =>
           for {
             brief <- str(o, "brief").flatMap(OccasionBrief.read)
@@ -629,6 +632,24 @@ object PayloadJson {
         case None => bool(o, "passed").map(_ => Acceptance.Passed)
       }
     }
+
+  /** A turn as its conversation's id and its sequence, `{"conversation":…,"turn":…}`. */
+  private def writeTurnRef(turn: TurnRef): ujson.Obj =
+    ujson.Obj(
+      "conversation" -> ConversationId.value(turn.conversationId),
+      "turn" -> TurnSeq.value(turn.turnSeq).toDouble
+    )
+
+  /** [[writeTurnRef]]'s form read back, or why it names no turn: no conversation's id, or no
+    * sequence.
+    */
+  private def readTurnRef(v: ujson.Value): Either[String, TurnRef] =
+    for {
+      o <- obj(v)
+      conversation <- str(o, "conversation")
+        .filterOrElse(_.nonEmpty, "a turn names no conversation")
+      turn <- long(o, "turn")
+    } yield TurnRef(ConversationId(conversation), TurnSeq(turn))
 
   /** What a continuation read of its checkout: each piece only when read, a failed command's
     * exit only when it has one.

@@ -343,8 +343,9 @@ object WorkLiveTests extends TestSuite {
         (
           first(2).replaceAll(Id, "<id>"),
           first(5).replaceAll(Id, "<id>"),
-          noted.headOption.collect { case Payload.Continuation(_, 2, _: WentOn.CheckFailed, read) =>
-            read
+          noted.headOption.collect {
+            case Payload.Continuation(_, 2, _: WentOn.CheckFailed, read, _) =>
+              read
           }
         ) ==> (
           "[main] <id>: the check failed (exit 4); going on in a fresh turn (turn 2 of at most 8)" +

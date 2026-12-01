@@ -12,6 +12,7 @@ import grit.core.id.{
   PieceId,
   Sha256,
   ToolCallId,
+  TurnRef,
   TurnSeq
 }
 import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
@@ -186,6 +187,40 @@ object PayloadJsonTests extends TestSuite {
         """"reason":{"kind":"findings","text":"fix the doc"}}"""
       (PayloadJson.write(note).render(), PayloadJson.read(ujson.read(stored))) ==>
         (stored, Right(note))
+    }
+
+    test("a continuation's waiter round-trips, and one without a waiter writes as before") {
+      val findings = WentOn.Findings.of("fix the doc").fold(e => sys.error(e), identity)
+      val waiter = TurnRef(ConversationId("0190a000-0000-7000-8000-000000000001"), TurnSeq(3))
+      val waiting =
+        Payload.Continuation(TurnSeq(7), 2, findings, CheckoutState.Unread, Some(waiter))
+      val stored = """{"kind":"continuation","task":7,"turn":2,""" +
+        """"reason":{"kind":"findings","text":"fix the doc"},""" +
+        """"waiter":{"conversation":"0190a000-0000-7000-8000-000000000001","turn":3}}"""
+      val plain = Payload.Continuation(TurnSeq(7), 2, findings, CheckoutState.Unread)
+      (
+        PayloadJson.write(waiting).render(),
+        PayloadJson.read(ujson.read(stored)),
+        PayloadJson.write(plain).render(),
+        PayloadJson.read(PayloadJson.write(plain))
+      ) ==> (
+        stored,
+        Right(waiting),
+        """{"kind":"continuation","task":7,"turn":2,"reason":{"kind":"findings","text":"fix the doc"}}""",
+        Right(plain)
+      )
+    }
+
+    test("a stored continuation whose waiter names no turn is refused") {
+      Vector(
+        """"waiter":3""",
+        """"waiter":{"turn":3}""",
+        """"waiter":{"conversation":"0190a000-0000-7000-8000-000000000001"}""",
+        """"waiter":{"conversation":"","turn":3}""",
+        """"waiter":{"conversation":"c","turn":"3"}""",
+        """"waiter":{"conversation":"c","turn":-1}"""
+      ).map(w => PayloadJson.read(ujson.read(s"""{"kind":"continuation","task":7,"turn":2,$w}""")))
+        .map(_.isLeft) ==> Vector.fill(6)(true)
     }
 
     test("a stored findings reason with a blank text is refused") {

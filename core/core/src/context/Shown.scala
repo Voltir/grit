@@ -48,7 +48,7 @@ object Shown {
     case Payload.Closed(_, _, closing) =>
       Some(Message.User(record(closing, entry.createdAt)))
     case Payload.Posted(text) => Some(Message.User(s"$PostedLead\n${pasted(text)}"))
-    case Payload.Continuation(_, _, reason, checkout) =>
+    case Payload.Continuation(_, _, reason, checkout, _) =>
       Some(Message.User(continuation(reason, checkout)))
     case Payload.Spawn(_, task, _, _) => Some(Message.User(s"$Spawned\n${pasted(task)}"))
     case _ => None
@@ -462,7 +462,7 @@ object Shown {
       case ((out, held), e) =>
         val message = e.payload match {
           case Payload.Message(Message.User(text)) => Some(said(e, text, speakers))
-          case Payload.Heard(_) | Payload.Posted(_) | Payload.Continuation(_, _, _, _) |
+          case Payload.Heard(_) | Payload.Posted(_) | Payload.Continuation(_, _, _, _, _) |
               Payload.Spawn(_, _, _, _) =>
             of(e, speakers)
           case Payload.Message(m) => Some(m)

@@ -505,7 +505,7 @@ final class InMemoryInbox(
                         _,
                         _,
                         _,
-                        Payload.Message(_) | Payload.Continuation(_, _, _, _),
+                        Payload.Message(_) | Payload.Continuation(_, _, _, _, _),
                         _,
                         _
                       ) =>

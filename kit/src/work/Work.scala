@@ -573,7 +573,7 @@ object Work {
       case None => Right(None)
       case Some(next) =>
         entriesOf(console, next).map(_.map(_.payload).collectFirst {
-          case Payload.Continuation(_, _, r, _) if r != WentOn.AtLimit => (next, r)
+          case Payload.Continuation(_, _, r, _, _) if r != WentOn.AtLimit => (next, r)
         })
     }
 
