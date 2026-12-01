@@ -390,24 +390,45 @@ object LocalToolsTests extends TestSuite {
       }
     }
     test(
-      "branch_state reads a run's copy: its diff stat against origin's default branch and its untracked files; no check, no verdict"
+      "branch_state commits what a run's copy left uncommitted to its branch, untracked files among it, once however often it is asked, then reads its diff stat against origin's default branch; no check, no verdict"
     ) {
       val w = GitFixture.work("w-branch")
       inCopy(w) { (tools, repo, copy) =>
         val _ = Files.writeString(copy.resolve("a.txt"), "a\n")
         val _ = GitFixture.git(repo, copy, "add", "a.txt")
         val _ = Files.writeString(copy.resolve("b.txt"), "b\n")
-        branchOf(tools, w, None)
-      } ==> Right(
-        BranchState(
-          w,
-          Some(
-            CheckoutState.Diff
-              .of("origin/main", " a.txt | 1 +\n 1 file changed, 1 insertion(+)", Vector("b.txt"))
-          ),
-          None
-        )
+        val first = branchOf(tools, w, None)
+        val again = branchOf(tools, w, None)
+        val log = GitFixture.git(repo, copy, "log", "--format=%an %s", "origin/main..HEAD")
+        val status = GitFixture.git(repo, copy, "status", "--porcelain")
+        (first, again == first, log.output.text.trim, status.output.text)
+      } ==> (
+        Right(
+          BranchState(
+            w,
+            Some(
+              CheckoutState.Diff.of(
+                "origin/main",
+                " a.txt | 1 +\n b.txt | 1 +\n 2 files changed, 2 insertions(+)",
+                Vector.empty
+              )
+            ),
+            None
+          )
+        ),
+        true,
+        "grit What grit's run w-branch left uncommitted as its turn 0 ended",
+        ""
       )
+    }
+
+    test("branch_state on a copy with nothing uncommitted makes no commit") {
+      val w = GitFixture.work("w-clean")
+      inCopy(w) { (tools, repo, copy) =>
+        val before = GitFixture.git(repo, copy, "rev-parse", "HEAD").output.text
+        val _ = branchOf(tools, w, None)
+        GitFixture.git(repo, copy, "rev-parse", "HEAD").output.text == before
+      } ==> true
     }
 
     test("branch_state's check passes on exit 0, and fails on another with its output's end") {
@@ -460,12 +481,13 @@ object LocalToolsTests extends TestSuite {
         val check = argv("cat", "big.txt", "missing.txt")
         branchOf(tools, w, Some(check)).map { s =>
           (
-            s.diff.map(_.untracked.size),
+            // The loose files committed first, the stat names 71 files: cut to its bound.
+            s.diff.map(d => (d.stat.linesIterator.size, d.untracked)),
             s.accepted.exists(_.isInstanceOf[Acceptance.Failed]),
             ujson.write(BranchState.json(s)).getBytes("UTF-8").length <= BranchState.MostBytes
           )
         }
-      } ==> Right((Some(CheckoutState.UntrackedFiles), true, true))
+      } ==> Right((Some((CheckoutState.StatLines, Vector.empty)), true, true))
     }
 
     test("tools once closed run nothing") {

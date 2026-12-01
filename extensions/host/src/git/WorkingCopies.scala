@@ -24,6 +24,7 @@ import grit.core.host.{
   Started,
   Workspace
 }
+import grit.core.id.TurnSeq
 import grit.core.place.{Repository, WorkName}
 import grit.host.checkout.Checkout.attempt
 import grit.host.checkout.LocalTree
@@ -321,6 +322,42 @@ final class WorkingCopies(
     )
   }
 
+  /** Whatever `work`'s copy holds never committed, untracked files git does not ignore among it,
+    * committed to `grit/{work}` under grit's own name, its message naming the run and `turn`,
+    * whatever [[WorkingCopies.Leftovers]] says: `true` when there was any, `false` when there was
+    * none or `work` has no copy; `Left` when git fails.
+    */
+  def committed(work: WorkName, turn: TurnSeq): Either[HostError, Boolean] = Made.synchronized {
+    val name = WorkName.value(work)
+    val dir = dirOf(name)
+    if (clean(dir)) Right(false)
+    else
+      commitAll(
+        dir,
+        s"What grit's run $name left uncommitted as its turn ${TurnSeq.value(turn)} ended"
+      ).map(_ => true)
+  }
+
+  /** Everything in `dir` never committed, added and committed under grit's own name, whatever
+    * the clone's user is called, and with no hook run, as `message`.
+    */
+  private def commitAll(dir: Path, message: String): Either[HostError, Unit] =
+    for {
+      _ <- git(dir, "add", "--all")
+      _ <- git(
+        dir,
+        "-c",
+        "user.name=grit",
+        "-c",
+        "user.email=grit@localhost",
+        "commit",
+        "--quiet",
+        "--no-verify",
+        "-m",
+        message
+      )
+    } yield ()
+
   /** Whether `dir` holds nothing never committed: no directory, or git showing no change. */
   private def clean(dir: Path): Boolean =
     !isCopy(dir) || git(dir, "status", "--porcelain").exists(_.output.text.trim.isEmpty)
@@ -378,23 +415,7 @@ final class WorkingCopies(
     val dir = dirOf(name)
     leftovers == Leftovers.Committed && lastUsed(name) < now - Abandoned.toMillis &&
     !Holds.containsKey(lockOf(dir)) && isCopy(dir) && !clean(dir) && {
-      val committed = for {
-        _ <- git(dir, "add", "--all")
-        // grit's own commit, under its own name, whatever the clone's user is called.
-        _ <- git(
-          dir,
-          "-c",
-          "user.name=grit",
-          "-c",
-          "user.email=grit@localhost",
-          "commit",
-          "--quiet",
-          "--no-verify",
-          "-m",
-          "What a run of grit left uncommitted, kept as its copy was removed"
-        )
-      } yield ()
-      committed match {
+      commitAll(dir, "What a run of grit left uncommitted, kept as its copy was removed") match {
         case Left(e) =>
           note(
             s"[main] keeping $dir: what it left uncommitted could not be committed: ${e.message}"
@@ -668,7 +689,9 @@ object WorkingCopies {
     */
   val Unpublished: FiniteDuration = FiniteDuration(90, TimeUnit.DAYS)
 
-  /** What becomes of the changes a run left in its copy, never committed. */
+  /** What the sweep does with the changes a run left in its copy, never committed; [[committed]]
+    * commits them whatever this is.
+    */
   enum Leftovers derives CanEqual {
 
     /** Kept in the copy, which stays until unused for [[Unpublished]]: a person may come back to

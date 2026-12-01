@@ -43,7 +43,8 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * sent it, until [[close]]. With `pushing`, a repository route's `offer_pull_request` offers
   * its run's branch ([[grit.tools.Versioning]]); at a directory, that tool is no tool here. A
   * repository route's `branch_state` request at a turn's ending slot, grit's own and no
-  * model's ([[BranchRequest]]), is answered with its run's branch state: its copy's diff, and
+  * model's ([[BranchRequest]]), is answered with its run's branch state: what its copy left
+  * uncommitted committed to its branch first, its copy's diff, and
   * its check run as an allowlisted `run` starts one, given [[Acceptance.Longest]];
   * `Unrun` under an offer with no allowlist.
   */
@@ -125,7 +126,7 @@ final class LocalTools(
                   case _
                       if request.tool == BranchRequest.Tool &&
                         request.slot == BranchRequest.slot(request.slot.turn) =>
-                    branchAt(copy, work, request)
+                    branchAt(kept, copy, work, request)
                   case Some(p) if request.tool == Versioning.Name =>
                     Versioning
                       .offered(p.branch(work), p.described)
@@ -143,16 +144,24 @@ final class LocalTools(
       }
   }
 
-  /** What `work`'s branch holds in its copy `copy` ([[BranchRequest]]): its diff against
+  /** What `work`'s branch holds in its copy `copy`, kept by `kept` ([[BranchRequest]]): what
+    * the copy left uncommitted committed first ([[WorkingCopies.committed]]), its diff against
     * origin's default branch, and the check `request` names run as any allowlisted command is,
-    * judged by the copy's machine guard at the request's classification.
+    * judged by the copy's machine guard at the request's classification. A commit that fails
+    * leaves the diff read as the copy stands.
     */
-  private def branchAt(copy: Path, work: WorkName, request: ToolRequest): Outcome =
+  private def branchAt(
+      kept: WorkingCopies^,
+      copy: Path,
+      work: WorkName,
+      request: ToolRequest
+  ): Outcome =
     BranchRequest
       .checkOf(request.arguments)
       .fold(
         why => Outcome.Failed(s"The branch's check does not read: $why; nothing ran."),
         check => {
+          val _ = kept.committed(work, request.slot.turn.turnSeq)
           val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
           val accepted = check.map(acceptance(copy, _, request.classification))
           BranchRequest.answer(BranchState(work, diff, accepted))

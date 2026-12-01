@@ -8,8 +8,8 @@ import grit.core.tool.{Outcome, ToolName}
 import grit.core.visibility.{Facts, Item}
 
 /** grit's own hosted call for a coding run's branch, made as each turn of it ends
-  * (`branch_state`): offered to no model; its request's answer holds the [[BranchState]] as its
-  * facts.
+  * (`branch_state`): offered to no model; its edge commits what the run's copy left uncommitted
+  * to the run's branch first, and its request's answer holds the [[BranchState]] as its facts.
   */
 object BranchRequest {
 

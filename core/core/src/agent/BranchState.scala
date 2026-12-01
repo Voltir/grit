@@ -4,7 +4,8 @@ import grit.core.place.WorkName
 import grit.core.store.{Acceptance, CheckoutState, PayloadJson}
 
 /** What a coding run's branch held once a turn of it ended, read by grit in the run's copy
-  * (the `branch_state` call), never told by its model: how it differs from origin's default
+  * (the `branch_state` call), never told by its model, once what the copy left uncommitted was
+  * committed to the branch: how it differs from origin's default
   * branch, `None` when git could not read it, and its acceptance check's verdict, `None` when
   * its run names no check.
   */
