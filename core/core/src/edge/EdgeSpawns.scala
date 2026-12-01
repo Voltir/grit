@@ -50,11 +50,13 @@ trait EdgeSpawns extends caps.SharedCapability {
 
 object EdgeSpawns {
 
-  /** 5 minutes: the longest a status waits. */
-  val Longest: FiniteDuration = 5.minutes
+  /** 50 seconds: the longest a status waits, under the 60 seconds Claude Code waits for an MCP
+    * call's first byte before it fails the call.
+    */
+  val Longest: FiniteDuration = 50.seconds
 
-  /** 60 seconds: a status's wait when none is asked. */
-  val Waited: FiniteDuration = 60.seconds
+  /** 45 seconds: a status's wait when none is asked. */
+  val Waited: FiniteDuration = 45.seconds
 
   /** [[EdgeSpawns.coding]] of the types `subagents` declares, `hosted` the repositories a coding
     * run is served in.

@@ -158,7 +158,7 @@ object McpRouteTests extends TestSuite {
         Vector("done", "look", "delegate", "delegate_status"),
         Vector(
           """{"name":"delegate","description":"Start one of grit's coding runs on a task, in its own copy of the repository and on a branch of its own, and answer at once with the run's name. The run sees only the task you write, so say everything it needs. Ask delegate_status for its reply.","inputSchema":{"type":"object","additionalProperties":false,"required":["agent","task"],"properties":{"agent":{"type":"string","enum":["coder","fixer"],"description":"Which kind of run:\ncoder: writes code in the repository scratch\nfixer: writes code in the repository tools"},"task":{"type":"string","description":"The task, whole: the run reads nothing else."},"check":{"type":"array","items":{"type":"string"},"description":"A command, as its words, that grit runs in the run's copy after each of its turns, which must pass; it must be one the run's own commands allow."},"run":{"type":"string","description":"A name for the run, as a branch name's last part: lower-case letters, digits and -; by default one is made from the task."}}},"annotations":{"readOnlyHint":false}}""",
-          """{"name":"delegate_status","description":"How a run stands: waiting for its machine to start it, and for how long; still working; or its reply, its branch, how that differs from the default branch, its check's verdict and its cost. Read its change with the git command given.","inputSchema":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it: <repository>/<run>."},"within":{"type":"integer","minimum":0,"maximum":300,"description":"Seconds to wait for its turn to end; 60 when not given."}}},"annotations":{"readOnlyHint":true}}"""
+          """{"name":"delegate_status","description":"How a run stands: waiting for its machine to start it, and for how long; still working; or its reply, its branch, how that differs from the default branch, its check's verdict and its cost. Read its change with the git command given.","inputSchema":{"type":"object","additionalProperties":false,"required":["run"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it: <repository>/<run>."},"within":{"type":"integer","minimum":0,"maximum":50,"description":"Seconds to wait for its turn to end; 45 when not given."}}},"annotations":{"readOnlyHint":true}}"""
         )
       )
     }
@@ -236,7 +236,9 @@ object McpRouteTests extends TestSuite {
       )
     }
 
-    test("delegate_status waits between 0 and 300 seconds, 60 when not given") {
+    test(
+      "delegate_status waits between 0 and 50 seconds, under Claude Code's 60-second wait for a first byte, 45 when not given"
+    ) {
       val spawns = spawning()
       val r = routed(spawns = spawns)
       def status(within: Option[Int]) = delegated(
@@ -248,11 +250,11 @@ object McpRouteTests extends TestSuite {
         ),
         "delegate_status"
       )
-      val _ = (status(Some(-5)), status(Some(900)), status(None), status(Some(7)))
+      val _ = (status(Some(-5)), status(Some(300)), status(None), status(Some(7)))
       spawns.asked ==> Vector(
         (Owner.account, fixTypo, 0.seconds),
-        (Owner.account, fixTypo, 300.seconds),
-        (Owner.account, fixTypo, 60.seconds),
+        (Owner.account, fixTypo, 50.seconds),
+        (Owner.account, fixTypo, 45.seconds),
         (Owner.account, fixTypo, 7.seconds)
       )
     }
