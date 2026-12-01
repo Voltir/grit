@@ -5,7 +5,7 @@ import java.time.{DayOfWeek, Instant, LocalTime}
 import grit.core.clock.SetClock
 import grit.core.message.{Message, Tokens, Usage}
 import grit.core.model.{Pricing, Rates}
-import grit.core.provider.{ModelRequest, Provider, ProviderError}
+import grit.core.provider.{Delta, ModelRequest, Provider, ProviderError}
 
 import utest.*
 
@@ -41,21 +41,37 @@ object PricedByStartTests extends TestSuite {
 
   private val asked: ModelRequest = ModelRequest("s", Vector(Message.User("hi")))
 
-  /** A provider whose reply is what the stub answers for a million of each, its usage moved to
-    * `to`: a call that ends in another hour than it started.
+  /** A provider that answers as the stub does, its usage [[Straddling.Million]], and moves
+    * `clock` to `to` first: a call that ends in another hour than it started. `stream` moves the
+    * clock the same way, tells `onDelta` one delta and returns that same reply.
     */
   private final class Straddling(clock: SetClock, to: Instant) extends Provider {
 
     def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] = {
       clock.at = to
-      new StubProvider().complete(request).map(_.copy(usage = Straddling.Million))
+      Straddling.reply(request)
+    }
+
+    override def stream(
+        request: ModelRequest,
+        onDelta: Delta => Unit
+    ): Either[ProviderError, Message.Assistant] = {
+      val answer = complete(request)
+      onDelta(Delta.Text(Straddling.Said))
+      answer
     }
   }
 
   private object Straddling {
 
-    /** A million read from the cache, a million uncached and a million out; a cost of the
-      * provider's own, which the pricing replaces.
+    /** The one delta `stream` tells, before it returns its reply. */
+    val Said = "a delta of the reply"
+
+    def reply(request: ModelRequest): Either[ProviderError, Message.Assistant] =
+      new StubProvider().complete(request).map(_.copy(usage = Million))
+
+    /** 2,000,000 input, 1,000,000 of them read from the cache and 1,000,000 uncached, and
+      * 1,000,000 output; a cost of the provider's own, which the pricing replaces.
       */
     val Million: Usage =
       Usage(Tokens(2_000_000), Tokens(1_000_000), Tokens(1_000_000), Some(BigDecimal(999)))
@@ -70,14 +86,18 @@ object PricedByStartTests extends TestSuite {
       val morning = priced("2026-12-01T03:59:59Z", "2026-12-01T04:00:01Z")
       val streamed = priced("2026-12-01T03:59:59Z", "2026-12-01T04:00:01Z")
       val offPeak = priced("2026-12-01T05:00:00Z", "2026-12-01T06:00:01Z")
+      val told = Vector.newBuilder[Delta]
+      val streaming = streamed.stream(asked, d => told += d).map(_.usage.costUsd)
       (
         morning.complete(asked).map(_.usage.costUsd),
-        streamed.stream(asked, _ => ()).map(_.usage.costUsd),
-        offPeak.complete(asked).map(_.usage.costUsd)
+        streaming,
+        offPeak.complete(asked).map(_.usage.costUsd),
+        told.result()
       ) ==> (
         Right(Some(BigDecimal("1.506"))),
         Right(Some(BigDecimal("1.506"))),
-        Right(Some(BigDecimal("0.753")))
+        Right(Some(BigDecimal("0.753"))),
+        Vector(Delta.Text(Straddling.Said))
       )
     }
 
