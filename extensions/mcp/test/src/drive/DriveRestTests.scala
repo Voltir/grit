@@ -2,7 +2,7 @@ package grit.mcp.drive
 
 import grit.core.files.{Kind, Unread}
 import grit.core.identity.Email
-import grit.mcp.google.GoogleRest
+import grit.mcp.google.{GoogleFailure, GoogleRest}
 
 import utest.*
 
@@ -112,12 +112,12 @@ object DriveRestTests extends TestSuite {
           answered(403, "insufficientFilePermissions"),
           answered(404, "notFound")
         ) ==> Vector(
-          Left(DriveError.Busy(403)),
-          Left(DriveError.Busy(403)),
-          Left(DriveError.Busy(403)),
-          Left(DriveError.Busy(403)),
-          Left(DriveError.Busy(429)),
-          Left(DriveError.Busy(503)),
+          Left(DriveError.Google(GoogleFailure.Busy(403))),
+          Left(DriveError.Google(GoogleFailure.Busy(403))),
+          Left(DriveError.Google(GoogleFailure.Busy(403))),
+          Left(DriveError.Google(GoogleFailure.Busy(403))),
+          Left(DriveError.Google(GoogleFailure.Busy(429))),
+          Left(DriveError.Google(GoogleFailure.Busy(503))),
           Left(DriveError.Hidden),
           Left(DriveError.Hidden)
         )
@@ -142,7 +142,7 @@ object DriveRestTests extends TestSuite {
         fake.answering("files/file-1", 401, error(401, "authError"))
         rest.file(file1).left.map(e => (e, e.message)) ==> Left(
           (
-            DriveError.NoToken("Drive refused the token it was given"),
+            DriveError.Google(GoogleFailure.NoToken("Drive refused the token it was given")),
             "Drive access isn't working just now; tell an administrator."
           )
         )

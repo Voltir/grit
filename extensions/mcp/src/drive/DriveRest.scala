@@ -10,22 +10,13 @@ import grit.mcp.google.{GoogleFailure, GoogleRequest, GoogleRest}
 /** Why a request to Drive answered nothing grit reads. */
 enum DriveError derives CanEqual {
 
-  /** No token was got, or Drive refused the one sent; `why` is for the operator's log. */
-  case NoToken(why: String)
+  /** A failure Google's REST APIs share, but [[GoogleFailure.Hidden]], which is Drive's own. */
+  case Google(failure: GoogleFailure)
 
   /** Drive answered 404, or 403 for any reason but a rate limit or an export: the two are not
     * told apart, so nothing says whether a file exists that is not shared with grit.
     */
   case Hidden
-
-  /** Drive answered 429, a 5xx, or 403 for a rate or quota limit: try again later. */
-  case Busy(status: Int)
-
-  /** Drive could not be reached in [[GoogleRest.Timeout]]: `why`, never the request. */
-  case Unreachable(why: String)
-
-  /** Drive's answer was not in the form it documents: `why`, for the operator's log alone. */
-  case Malformed(why: String)
 
   /** The file is of a type grit does not read, `kind` in words ("Slides"). */
   case Unreadable(kind: String)
@@ -54,20 +45,16 @@ enum DriveError derives CanEqual {
   def lasting: Boolean = this match {
     case Unreadable(_) | Flagged | ExportTooLarge | Unread(_) => true
     case Unkept(FileError.TooLarge(_, _)) => true
-    case NoToken(_) | Hidden | Busy(_) | Unreachable(_) | Malformed(_) | SlidesOff | Unkept(_) =>
-      false
+    case Google(_) | Hidden | SlidesOff | Unkept(_) => false
   }
 
   /** What the operator's log is told of it beside [[message]]: its cause; `None` for an answer
     * a person's own ask explains (a file not shared, or of a type not read).
     */
   def logged: Option[String] = this match {
-    case NoToken(why) => Some(s"Drive gave no access: $why")
+    case Google(failure) => failure.logged(DriveRest.Name)
     case Hidden | Unreadable(_) | Flagged | ExportTooLarge | Unread(_) => None
     case SlidesOff => Some("the Slides API is not enabled for this account's project")
-    case Busy(status) => Some(s"Drive answered $status")
-    case Unreachable(why) => Some(s"Drive could not be reached: $why")
-    case Malformed(why) => Some(s"Drive's answer could not be read: $why")
     case Unkept(FileError.Disk(why)) =>
       Some(s"a Drive file's bytes could not be kept to read: $why")
     case Unkept(FileError.Store(e)) => Some(s"a Drive file could not be kept to read: $e")
@@ -81,11 +68,8 @@ enum DriveError derives CanEqual {
     * words naming no setting and no name of the deployment's own.
     */
   def message: String = this match {
-    case NoToken(_) => "Drive access isn't working just now; tell an administrator."
+    case Google(failure) => failure.message(DriveRest.Name)
     case Hidden => "That file isn't shared here, or doesn't exist."
-    case Busy(_) => "Drive is busy just now; try again in a minute."
-    case Unreachable(why) => s"Drive could not be reached ($why); try again in a minute."
-    case Malformed(_) => "Drive's answer couldn't be read; try again later."
     case SlidesOff => "Slides decks can't be read here just now; tell an administrator."
     // Names only the kind refused: which kinds are read depends on the deployment's formats.
     case Unreadable(kind) => s"${kind.capitalize} can't be read here."
@@ -122,7 +106,7 @@ final class DriveRest(api: URI, slides: URI, authorizer: Authorizer, clock: Cloc
         "pageSize" -> DriveRest.PageSize.toString,
         "fields" -> DriveJson.SearchFields
       )
-    ).flatMap(a => DriveJson.hits(a).left.map(DriveError.Malformed(_)))
+    ).flatMap(a => DriveJson.hits(a).left.map(DriveRest.malformed))
   }
 
   /** The first [[DriveRest.ListMost]] files and folders directly in `parent`, a folder or a
@@ -140,12 +124,12 @@ final class DriveRest(api: URI, slides: URI, authorizer: Authorizer, clock: Cloc
         "orderBy" -> "folder,name",
         "fields" -> DriveJson.SearchFields
       )
-    ).flatMap(a => DriveJson.hits(a).left.map(DriveError.Malformed(_)))
+    ).flatMap(a => DriveJson.hits(a).left.map(DriveRest.malformed))
 
   /** What Drive says of `id`. */
   def file(id: FileId): Either[DriveError, DriveFile] =
     json(s"files/${FileId.value(id)}", Vector("fields" -> DriveJson.FileFields))
-      .flatMap(a => DriveJson.file(a).left.map(DriveError.Malformed(_)))
+      .flatMap(a => DriveJson.file(a).left.map(DriveRest.malformed))
 
   /** The first [[DriveRest.DrivesMost]] shared drives the account is a member of; `incomplete`
     * when Drive had more.
@@ -154,14 +138,14 @@ final class DriveRest(api: URI, slides: URI, authorizer: Authorizer, clock: Cloc
     json(
       "drives",
       Vector("pageSize" -> DriveRest.DrivesMost.toString, "fields" -> DriveJson.DriveFields)
-    ).flatMap(a => DriveJson.drives(a).left.map(DriveError.Malformed(_)))
+    ).flatMap(a => DriveJson.drives(a).left.map(DriveRest.malformed))
 
   /** `id`'s grants, `None` past one page of [[DriveRest.GrantsMost]]. */
   def grants(id: FileId): Either[DriveError, Option[Vector[Grant]]] =
     json(
       s"files/${FileId.value(id)}/permissions",
       Vector("pageSize" -> DriveRest.GrantsMost.toString, "fields" -> DriveJson.GrantFields)
-    ).flatMap(a => DriveJson.grants(a).left.map(DriveError.Malformed(_)))
+    ).flatMap(a => DriveJson.grants(a).left.map(DriveRest.malformed))
 
   /** `file`'s text, a leading byte-order mark dropped: a Doc as markdown, a Sheet's first sheet
     * as CSV, a file whose type is `text/` anything as it is; its first [[GoogleRest.MaxRead]] bytes when longer.
@@ -254,7 +238,7 @@ final class DriveRest(api: URI, slides: URI, authorizer: Authorizer, clock: Cloc
   private def request(base: URI, path: String, query: Vector[(String, String)]): GoogleRequest =
     // Only files' requests take supportsAllDrives; drives.list documents no such parameter.
     GoogleRequest(
-      "Drive",
+      DriveRest.Name,
       base,
       path,
       if (path.startsWith("files")) query :+ ("supportsAllDrives" -> "true") else query
@@ -265,12 +249,9 @@ final class DriveRest(api: URI, slides: URI, authorizer: Authorizer, clock: Cloc
       answer: Either[GoogleFailure | DriveError, A],
       off: DriveError = DriveError.Hidden
   ): Either[DriveError, A] = answer.left.map {
-    case GoogleFailure.NoToken(why) => DriveError.NoToken(why)
     case GoogleFailure.Hidden => DriveError.Hidden
     case GoogleFailure.Off => off
-    case GoogleFailure.Busy(status) => DriveError.Busy(status)
-    case GoogleFailure.Unreachable(why) => DriveError.Unreachable(why)
-    case GoogleFailure.Malformed(why) => DriveError.Malformed(why)
+    case shared: GoogleFailure => DriveError.Google(shared)
     case own: DriveError => own
   }
 }
@@ -279,6 +260,11 @@ object DriveRest {
 
   /** Drive's v3 REST API. */
   val Api: String = "https://www.googleapis.com/drive/v3/"
+
+  /** The API's name in a person's words. */
+  private[drive] val Name: String = "Drive"
+
+  private def malformed(why: String): DriveError = DriveError.Google(GoogleFailure.Malformed(why))
 
   /** The Slides API, which answers a deck under the scope [[ReadOnly]] asks for. */
   val Slides: String = "https://slides.googleapis.com/v1/"

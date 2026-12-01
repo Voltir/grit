@@ -159,32 +159,15 @@ enum ConsoleError derives CanEqual {
 
   /** What the model is told. */
   def message: String = this match {
-    case Google(GoogleFailure.NoToken(_)) =>
-      "Search Console did not accept grit's access. Try again later."
-    case Google(GoogleFailure.Hidden) => "grit cannot read that property's Search Console data."
-    case Google(GoogleFailure.Off) =>
-      "Search Console's API is not turned on in the Google Cloud project grit's service " +
-        "account belongs to. Someone who administers that project can turn on the Google " +
-        "Search Console API in its APIs & Services page; grit can read the site once it is on."
+    case Google(failure) => failure.message(ConsoleRest.Name)
     case Refused(_) =>
       "Search Console refused that question as asked (Discover has no queries, for one). " +
         "Try another grouping, filter or search type."
-    case Google(GoogleFailure.Busy(_)) => "Search Console is busy. Try again in a minute."
-    case Google(GoogleFailure.Unreachable(_)) =>
-      "Search Console could not be reached. Try again later."
-    case Google(GoogleFailure.Malformed(_)) =>
-      "Search Console answered in a way grit could not read."
   }
 
   /** What the operator's log is told, beside the model's words. */
   def logged: Option[String] = this match {
-    case Google(GoogleFailure.NoToken(why)) => Some(why)
-    case Google(GoogleFailure.Hidden) => None
-    case Google(GoogleFailure.Off) =>
-      Some("the Search Console API is not enabled in the account's project")
+    case Google(failure) => failure.logged(ConsoleRest.Name)
     case Refused(reasons) => Some(s"Search Console answered 400: ${reasons.mkString(", ")}")
-    case Google(GoogleFailure.Busy(status)) => Some(s"Search Console answered $status")
-    case Google(GoogleFailure.Unreachable(why)) => Some(why)
-    case Google(GoogleFailure.Malformed(why)) => Some(why)
   }
 }

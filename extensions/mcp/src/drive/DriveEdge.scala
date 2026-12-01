@@ -8,7 +8,7 @@ import grit.core.id.EdgeName
 import grit.core.prompt.Fragment
 import grit.edge.desk.{PlaceFragments, Server}
 import grit.mcp.client.{Credential, KeyFiles}
-import grit.mcp.google.GoogleRest
+import grit.mcp.google.{GoogleFailure, GoogleRest}
 
 /** An edge serving Drive's files at its service's place (ADR 0017). */
 object DriveEdge {
@@ -83,7 +83,7 @@ object DriveEdge {
         case Right(authorizer) =>
           val rest: DriveRest^{clock} = new DriveRest(api, slides, authorizer, clock)
           rest.reachable() match {
-            case Left(DriveError.NoToken(why)) =>
+            case Left(DriveError.Google(GoogleFailure.NoToken(why))) =>
               Left(EdgeRefusal.Refused(s"Drive gave no access ($why); $check"))
             // The operator reads a refusal: its cause, and the model's words only where it has none.
             case Left(other) =>

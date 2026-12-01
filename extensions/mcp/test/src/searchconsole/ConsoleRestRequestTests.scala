@@ -223,7 +223,8 @@ object ConsoleRestRequestTests extends TestSuite {
         Left(
           "Search Console's API is not turned on in the Google Cloud project grit's service " +
             "account belongs to. Someone who administers that project can turn on the Google " +
-            "Search Console API in its APIs & Services page; grit can read the site once it is on."
+            "Search Console API in its APIs & Services page; grit can read Search Console once " +
+            "it is on."
         )
       )
     }

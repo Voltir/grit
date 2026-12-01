@@ -67,6 +67,51 @@ object GoogleRestTests extends TestSuite {
       }
     }
 
+    test("each shared failure is worded for the model and the log with the name of the API given") {
+      val failures = Vector(
+        GoogleFailure.NoToken("Search Console refused the token it was given"),
+        GoogleFailure.Hidden,
+        GoogleFailure.Off,
+        GoogleFailure.Busy(503),
+        GoogleFailure.Unreachable("ConnectException"),
+        GoogleFailure.Malformed("an answer that is not JSON")
+      )
+      (
+        failures.map(f => (f.message("Search Console"), f.logged("Search Console"))),
+        GoogleFailure.Busy(429).message("Drive")
+      ) ==> (
+        Vector(
+          (
+            "Search Console access isn't working just now; tell an administrator.",
+            Some("Search Console gave no access: Search Console refused the token it was given")
+          ),
+          (
+            "grit can't see that in Search Console: it isn't shared with grit, or doesn't exist.",
+            None
+          ),
+          (
+            "Search Console's API is not turned on in the Google Cloud project grit's service " +
+              "account belongs to. Someone who administers that project can turn on the Google " +
+              "Search Console API in its APIs & Services page; grit can read Search Console once it is on.",
+            Some("the Search Console API is not enabled in the account's project")
+          ),
+          (
+            "Search Console is busy just now; try again in a minute.",
+            Some("Search Console answered 503")
+          ),
+          (
+            "Search Console could not be reached (ConnectException); try again in a minute.",
+            Some("Search Console could not be reached: ConnectException")
+          ),
+          (
+            "Search Console's answer couldn't be read; try again later.",
+            Some("Search Console's answer could not be read: an answer that is not JSON")
+          )
+        ),
+        "Drive is busy just now; try again in a minute."
+      )
+    }
+
     test("an answer read as JSON that is not JSON is malformed") {
       withFake { (fake, rest) =>
         fake.answering("files", 200, "not json")

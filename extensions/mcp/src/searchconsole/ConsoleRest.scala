@@ -104,8 +104,8 @@ object ConsoleRest {
   /** The most rows read to re-rank by impressions: 1,000, Google's default page. */
   val Fetched: Int = 1000
 
-  /** The API's name in a failure's words. */
-  private val Name: String = "Search Console"
+  /** The API's name in a person's words. */
+  private[searchconsole] val Name: String = "Search Console"
 
   /** The most hourly rows a day may have: 25, for the day the clocks go back. */
   private val HoursADay: Int = 25
