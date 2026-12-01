@@ -56,7 +56,8 @@ In dependency order:
   status by the table they share (`GoogleFailure`, worded once for any API given its name)
   after the API's own refinement of it. A
   streamed body is never held whole; an error's is read to `GoogleRest.MaxRead`.
-  `GoogleRest.base` checks an API's base URL for each edge. Imports `client`.
+  `GoogleRest.base` checks an API's base URL for each edge, and `GoogleEdge.open` is the open
+  each reader's edge shares, given the step that builds its API's tools. Imports `client`.
 - **`github`** — GitHub's side of a scope: `GitHubScope`, a repository or an owner as the
   `Bound` GitHub's tools name it, and a scope within them whose search tools are held by the
   repository each result names; and `GitHubItems`, repositories and owners as places under the

@@ -6,9 +6,9 @@ import grit.core.clock.Clock
 import grit.core.edge.{EdgeRefusal, EdgeStores, ServedEdge, Variable}
 import grit.core.id.EdgeName
 import grit.core.prompt.Fragment
-import grit.edge.desk.{PlaceFragments, Server}
-import grit.mcp.client.{Credential, KeyFiles}
-import grit.mcp.google.{GoogleFailure, GoogleRest}
+import grit.edge.desk.PlaceFragments
+import grit.mcp.client.Credential
+import grit.mcp.google.{GoogleEdge, GoogleRest}
 
 /** An edge serving Drive's files at its service's place (ADR 0017). */
 object DriveEdge {
@@ -74,37 +74,23 @@ object DriveEdge {
         env: Map[String, String],
         clock: Clock^,
         log: String => Unit
-    ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
-      val place = reading.service.place
-      val check = s"check ${credential.needs.map(Variable.value).mkString(", ")}"
-      // A match, not flatMap: a lambda's result may not hold the fresh capability open's does.
-      Credential.open(credential, env, KeyFiles.Local) match {
-        case Left(refusal) => Left(refusal)
-        case Right(authorizer) =>
-          val rest: DriveRest^{clock} = new DriveRest(api, slides, authorizer, clock)
-          rest.reachable() match {
-            case Left(DriveError.Google(GoogleFailure.NoToken(why))) =>
-              Left(EdgeRefusal.Refused(s"Drive gave no access ($why); $check"))
-            // The operator reads a refusal: its cause, and the model's words only where it has none.
-            case Left(other) =>
-              Left(
-                EdgeRefusal.Refused(
-                  other.logged.getOrElse(s"Drive could not be read: ${other.message}")
-                )
-              )
-            case Right(()) =>
-              Server.open(stores.desks, place, log) { desk =>
-                desk
-                  .advertise(place, DriveTools.Offered, Vector(declared))
-                  .map(_ =>
-                    new Server.Advertised(
-                      DriveTools.Offered,
-                      new DriveTools(clock, rest, reading, stores.files)
-                    )
-                  )
-              }
-          }
+    ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] =
+      GoogleEdge.open(
+        DriveRest.Name,
+        credential,
+        reading.service.place,
+        DriveTools.Offered,
+        declared
+      )(stores, env, clock, log) { (authorizer, clock, stores) =>
+        val rest: DriveRest^{clock} = new DriveRest(api, slides, authorizer, clock)
+        rest.reachable() match {
+          case Left(DriveError.Google(failure)) => Left(failure)
+          case Left(own) =>
+            Left(
+              EdgeRefusal.Refused(own.logged.getOrElse(s"Drive could not be read: ${own.message}"))
+            )
+          case Right(()) => Right(new DriveTools(clock, rest, reading, stores.files))
+        }
       }
-    }
   }
 }

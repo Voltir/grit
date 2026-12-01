@@ -8,9 +8,9 @@ import grit.core.id.EdgeName
 import grit.core.identity.Email
 import grit.core.place.Service
 import grit.core.prompt.Fragment
-import grit.edge.desk.{PlaceFragments, Server}
+import grit.edge.desk.PlaceFragments
 import grit.mcp.client.{Credential, KeyFiles}
-import grit.mcp.google.{GoogleFailure, GoogleRest}
+import grit.mcp.google.{GoogleEdge, GoogleRest}
 
 /** An edge serving one Search Console property's search traffic at its service's place. */
 object ConsoleEdge {
@@ -77,57 +77,46 @@ object ConsoleEdge {
         clock: Clock^,
         log: String => Unit
     ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
-      val check = s"check ${credential.needs.map(Variable.value).mkString(", ")}"
       val who = Credential
         .account(credential, env, KeyFiles.Local)
         .toOption
         .flatten
         .fold("its service account")(Email.value)
       val property = SiteUrl.value(site)
-      // A match, not flatMap: a lambda's result may not hold the fresh capability open's does.
-      Credential.open(credential, env, KeyFiles.Local) match {
-        case Left(refusal) => Left(refusal)
-        case Right(authorizer) =>
-          val rest: ConsoleRest^{clock} = new ConsoleRest(api, authorizer, clock)
-          rest.sites() match {
-            case Left(ConsoleError.Google(GoogleFailure.NoToken(why))) =>
-              Left(EdgeRefusal.Refused(s"Search Console gave no access ($why); $check"))
-            // The operator reads a refusal: its cause, and the model's words only where it has none.
-            case Left(other) =>
-              Left(
-                EdgeRefusal.Refused(
-                  other.logged.getOrElse(s"Search Console could not be read: ${other.message}")
-                )
+      GoogleEdge.open(ConsoleRest.Name, credential, service.place, ConsoleTools.Offered, declared)(
+        stores,
+        env,
+        clock,
+        log
+      ) { (authorizer, clock, _) =>
+        val rest: ConsoleRest^{clock} = new ConsoleRest(api, authorizer, clock)
+        rest.sites() match {
+          case Left(ConsoleError.Google(failure)) => Left(failure)
+          case Left(own) =>
+            Left(
+              EdgeRefusal.Refused(
+                own.logged.getOrElse(s"Search Console could not be read: ${own.message}")
               )
-            case Right(sites) =>
-              sites.find(_.url == site).map(_.permission) match {
-                case None =>
-                  Left(
-                    EdgeRefusal.Refused(
-                      s"Search Console lists no property $property for $who: an owner of the " +
-                        s"property adds that address $Adding"
-                    )
+            )
+          case Right(sites) =>
+            sites.find(_.url == site).map(_.permission) match {
+              case None =>
+                Left(
+                  EdgeRefusal.Refused(
+                    s"Search Console lists no property $property for $who: an owner of the " +
+                      s"property adds that address $Adding"
                   )
-                case Some(permission) if !permission.reads =>
-                  Left(
-                    EdgeRefusal.Refused(
-                      s"$who is an unverified user of $property, so it cannot read its search " +
-                        s"traffic: an owner of the property adds that address $Adding"
-                    )
+                )
+              case Some(permission) if !permission.reads =>
+                Left(
+                  EdgeRefusal.Refused(
+                    s"$who is an unverified user of $property, so it cannot read its search " +
+                      s"traffic: an owner of the property adds that address $Adding"
                   )
-                case Some(_) =>
-                  Server.open(stores.desks, service.place, log) { desk =>
-                    desk
-                      .advertise(service.place, ConsoleTools.Offered, Vector(declared))
-                      .map(_ =>
-                        new Server.Advertised(
-                          ConsoleTools.Offered,
-                          new ConsoleTools(clock, rest, service, site)
-                        )
-                      )
-                  }
-              }
-          }
+                )
+              case Some(_) => Right(new ConsoleTools(clock, rest, service, site))
+            }
+        }
       }
     }
   }
