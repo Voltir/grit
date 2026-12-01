@@ -1057,7 +1057,10 @@ object TurnFixtures {
   }
 
   /** A type answering from the docs service, its ladder of two grades so its task is asked. */
-  val scholars: Spawnable = {
+  val scholars: Spawnable = scholarsLimited(grit.core.agent.Subagent.CallLimit.Deployments)
+
+  /** [[scholars]], each turn of a run of it making at most `calls` model calls. */
+  def scholarsLimited(calls: grit.core.agent.Subagent.CallLimit): Spawnable = {
     def rung(g: grit.core.model.Grade, model: String) =
       grit.core.model.Rung(g, Assignment(pair(model, None), 100, None))
     val ladder = grit.core.model.Ladder
@@ -1075,7 +1078,8 @@ object TurnFixtures {
         ladder,
         grit.core.agent.SubagentFixtures.services,
         grit.core.agent.SubagentFixtures.spendCap,
-        Integrity.Member
+        Integrity.Member,
+        calls
       )
       .flatMap(s => grit.core.agent.Subagents.of(Vector(s)))
       .fold(why => throw new java.lang.AssertionError(why), identity)

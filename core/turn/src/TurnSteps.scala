@@ -55,7 +55,8 @@ private[turn] object TurnSteps {
     ): Either[TurnFailure, TurnOffer.Recorded]
 
     /** The limits a loop offered what `offer` names ([[TurnOffer.load]]), its calls allotted as
-      * `routed` says, its model asked about `asked`, runs under, its requests' input held to
+      * `routed` says over those of the type `spawned` it runs as, when its conversation is
+      * spawn-rooted ([[TurnLoop.Rounds.allotted]]), its model asked about `asked`, runs under, its requests' input held to
       * [[TurnLoop.inputLimit]] of the deployment's own limit, `routed`'s turn pin, and the
       * assembler's limit with the offer's prompt and tools: `TurnFailure.Store` when the offer's tool set or prompt, or the
       * profile `routed` names, is not kept, `TurnFailure.Model` when its tools do not make one
@@ -64,7 +65,8 @@ private[turn] object TurnSteps {
     def limits(
         offer: TurnOffer.Recorded,
         routed: Turn.Routed,
-        asked: Option[TurnAgenda.Classification]
+        asked: Option[TurnAgenda.Classification],
+        spawned: Option[Spawnable.Child]
     )(using Tx^): Either[TurnFailure, TurnRound.Limits]
 
     /** What the turn's rounds act through. */
@@ -144,7 +146,8 @@ private[turn] object TurnSteps {
     def limits(
         offer: TurnOffer.Recorded,
         routed: Turn.Routed,
-        asked: Option[TurnAgenda.Classification]
+        asked: Option[TurnAgenda.Classification],
+        spawned: Option[Spawnable.Child]
     )(using Tx^): Either[TurnFailure, TurnRound.Limits] =
       for {
         o <- turnEnv.hosting.offered(offer)
@@ -154,7 +157,8 @@ private[turn] object TurnSteps {
         val estimator = turnEnv.records.estimator
         val pin = picked.turn
         val strict = pin.settings.strict == StrictSchemas.Enforced
-        val budget = TurnLoop.Rounds.allotted(tooling.budget, routed.calls)
+        val budget =
+          TurnLoop.Rounds.allotted(tooling.budget, spawned.map(_.subagent.calls), routed.calls)
         val held = TurnLoop.inputLimit(
           own = budget.limit,
           pin = pin,
@@ -372,13 +376,7 @@ private[turn] object TurnSteps {
               .catalog()
               .left
               .map(why => TurnFailure.Model(s"no model catalog: $why"))
-            note <- SpawnNote
-              .read(env.records.entries, turn.conversationId)
-              .left
-              .map(TurnFailure.ofStore)
-            child <- note.fold[Either[TurnFailure, Option[Spawnable.Child]]](Right(None))(n =>
-              r.spawnedAs(n).map(Some(_))
-            )
+            child <- spawned(r, turn)
             pinned = catalog.pin
             profile = child.fold(pinned)(c =>
               TurnProfile.of(catalog.pinned(c.subagent.ladder), pinned.summary, pinned.query)
@@ -528,9 +526,24 @@ private[turn] object TurnSteps {
     )(r =>
       in =>
         (tx: Tx^) ?=>
-          r.limits(in.at.offer, in.at.routed, TurnShown.asked(in.placing))
+          spawned(r, in.turn)
+            .flatMap(child =>
+              r.limits(in.at.offer, in.at.routed, TurnShown.asked(in.placing), child)
+            )
             .flatMap(limits => windowRecorded(r.env, in, r.env.clock.now()).map(_ => limits))
     )
+
+  /** The type `turn` runs as when its conversation is spawn-rooted ([[SpawnNote]]), `None` when
+    * it is not: [[TurnFailure.Undeclared]] when that type is not declared.
+    */
+  private def spawned(r: Env^, turn: TurnRef)(using
+      Tx^
+  ): Either[TurnFailure, Option[Spawnable.Child]] =
+    SpawnNote
+      .read(r.env.records.entries, turn.conversationId)
+      .left
+      .map(TurnFailure.ofStore)
+      .flatMap(_.fold(Right(None))(n => r.spawnedAs(n).map(Some(_))))
 
   /** `record-verdict`: the model's verdict on the turn's item, when the classifier was unsure
     * ([[TurnVerdict]]).

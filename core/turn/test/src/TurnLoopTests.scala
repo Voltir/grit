@@ -484,10 +484,27 @@ object TurnLoopTests extends TestSuite {
       import grit.core.allot.Allotment.Calls
       val thrice = Calls.Scaled.of(3).getOrElse(throw new java.lang.AssertionError())
       Vector[Calls](Calls.Default, thrice, Calls.Fewest).map(
-        Rounds.allotted(budget(5), _).calls
+        Rounds.allotted(budget(5), None, _).calls
       ) ==>
         Vector(5, 15, 2)
       Rounds.Fewest.calls ==> 2
+    }
+
+    test(
+      "a spawn-rooted turn's budget is its type's calls, or the deployment's when it names none, scaled by its allotment, and the fewest leaves them; its input limit kept"
+    ) {
+      import grit.core.agent.Subagent.CallLimit
+      import grit.core.allot.Allotment.Calls
+      val thrice = Calls.Scaled.of(3).getOrElse(throw new java.lang.AssertionError())
+      val forty = CallLimit.of(40).getOrElse(throw new java.lang.AssertionError())
+      val limited = budget(5).within(Tokens(1000)).getOrElse(throw new java.lang.AssertionError())
+      Vector[Calls](Calls.Default, thrice, Calls.Fewest).map(
+        Rounds.allotted(limited, Some(forty), _).calls
+      ) ==> Vector(40, 120, 40)
+      Vector[Calls](Calls.Default, thrice, Calls.Fewest).map(
+        Rounds.allotted(limited, Some(CallLimit.Deployments), _).calls
+      ) ==> Vector(5, 15, 5)
+      Rounds.allotted(limited, Some(forty), Calls.Fewest).limit ==> Some(Tokens(1000))
     }
 
     test(

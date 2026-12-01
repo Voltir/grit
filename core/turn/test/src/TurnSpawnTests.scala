@@ -196,6 +196,54 @@ object TurnSpawnTests extends TestSuite {
       )
   }
 
+  /** A type of [[scholars]] whose turns make at most 8 calls, above the deployment's 5. */
+  private val eightCalls: Spawnable = scholarsLimited(
+    grit.core.agent.Subagent.CallLimit
+      .of(8)
+      .fold(why => throw new java.lang.AssertionError(why), identity)
+  )
+
+  /** Routing that allots every root the fewest calls: each is answered a chat. */
+  private def chatRouted(): TurnRouting^ = routing(
+    new Tasks(
+      Right(
+        HardInvestigation.copy(features =
+          grit.core.allot.Features
+            .of(
+              Map(grit.core.allot.TaskKind.Chat -> grit.core.period.Probability.clamped(0.9)),
+              grit.core.period.Probability.clamped(0.1)
+            )
+            .getOrElse(throw new java.lang.AssertionError())
+        )
+      )
+    )
+  )
+
+  /** How many requests a turn of `turn` made whose model calls a tool on every call. */
+  private def requestsOf(
+      entries: InMemoryEntryStore,
+      turn: grit.core.id.TurnRef,
+      subagents: Spawnable,
+      routed: TurnRouting^,
+      catalog: grit.core.model.Catalog = TestCatalog
+  ): Int = {
+    val durable = new InMemoryDurable
+    val provider = new Scripted((_, _) => Right(calling("", "c" -> "lookup")))
+    val _ = durable.run(turn.workflowId)(
+      spawnedBody(
+        entries,
+        provider,
+        edgeAt(durable, room),
+        new Files(Map.empty),
+        subagents,
+        work,
+        catalog = catalog,
+        routing = routed
+      )
+    )
+    provider.requests.size
+  }
+
   private def offered(provider: Scripted): Set[String] =
     provider.requests.headOption.toVector.flatMap(_.tools.map(_.name)).toSet
 
@@ -980,6 +1028,30 @@ object TurnSpawnTests extends TestSuite {
         Set.empty[String],
         0
       )
+    }
+
+    test(
+      "a spawn-rooted run of work makes as many calls as its type allows, above its deployment's; routed the fewest, still its type's"
+    ) {
+      // The deployment's 5, or the type's 8, then the last call made once more as its reply calls a tool.
+      val entries = new InMemoryEntryStore
+      val turn = spawn(entries, SubagentFixtures.scholar, "Find the release date.")
+      requestsOf(entries, turn, eightCalls, noRouting()) ==> 9
+      val chat = new InMemoryEntryStore
+      val asked = spawn(chat, SubagentFixtures.scholar, "Find the release date.")
+      requestsOf(chat, asked, eightCalls, chatRouted()) ==> 9
+    }
+
+    test(
+      "a turn rooted on no spawn keeps its deployment's calls whatever its types allow, and routed the fewest makes two"
+    ) {
+      val entries = new InMemoryEntryStore
+      val turn = say(entries, "Find the release date.")
+      requestsOf(entries, turn, eightCalls, noRouting()) ==> 6
+      val chat = new InMemoryEntryStore
+      val asked = say(chat, "Find the release date.")
+      // Its deployment's pins are of two grades, so its root is asked its task.
+      requestsOf(chat, asked, eightCalls, chatRouted(), GradedCatalog) ==> 3
     }
   }
 }

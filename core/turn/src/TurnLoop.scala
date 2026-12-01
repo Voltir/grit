@@ -1,5 +1,6 @@
 package grit.turn
 
+import grit.core.agent.Subagent
 import grit.core.allot.Allotment
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens}
 import grit.core.model.{AfterToolResult, Pinned, PriceRise, ToolGuidance}
@@ -97,15 +98,30 @@ object TurnLoop {
     /** Two calls: the fewest a turn makes, the first with tools on. */
     val Fewest: Rounds = Rounds(2, None, endsAtLimit = true)
 
-    /** `default` as `calls` lays over it: `Scaled(n)` is `n` times its calls; its input limit
-      * kept.
+    /** `default`, the deployment's budget, as `calls` lays over it, for a turn rooted on a
+      * spawn of a type whose limit is `spawned` (`None`: a turn rooted on no spawn): its calls
+      * the type's when it names them, else `default`'s; `Scaled(n)` `n` times those; `Fewest`
+      * two on a turn rooted on no spawn, and those calls unchanged on one that is. Its input
+      * limit kept.
       */
-    def allotted(default: Rounds, calls: Allotment.Calls): Rounds = calls match {
-      case Allotment.Calls.Default => default
-      // Scaled is at least once by construction, so this is at least `default`, at least 2.
-      case Allotment.Calls.Scaled(times) => default.copy(calls = default.calls * times)
-      case Allotment.Calls.Fewest =>
-        Fewest.copy(limit = default.limit, endsAtLimit = default.endsAtLimit)
+    def allotted(
+        default: Rounds,
+        spawned: Option[Subagent.CallLimit],
+        calls: Allotment.Calls
+    ): Rounds = {
+      val base = spawned match {
+        // AtMost is at least 2 by construction.
+        case Some(Subagent.CallLimit.AtMost(n)) => default.copy(calls = n)
+        case Some(Subagent.CallLimit.Deployments) | None => default
+      }
+      calls match {
+        case Allotment.Calls.Default => base
+        // Scaled is at least once by construction, so this is at least `base`, at least 2.
+        case Allotment.Calls.Scaled(times) => base.copy(calls = base.calls * times)
+        case Allotment.Calls.Fewest if spawned.nonEmpty => base
+        case Allotment.Calls.Fewest =>
+          Fewest.copy(limit = base.limit, endsAtLimit = base.endsAtLimit)
+      }
     }
   }
 

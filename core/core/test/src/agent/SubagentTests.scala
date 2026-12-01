@@ -20,6 +20,15 @@ object SubagentTests extends TestSuite {
       assert(subagent(scholar, services, Integrity.Outside).isRight)
     }
 
+    test("a type's call limit is at least 2 calls") {
+      Subagent.CallLimit.of(2).map {
+        case Subagent.CallLimit.AtMost(n) => n
+        case Subagent.CallLimit.Deployments => 0
+      } ==> Right(2)
+      assert(Subagent.CallLimit.of(1).isLeft)
+      assert(Subagent.CallLimit.of(0).isLeft)
+    }
+
     test("two subagents of one type are refused, naming it") {
       val one = ok(subagent(coder, coding, Integrity.Member))
       val other = ok(subagent(scholar, services, Integrity.Outside))
