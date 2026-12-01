@@ -123,7 +123,9 @@ private[models] object ProviderHttp {
     try call
     catch {
       // The message never includes the request, so never the key.
-      case e: java.io.IOException =>
+      // A stream's lines are read through an iterator, which wraps a lost connection's
+      // IOException in an UncheckedIOException.
+      case e @ (_: java.io.IOException | _: java.io.UncheckedIOException) =>
         Left(ProviderError.Unavailable(s"${e.getClass.getSimpleName}: ${e.getMessage}"))
       case NonFatal(e) =>
         Left(ProviderError.Refused(s"${e.getClass.getSimpleName}: ${e.getMessage}"))
