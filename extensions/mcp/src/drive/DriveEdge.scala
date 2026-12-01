@@ -1,11 +1,6 @@
 package grit.mcp.drive
 
-import java.net.URI
-
-import grit.core.clock.Clock
-import grit.core.edge.{EdgeRefusal, EdgeStores, ServedEdge, Variable}
-import grit.core.id.EdgeName
-import grit.core.prompt.Fragment
+import grit.core.edge.{EdgeRefusal, ServedEdge}
 import grit.edge.desk.PlaceFragments
 import grit.mcp.client.Credential
 import grit.mcp.google.{GoogleEdge, GoogleRest}
@@ -29,17 +24,12 @@ object DriveEdge {
   /** The edge named for `reading`'s service, serving [[DriveTools.List]], [[DriveTools.Search]]
     * and [[DriveTools.Read]] there over Drive's API at `api`, and the Slides API at `slides`,
     * with `credential`'s tokens, read as `reading` says, with `instructions` as the place's
-    * Place layer; or why not: `instructions` blank, or `api` or `slides` not an absolute URL.
-    * Opened, it registers the service's
-    * place for grit itself ([[grit.core.id.PrincipalId.Grit]]), advertises the three there, logs that it
-    * serves them, and serves the requests addressed there with [[DriveTools]], reading PDFs,
-    * Word and Excel files from the file area its stores give it ([[EdgeStores.files]]), with
-    * the formats that area reads with, logging what they say of each run. It needs the
-    * credential's variables, is never asked, and delivers no replies. Opening it is refused,
-    * naming the credential's variables, when the credential does not open (its key read from
-    * this machine's files, [[KeyFiles.Local]]) or Drive does not
-    * take its token; when Drive cannot be reached, is busy or answers what cannot be read, saying
-    * its cause ([[DriveError.logged]]); or when the desk cannot be registered or advertise.
+    * Place layer, opened as [[GoogleEdge.serving]] says; or why not: `instructions` blank, or
+    * `api` or `slides` not an absolute URL. Its [[DriveTools]] read PDFs, Word and Excel files
+    * from the file area its stores give it ([[grit.core.edge.EdgeStores.files]]), with the
+    * formats that area reads with, logging what they say of each run. Opening it searches Drive
+    * once, and is refused when Drive does not take its token, cannot be reached, is busy or
+    * answers what cannot be read.
     */
   def serving(
       credential: Credential,
@@ -52,45 +42,21 @@ object DriveEdge {
       at <- GoogleRest.base("Drive's API", api)
       decks <- GoogleRest.base("The Slides API", slides)
       declared <- PlaceFragments.declared(reading.service.place, instructions)
-    } yield new Edge(credential, reading, at, decks, declared)
-
-  /** The edge [[serving]] describes; `declared`, the Place layer it advertises. */
-  private final class Edge(
-      credential: Credential,
-      reading: DriveReading,
-      api: URI,
-      slides: URI,
-      declared: Fragment
-  ) extends ServedEdge {
-
-    def name: EdgeName = EdgeName(reading.service.name)
-
-    def needs: Vector[Variable] = credential.needs
-
-    def asks: ServedEdge.Asks = ServedEdge.Asks.Never
-
-    def open(
-        stores: EdgeStores^,
-        env: Map[String, String],
-        clock: Clock^,
-        log: String => Unit
-    ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] =
-      GoogleEdge.open(
-        DriveRest.Name,
-        credential,
-        reading.service.place,
-        DriveTools.Offered,
-        declared
-      )(stores, env, clock, log) { (authorizer, clock, stores) =>
-        val rest: DriveRest^{clock} = new DriveRest(api, slides, authorizer, clock)
-        rest.reachable() match {
-          case Left(DriveError.Google(failure)) => Left(failure)
-          case Left(own) =>
-            Left(
-              EdgeRefusal.Refused(own.logged.getOrElse(s"Drive could not be read: ${own.message}"))
-            )
-          case Right(()) => Right(new DriveTools(clock, rest, reading, stores.files))
-        }
+    } yield GoogleEdge.serving(
+      DriveRest.Name,
+      credential,
+      reading.service,
+      DriveTools.Offered,
+      declared
+    ) { (authorizer, _, clock, stores) =>
+      val rest: DriveRest^{clock} = new DriveRest(at, decks, authorizer, clock)
+      rest.reachable() match {
+        case Left(DriveError.Google(failure)) => Left(failure)
+        case Left(own) =>
+          Left(
+            EdgeRefusal.Refused(own.logged.getOrElse(s"Drive could not be read: ${own.message}"))
+          )
+        case Right(()) => Right(new DriveTools(clock, rest, reading, stores.files))
       }
-  }
+    }
 }

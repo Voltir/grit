@@ -1,13 +1,8 @@
 package grit.mcp.searchconsole
 
-import java.net.URI
-
-import grit.core.clock.Clock
-import grit.core.edge.{EdgeRefusal, EdgeStores, ServedEdge, Variable}
-import grit.core.id.EdgeName
+import grit.core.edge.{EdgeRefusal, ServedEdge}
 import grit.core.identity.Email
 import grit.core.place.Service
-import grit.core.prompt.Fragment
 import grit.edge.desk.PlaceFragments
 import grit.mcp.client.{Credential, KeyFiles}
 import grit.mcp.google.{GoogleEdge, GoogleRest}
@@ -29,14 +24,11 @@ object ConsoleEdge {
 
   /** The edge named for `service`, serving [[ConsoleTools.Query]] there for the one property
     * `site` over Search Console's API at `api`, with `credential`'s tokens (made for
-    * [[ConsoleRest.ReadOnly]]), with `instructions` as the place's Place layer; or why not:
-    * `instructions` blank, or `api` not an absolute URL. It needs the credential's variables,
-    * is never asked, and delivers no replies. Opening it reads the account's properties, and is
-    * refused: naming the credential's variables when the credential does not open (its key read
-    * from this machine's files, [[KeyFiles.Local]]) or Google does not take its token; naming
-    * the account's address when the account is no user of `site`, or an unverified one
-    * ([[Permission.reads]]); saying its cause ([[ConsoleError.logged]]) when Search Console
-    * cannot be read; or when the desk cannot be registered or advertise.
+    * [[ConsoleRest.ReadOnly]]), with `instructions` as the place's Place layer, opened as
+    * [[GoogleEdge.serving]] says; or why not: `instructions` blank, or `api` not an absolute URL.
+    * Opening it reads the account's properties, and is refused when Search Console cannot be
+    * read, or, naming the account's address, when the account is no user of `site`, or an
+    * unverified one ([[Permission.reads]]).
     */
   def serving(
       credential: Credential,
@@ -48,76 +40,52 @@ object ConsoleEdge {
     for {
       at <- GoogleRest.base("Search Console's API", api)
       declared <- PlaceFragments.declared(service.place, instructions)
-    } yield new Edge(credential, service, site, at, declared)
-
-  /** Where an owner adds the account to a property, after "an owner of the property adds that
-    * address".
-    */
-  private val Adding: String =
-    "under Settings → Users and permissions, with Restricted or Full permission"
-
-  /** The edge [[serving]] describes; `declared`, the Place layer it advertises. */
-  private final class Edge(
-      credential: Credential,
-      service: Service,
-      site: SiteUrl,
-      api: URI,
-      declared: Fragment
-  ) extends ServedEdge {
-
-    def name: EdgeName = EdgeName(service.name)
-
-    def needs: Vector[Variable] = credential.needs
-
-    def asks: ServedEdge.Asks = ServedEdge.Asks.Never
-
-    def open(
-        stores: EdgeStores^,
-        env: Map[String, String],
-        clock: Clock^,
-        log: String => Unit
-    ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
+    } yield GoogleEdge.serving(
+      ConsoleRest.Name,
+      credential,
+      service,
+      ConsoleTools.Offered,
+      declared
+    ) { (authorizer, env, clock, _) =>
       val who = Credential
         .account(credential, env, KeyFiles.Local)
         .toOption
         .flatten
         .fold("its service account")(Email.value)
       val property = SiteUrl.value(site)
-      GoogleEdge.open(ConsoleRest.Name, credential, service.place, ConsoleTools.Offered, declared)(
-        stores,
-        env,
-        clock,
-        log
-      ) { (authorizer, clock, _) =>
-        val rest: ConsoleRest^{clock} = new ConsoleRest(api, authorizer, clock)
-        rest.sites() match {
-          case Left(ConsoleError.Google(failure)) => Left(failure)
-          case Left(own) =>
-            Left(
-              EdgeRefusal.Refused(
-                own.logged.getOrElse(s"Search Console could not be read: ${own.message}")
-              )
+      val rest: ConsoleRest^{clock} = new ConsoleRest(at, authorizer, clock)
+      rest.sites() match {
+        case Left(ConsoleError.Google(failure)) => Left(failure)
+        case Left(own) =>
+          Left(
+            EdgeRefusal.Refused(
+              own.logged.getOrElse(s"Search Console could not be read: ${own.message}")
             )
-          case Right(sites) =>
-            sites.find(_.url == site).map(_.permission) match {
-              case None =>
-                Left(
-                  EdgeRefusal.Refused(
-                    s"Search Console lists no property $property for $who: an owner of the " +
-                      s"property adds that address $Adding"
-                  )
+          )
+        case Right(sites) =>
+          sites.find(_.url == site).map(_.permission) match {
+            case None =>
+              Left(
+                EdgeRefusal.Refused(
+                  s"Search Console lists no property $property for $who: an owner of the " +
+                    s"property adds that address $Adding"
                 )
-              case Some(permission) if !permission.reads =>
-                Left(
-                  EdgeRefusal.Refused(
-                    s"$who is an unverified user of $property, so it cannot read its search " +
-                      s"traffic: an owner of the property adds that address $Adding"
-                  )
+              )
+            case Some(permission) if !permission.reads =>
+              Left(
+                EdgeRefusal.Refused(
+                  s"$who is an unverified user of $property, so it cannot read its search " +
+                    s"traffic: an owner of the property adds that address $Adding"
                 )
-              case Some(_) => Right(new ConsoleTools(clock, rest, service, site))
-            }
-        }
+              )
+            case Some(_) => Right(new ConsoleTools(clock, rest, service, site))
+          }
       }
     }
-  }
+
+  /** Where an owner adds the account to a property, after "an owner of the property adds that
+    * address".
+    */
+  private val Adding: String =
+    "under Settings → Users and permissions, with Restricted or Full permission"
 }
