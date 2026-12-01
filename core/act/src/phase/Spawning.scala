@@ -5,15 +5,16 @@ import scala.concurrent.duration.*
 import grit.core.act.{Acting, Delegated, Delegation}
 import grit.core.agent.{BranchState, Subagent, Subagents}
 import grit.core.durable.{Flow, Journaled, Step, StepName}
-import grit.core.edge.{BranchRequest, ToolRequests}
+import grit.core.edge.{BranchRequest, EdgeSpawns, ToolRequests}
 import grit.core.flow.Mint
 import grit.core.id.{AgentType, CallSlot, ConversationId, Sha256, TurnRef, TurnSeq}
-import grit.core.inbox.{InboxError, SpawnInbox, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.json.Fields
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Place, Repository, WorkName}
-import grit.core.store.{ConversationStore, Origin, PayloadJson, Tx}
+import grit.core.store.{ConversationStore, Origin, PayloadJson, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label}
+import grit.std.either.Proven
 
 /** What a spawn's steps act through: `spawns`, where its child is recorded, started, ended and
   * read; `subagents`, the types a request may name; `conversations`, where its parent's origin
@@ -34,6 +35,16 @@ final case class SpawnSteps[I](
     spawn: StepName[I],
     await: StepName[I],
     ended: StepName[I],
+    read: StepName[I]
+)
+
+/** What a call that sends findings back to a run ([[Spawning.review]]) is recorded as: `await`
+  * a label never recorded.
+  */
+final case class ReviewSteps[I](
+    narrow: StepName[I],
+    next: StepName[I],
+    await: StepName[I],
     read: StepName[I]
 )
 
@@ -84,6 +95,34 @@ object Spawning {
       )
   }
 
+  /** Findings sent back to the run `name` of this conversation, asked for at `call` by the parent
+    * acting as `parent`, believed at `briefed`, and read within `bound`, as [[Waiting.bound]] is.
+    */
+  final case class Review private (
+      call: CallSlot,
+      parent: Acting,
+      name: WorkName,
+      findings: WentOn.Findings,
+      briefed: Integrity,
+      bound: Option[Label]
+  ) extends caps.Pure
+
+  object Review {
+
+    /** The review, or `None` when `call` is not of `parent`'s turn. */
+    def of(
+        call: CallSlot,
+        parent: Acting,
+        name: WorkName,
+        findings: WentOn.Findings,
+        briefed: Integrity,
+        bound: Option[Label]
+    ): Option[Review] =
+      Option.when(call.turn == parent.turn)(
+        new Review(call, parent, name, findings, briefed, bound)
+      )
+  }
+
   /** `asked`'s child, made in its parent's room (a coding type's, its repository) and waited for.
     * In the parent's transaction, its type is read from the env's `subagents` and its parent's
     * origin from its own conversation (`Unspawned` when either is not there), and it is refused
@@ -97,7 +136,8 @@ object Spawning {
     * parent's transaction. At most 21 steps. In a rehearsal, whose waits return at once and whose
     * children run only after it returns, `Unanswered`. [[PerTurn]] and the cap count hold only
     * while one turn's spawns run one after another: each is counted in one step and made in the
-    * next, so two run at once both count the children before either.
+    * next, so two run at once both count the children before either. A run is given at most
+    * [[SpawnInbox.Turns]] turns, so a parent turn's children have at most two next turns each.
     */
   def spawn[I](steps: SpawnSteps[I], asked: I -> Request): Flow[SpawnEnv, I, Nothing, Delegated] = {
     val narrow =
@@ -160,6 +200,132 @@ object Spawning {
     Flow.attempt(whole).map(_.merge)
   }
 
+  /** `asked`'s findings sent back to the run it names, one a turn of this conversation spawned,
+    * that run's next turn begun and waited for. In the parent's transaction, what its model has
+    * read is taken as [[spawn]] takes it; then its run is found by name (`Unspawned` when no
+    * turn of this conversation spawned one of that name), refused as [[Delegation.below]]
+    * refuses its type at what the parent is believed at, and given the findings as its next
+    * turn ([[SpawnInbox.reviewed]]) through the account its spawn note was written through,
+    * believed as the parent's is, refused above what the parent's model has read, and with this
+    * turn as its waiter: a run still working answers `Unanswered`, one that has had its turns
+    * `OverLimit`. Its end is taken from its ring, waited for in each [[Every]] up to [[Within]];
+    * a ring whose word is no ending fails the call, and a wait that lapses answers
+    * `Unanswered`. Its reply and spend are read in the parent's transaction. In a rehearsal,
+    * which reviews no run, `Unspawned`.
+    */
+  def review[I](
+      steps: ReviewSteps[I],
+      asked: I -> Review
+  ): Flow[SpawnEnv, I, Nothing, Delegated] = {
+    val narrow = Step.transact[SpawnEnv, I, Label](steps.narrow, i => asked(i).parent.subject)(_ =>
+      i => readAt(asked(i).bound)
+    )
+    val next = Step[SpawnEnv, Classified[I], Nexted](steps.next.on(_.in))(env =>
+      c => nexting(env.spawns, env.subagents, asked(c.in), c.at)
+    )
+    val waited: Flow[SpawnEnv, Child[I], Delegated, Ended[I]] =
+      Flow.mayEnd(
+        Flow
+          .pass[Child[I]]
+          .map(c => Waiting(c, Rungs))
+          .andThen(
+            Flow.loop[SpawnEnv, Waiting[I], Nothing, Either[Delegated, Ended[I]]](
+              Flow
+                .recv[Waiting[I]](
+                  steps.await.on(w => w.child.in),
+                  w => SpawnInbox.topic(w.child.child),
+                  _ => Every
+                )
+                .keeping
+                .decided { (_, at) =>
+                  at match {
+                    case (w, None) =>
+                      if (w.rungs > 1) Right(Left(Waiting(w.child, w.rungs - 1)))
+                      else Right(Right(Left(Delegated.Unanswered(w.child.child))))
+                    case (w, Some(word)) =>
+                      TurnEnding.read(word) match {
+                        case Some(ending) =>
+                          Right(
+                            Right(Right(Ended(w.child.in, w.child.child, w.child.cap, ending)))
+                          )
+                        case None => Right(Right(Left(Delegated.Failed(w.child.child, Unworded))))
+                      }
+                  }
+                }
+            )
+          )
+      )
+    val read = Step.transact[SpawnEnv, Ended[I], Read](
+      steps.read.on(_.in),
+      e => asked(e.in).parent.subject
+    )(env => e => reading(env, asked(e.in).bound, e.child))
+    val answered: Flow[SpawnEnv, Ended[I], Delegated, Delegated] =
+      Flow.decide(read)((e, r) => Right(came(e, r)))
+    val whole: Flow[SpawnEnv, I, Delegated, Delegated] =
+      Flow
+        .decide(narrow)((i, at) => Right(Classified(i, at)))
+        .andThen(Flow.decide(next) {
+          case (c, Nexted.Started(child, cap)) => Right(Child(c.in, child, cap))
+          case (_, Nexted.Refused(why)) => Left(Delegated.Refused(why))
+          case (_, Nexted.Unspawned(why)) => Left(Delegated.Unspawned(why))
+          case (_, Nexted.Running(at)) => Left(Delegated.Unanswered(at))
+          case (_, Nexted.Spent(turns)) => Left(Delegated.OverLimit(turns))
+        })
+        .andThen(waited)
+        .andThen(answered)
+    Flow.attempt(whole).map(_.merge)
+  }
+
+  /** Why a review answers that no run was found: the same words a status does
+    * ([[EdgeSpawns.NoRun]]), so they never say who holds a run.
+    */
+  private val NoRun: String = EdgeSpawns.NoRun
+
+  /** Why a run's ring failed its call: its word names no ending. */
+  private val Unworded: String = "its ring named no ending"
+
+  /** What the parent's model has read in this transaction, routed for `bound`. */
+  private def readAt(bound: Option[Label])(using Tx^): Label =
+    bound.fold(Tx.classification.label)(Tx.locked(_).label)
+
+  /** `r`'s run's next turn begun, as `child` and its `cap`, or why not, as
+    * [[SpawnInbox.reviewed]] answered, refused above `at`; each read in the inbox's own
+    * transaction.
+    */
+  private def nexting(inbox: SpawnInbox^, subagents: Subagents, r: Review, at: Label): Nexted = {
+    val believed = Delegation.believed(r.parent, r.briefed)
+    inbox.child(r.parent.turn.conversationId, r.name) match {
+      case Left(e) => Nexted.Unspawned(InboxError.told(e))
+      case Right(None) => Nexted.Unspawned(NoRun)
+      case Right(Some(child)) =>
+        subagents(child.agent) match {
+          case None => Nexted.Unspawned(undeclared(child.agent))
+          case Some(as) =>
+            Delegation.below(as, believed) match {
+              case Left(why) => Nexted.Refused(why)
+              case Right(()) =>
+                // This conversation spawned it, which authorises the review; its spawn note's
+                // writer keeps `reviewed`'s own check of who asks true.
+                inbox.reviewed(
+                  child.turn,
+                  r.findings,
+                  child.by,
+                  believed,
+                  at,
+                  Some(r.parent.turn)
+                ) match {
+                  case Right(NextTurn.Started(turn)) => Nexted.Started(turn, child.cap)
+                  case Right(NextTurn.Running) => Nexted.Running(child.turn)
+                  case Right(NextTurn.Spent(turns)) => Nexted.Spent(turns)
+                  case Left(InboxError.Above(classification, room)) =>
+                    Nexted.Refused(Delegation.Refused.Above(classification, room))
+                  case Left(e) => Nexted.Unspawned(InboxError.told(e))
+                }
+            }
+        }
+    }
+  }
+
   /** The room a child of `as` is made in: its repository, or its parent's room, as `origin` says. */
   private def roomOf(as: Subagent, origin: Origin): Place = as.tools match {
     case Subagent.Tools.Coding(_, repository, _) => repository.place
@@ -173,16 +339,18 @@ object Spawning {
   private def undeclared(agent: AgentType): String =
     s"no subagent of the type ${AgentType.value(agent)} is declared"
 
-  /** `s{round}-{index}-{h}`, `h` the first 16 hex digits of the SHA-256 of the parent turn's
-    * `conversation:seq`: unique across parents, at most 40 characters, starting with a letter.
+  /** The name of the run a call at `call` spawns: `s{round}-{index}-{h}`, `h` the first 16 hex
+    * digits of the SHA-256 of the parent turn's `conversation:seq`, so unique across parents.
     */
-  private def nameOf(call: CallSlot): Either[String, WorkName] = {
+  def named(call: CallSlot): WorkName = {
     val turn = call.turn
     val hash = Sha256
       .text(s"${ConversationId.value(turn.conversationId)}:${TurnSeq.value(turn.turnSeq)}")
       .hex
       .take(16)
-    WorkName.of(s"s${call.round}-${call.index}-$hash")
+    // `s`, two non-negative Ints of at most 10 digits each, two `-` and 16 hex digits: at most
+    // 39 lowercase letters, digits or `-`, starting with a letter.
+    Proven.right(WorkName.of(s"s${call.round}-${call.index}-$hash"))
   }
 
   /** What the parent's transaction decides of `r`. */
@@ -225,23 +393,19 @@ object Spawning {
     * at `n.cap`.
     */
   private def making(inbox: SpawnInbox^, r: Request, n: Narrowed[?]): Made =
-    nameOf(r.call).fold(
-      Made.Unmade(_),
-      name =>
-        inbox.spawned(
-          new Origin.Spawned(r.call.turn, name, n.within),
-          r.agent,
-          r.brief,
-          n.cap,
-          Delegation.believed(r.parent, r.briefed),
-          n.at
-        ) match {
-          case Right(child) => Made.Child(child)
-          case Left(InboxError.Above(classification, room)) => Made.Above(classification, room)
-          case Left(e: InboxError.OverCap) => Made.OverDailyCap(InboxError.told(e))
-          case Left(e) => Made.Unmade(InboxError.told(e))
-        }
-    )
+    inbox.spawned(
+      new Origin.Spawned(r.call.turn, named(r.call), n.within),
+      r.agent,
+      r.brief,
+      n.cap,
+      Delegation.believed(r.parent, r.briefed),
+      n.at
+    ) match {
+      case Right(child) => Made.Child(child)
+      case Left(InboxError.Above(classification, room)) => Made.Above(classification, room)
+      case Left(e: InboxError.OverCap) => Made.OverDailyCap(InboxError.told(e))
+      case Left(e) => Made.Unmade(InboxError.told(e))
+    }
 
   /** `child`'s reply, spend and branch, read in this transaction within `bound`: its branch as
     * [[BranchRequest.read]] reads it in its own conversation, none when that is gone.
@@ -299,6 +463,19 @@ object Spawning {
   private final case class Narrowed[I](in: I, at: Label, within: Place, cap: SpendCap)
   private final case class Child[I](in: I, child: TurnRef, cap: SpendCap)
   private final case class Ended[I](in: I, child: TurnRef, cap: SpendCap, ending: TurnEnding)
+  private final case class Waiting[I](child: Child[I], rungs: Int)
+  private final case class Classified[I](in: I, at: Label)
+
+  /** What a review's `next` step came to: the run's next turn begun as `child`, capped at `cap`;
+    * or why not, `Running` naming the run's newest turn when it still works.
+    */
+  private enum Nexted extends caps.Pure {
+    case Started(child: TurnRef, cap: SpendCap)
+    case Refused(why: Delegation.Refused)
+    case Unspawned(why: String)
+    case Running(at: TurnRef)
+    case Spent(turns: Int)
+  }
 
   /** What the parent's transaction decided: go, at what its model has read, in the room
     * `within`, capped at its type's `cap`; or why not.
@@ -498,6 +675,48 @@ object Spawning {
         .orElse(f.str("unspawned").map(Made.Unmade(_)))
         .left
         .map(_ => s"recorded: no spawn: $v")
+    }
+  )
+
+  /** `{"started":{"turn":t,"cap":c}}`, `{"refused":r}`, `{"unspawned":w}`, `{"running":t}` or
+    * `{"spent":n}`.
+    */
+  /** The label, as [[Label.written]] writes it. */
+  private given Journaled[Label] = Journaled.json(
+    l => ujson.Str(Label.written(l)),
+    v => v.strOpt.toRight(s"recorded: no label: $v").flatMap(Label.read)
+  )
+
+  private given Journaled[Nexted] = Journaled.json(
+    {
+      case Nexted.Started(child, cap) =>
+        ujson.Obj(
+          "started" -> ujson.Obj(
+            "turn" -> turn(child),
+            "cap" -> cap.usd.bigDecimal.toPlainString
+          )
+        )
+      case Nexted.Refused(why) => ujson.Obj("refused" -> refused(why))
+      case Nexted.Unspawned(why) => ujson.Obj("unspawned" -> why)
+      case Nexted.Running(at) => ujson.Obj("running" -> turn(at))
+      case Nexted.Spent(turns) => ujson.Obj("spent" -> ujson.Num(turns.toDouble))
+    },
+    v => {
+      val f = Fields("a review", v)
+      f.obj("started")
+        .flatMap { o =>
+          val s = Fields("started", o)
+          for {
+            child <- s.field("turn").flatMap(turnOf)
+            cap <- capOf(s, "cap")
+          } yield Nexted.Started(child, cap)
+        }
+        .orElse(f.field("refused").flatMap(refusedOf).map(Nexted.Refused(_)))
+        .orElse(f.str("unspawned").map(Nexted.Unspawned(_)))
+        .orElse(f.field("running").flatMap(turnOf).map(Nexted.Running(_)))
+        .orElse(f.int("spent").map(Nexted.Spent(_)))
+        .left
+        .map(_ => s"recorded: no review: $v")
     }
   )
 

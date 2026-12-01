@@ -1,6 +1,6 @@
 package grit.core.tool
 
-import grit.core.id.{AgentType, CallSlot}
+import grit.core.id.CallSlot
 import grit.core.message.AssistantBlock
 import grit.core.model.ArgRepair
 import grit.core.place.Place
@@ -136,8 +136,7 @@ final class Tool[A] private[tool] (
           case keeping: Tool.Keeping[A] =>
             new Bound.Keeping(spec.name, line, output, at => keeping(args, at, stamped))
           case delegating: Tool.Delegating[A] =>
-            val (agent, task) = delegating(args)
-            new Bound.Delegating(spec.name, line, agent, task)
+            new Bound.Delegating(spec.name, line, delegating(args))
         })
     }
 }
@@ -191,7 +190,7 @@ object Tool {
 
   /** How a tool runs: told its call ([[Plain]]), handed reads too ([[Reading]]), told its
     * call's stamp and run in its turn's transaction ([[Keeping]]), or not here at all, its call
-    * read as the type and task of a run its turn starts ([[Delegating]]).
+    * read as what it asks of a run its turn starts ([[Delegating]]).
     */
   private[tool] sealed trait Run[A]
 
@@ -210,8 +209,8 @@ object Tool {
       run(args, at, stamped)
   }
 
-  private[tool] final class Delegating[A](as: A -> (AgentType, String)) extends Run[A] {
-    def apply(args: A): (AgentType, String) = as(args)
+  private[tool] final class Delegating[A](as: A -> Delegate) extends Run[A] {
+    def apply(args: A): Delegate = as(args)
   }
 
   /** A tool whatever its arguments' type, as a [[Toolbox]] holds it. */
@@ -397,12 +396,12 @@ object Hosted {
   ): Tool[A]^{run} =
     new Tool(spec, Gate.Free, shown, new Tool.Keeping(run), Tool.Aim.Nowhere, requires, output)
 
-  /** A tool that hands a task to a run its turn starts, described by `spec` and `shown`, each
-    * call read as that run's type and task by `as` ([[Bound.Delegating]]); it requires nothing
+  /** A tool that asks something of a run its turn starts, described by `spec` and `shown`, each
+    * call read as what it asks by `as` ([[Bound.Delegating]]); it requires nothing
     * and never asks first. Nothing here runs it: its turn settles its calls, and an edge does
     * not run it.
     */
-  def delegating[A](spec: ToolSpec[A], shown: A -> String)(as: A -> (AgentType, String)): Tool[A] =
+  def delegating[A](spec: ToolSpec[A], shown: A -> String)(as: A -> Delegate): Tool[A] =
     new Tool(
       spec,
       Gate.Free,

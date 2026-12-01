@@ -11,11 +11,12 @@ import scala.util.control.NonFatal
 
 import grit.core.clock.Clock
 import grit.core.durable.Durable
-import grit.core.id.{AgentType, PluginName, SourceId, TurnRef, WorkflowId}
+import grit.core.id.{AgentType, ConversationId, PluginName, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.occasion.Occasion
+import grit.core.place.WorkName
 import grit.core.plugin.Plugin
 import grit.core.speech.Reach
 import grit.core.spend.Budget
@@ -141,6 +142,13 @@ final class Rehearsing private (
       classification: Label,
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] =
+    Left(InboxError.Invalid("a rehearsal reviews no run"))
+
+  /** Always `Invalid`: a rehearsal reviews no run, so no run's child is read either. */
+  def child(
+      conversation: ConversationId,
+      name: WorkName
+  ): Either[InboxError, Option[SpawnInbox.Child]] =
     Left(InboxError.Invalid("a rehearsal reviews no run"))
 
   /** Always `None`: its runner runs a turn a body started only after that body returns, so no

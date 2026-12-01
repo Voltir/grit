@@ -8,11 +8,11 @@ import grit.core.agent.{BranchState, Subagents}
 import grit.core.durable.{Flows, InMemoryDurable, StepName}
 import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
 import grit.core.flow.{Tainted, Trusted}
-import grit.core.id.{AgentType, CallSlot, PrincipalId, SourceId, TurnRef}
+import grit.core.id.{AgentType, CallSlot, ConversationId, PrincipalId, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
 import grit.core.inbox.{InMemoryInbox, InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, Message, SpendCap}
-import grit.core.place.Place
+import grit.core.place.{Place, WorkName}
 import grit.core.store.{Origin, StoreError, Tx, WentOn}
 import grit.core.tool.Retry
 import grit.core.visibility.{
@@ -75,7 +75,8 @@ object SpawningTests extends TestSuite {
     * made, each ending child ringing with what `ringing` makes of its outcome (its ending's word,
     * as a child's turn rings), and the first read of a child's end dying when `crashAtEnded`;
     * when `endsLate`, every read of a child's end finds it running, as its workflow's status does
-    * between its ring and its return; its edges serving a coding child in `hosts`.
+    * between its ring and its return; its edges serving a coding child in `hosts`; each next
+    * turn findings begin doing as `nexts` says, in the order they are begun, ringing its waiter.
     */
   private final class World(
       visibility: Visibility = Visibility.Shipped,
@@ -86,7 +87,8 @@ object SpawningTests extends TestSuite {
       endsLate: Boolean = false,
       subagents: Subagents = ok(Subagents.of(Vector(scholarType))),
       hosts: Set[grit.core.place.Repository] = Set.empty,
-      branch: Option[BranchState] = None
+      branch: Option[BranchState] = None,
+      nexts: Vector[Does] = Vector.empty
   ) {
 
     /** The requests grit's branch calls go to: one answered with `branch` for each child that
@@ -150,7 +152,26 @@ object SpawningTests extends TestSuite {
           classification: Label,
           waiter: Option[TurnRef]
       ): Either[InboxError, NextTurn] =
-        inbox.reviewed(run, findings, by, believed, classification, waiter)
+        inbox.reviewed(run, findings, by, believed, classification, waiter).map {
+          case next @ NextTurn.Started(t) =>
+            if (!made.contains(t)) {
+              val does = nexts.lift(made.count(_.conversationId == t.conversationId) - 1)
+              made = made :+ t
+              (does, waiter) match {
+                case (Some(Does.Ends(reply, outcome, usd)), Some(w)) =>
+                  inbox.charge(t, usd)
+                  inbox.finish(t, reply.map(Message.said(_, "m")), outcome)
+                  durable.send(w.workflowId, SpawnInbox.topic(t), ringing(outcome))
+                case _ => ()
+              }
+            }
+            next
+          case other => other
+        }
+      def child(
+          conversation: ConversationId,
+          name: WorkName
+      ): Either[InboxError, Option[SpawnInbox.Child]] = inbox.child(conversation, name)
       def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
         if (crashing) { crashing = false; throw new InMemoryDurable.Crash }
         else if (endsLate) Right(None)
@@ -249,12 +270,35 @@ object SpawningTests extends TestSuite {
         )
         .mkString("\n")
 
+    /** What `review` comes to, run in its parent's workflow. */
+    def review(r: Spawning.Review): String =
+      durable.run(r.parent.turn.workflowId) { _ =>
+        shown(
+          Flows
+            .run(reviewing, SpawnEnv(spawns, subagents, inbox.conversations, hosts, branchCalls), r)
+            .merge
+        )
+      }
+
     /** The steps `parent`'s workflow recorded, the runtime's own left out. */
     def recorded(parent: TurnRef): Vector[String] =
       durable.recordedSteps(parent.workflowId).filterNot(_.startsWith("DBOS."))
   }
 
   private val spawning = Spawning.spawn(steps, identity)
+
+  private val reviewing = {
+    def key(r: Spawning.Review): String = s"${r.call.round}:${r.call.index}"
+    Spawning.review(
+      ReviewSteps[Spawning.Review](
+        StepName.keyed[Spawning.Review]("narrow")(key),
+        StepName.keyed[Spawning.Review]("next")(key),
+        StepName.keyed[Spawning.Review]("await")(key),
+        StepName.keyed[Spawning.Review]("read")(key)
+      ),
+      identity
+    )
+  }
 
   private def acting(turn: TurnRef, allowance: Allowance = Allowance.Admitted): Acting =
     Acting(turn, ActsFor.Asker, allowance, Gates.Asker(1.minute), Integrity.Authority)
@@ -434,6 +478,43 @@ object SpawningTests extends TestSuite {
       (w.spawn(request(turn)), w.recorded(turn)) ==> (
         Vector("Replied(c2, Found it.@member, Exact(0.01))"),
         Vector("narrow:0:0", "spawn:0:0", "ended:0:0", "read:0:0")
+      )
+    }
+
+    test("a ring whose word is not an ending fails the call at once") {
+      val w = new World(
+        does = Vector(replied("Found it.")),
+        nexts = Vector(replied("Fixed it.")),
+        ringing = _ => "rang"
+      )
+      val first = w.parent("rung-review")
+      val _ = w.spawn(request(first))
+      val second = w.inbox
+        .ingest(
+          Origin.Task("rung-review", "parent"),
+          SourceId("p2"),
+          Message.User("now"),
+          ana,
+          None
+        )
+        .fold(e => throw new java.lang.AssertionError(e), identity)
+      val review = for {
+        spawnedAt <- CallSlot.of(first, 0, 0)
+        at <- CallSlot.of(second, 0, 0)
+        findings <- WentOn.Findings.of("Cite the year.").toOption
+        r <- Spawning.Review.of(
+          at,
+          acting(second),
+          Spawning.named(spawnedAt),
+          findings,
+          Integrity.Member,
+          None
+        )
+      } yield r
+      val run = w.made.headOption.map(_.conversationId)
+      (review.map(w.review), w.recorded(second)) ==> (
+        run.map(c => s"Failed($c, its ring named no ending)"),
+        Vector("narrow:0:0", "next:0:0")
       )
     }
 

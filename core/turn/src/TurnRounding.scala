@@ -3,7 +3,7 @@ package grit.turn
 import java.time.Instant
 
 import grit.act.phase.Gated as CallGate
-import grit.act.phase.{Asking, Calling, Shaped, Shaping, SpawnEnv}
+import grit.act.phase.{Asking, Calling, Shaped, Shaping, SpawnEnv, Spawning}
 import grit.core.act.{Allowance, Delegated, Extraction, Posed}
 import grit.core.approval.Approval
 import grit.core.context.{CarriedWindow, Window}
@@ -15,7 +15,7 @@ import grit.core.model.{Pinned, StrictSchemas}
 import grit.core.place.Place
 import grit.core.provider.ModelRequest
 import grit.core.store.{Entry, Jot, Keeps, Origin, Payload, Reads, StoreError, Tx}
-import grit.core.tool.{Bound, Outcome, Repairs, ToolSet, Toolbox}
+import grit.core.tool.{Bound, Delegate, Outcome, Repairs, ToolSet, Toolbox}
 import grit.core.visibility.{Integrity, Subject}
 
 import TurnLoop.{Pending, Round}
@@ -165,11 +165,15 @@ private[turn] final class Rounding[C^](
       came: Delegated
   ): Either[TurnFailure, TurnTools.Settled] = {
     val call = asked.call
+    val outcome = asked.asked match {
+      case Delegate.Start(agent, _) => Delegated.said(agent, Spawning.named(call.slot.call), came)
+      case Delegate.Review(run, _) => Delegated.continued(run, came)
+    }
     settling.answer(
       call.slot,
       call.id,
-      TurnDelegate.shown(asked.agent),
-      Delegated.said(asked.agent, came),
+      TurnDelegate.shown(asked.asked),
+      outcome,
       TurnTools.Answered.Grit(TurnDelegate.believed(came, call.at.level)),
       now()
     )

@@ -102,6 +102,8 @@ object TurnSpawnTests extends TestSuite {
           classification: Label,
           waiter: Option[grit.core.id.TurnRef]
       ) = inbox.reviewed(run, findings, by, believed, classification, waiter)
+      def child(conversation: grit.core.id.ConversationId, name: grit.core.place.WorkName) =
+        inbox.child(conversation, name)
       def ended(child: grit.core.id.TurnRef) = inbox.ended(child)
       def reply(child: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.reply(child)
       def spent(turn: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.spent(turn)

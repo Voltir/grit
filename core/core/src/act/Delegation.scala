@@ -110,7 +110,8 @@ object Delegation {
       case _ => Left(Refused.Unlisted(check))
     }
 
-  private def below(as: Subagent, believed: Integrity): Either[Refused, Unit] =
+  /** Why a run of `as` may not be briefed at `believed`: its type requires more. */
+  def below(as: Subagent, believed: Integrity): Either[Refused, Unit] =
     Either.cond(believed.dominates(as.requires), (), Refused.Below(as.requires, believed))
 
   private def working(tools: Subagent.Tools, served: Set[Repository]): Either[Refused, Unit] =

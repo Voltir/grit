@@ -1,6 +1,6 @@
 # 0058. A task longer than one window goes on in turns rooted on grit's own continuation note, started by the edge that drives it
 
-Status: accepted (2026-11-05); revised (2026-11-10, 2026-11-26)
+Status: accepted (2026-11-05); revised (2026-11-10, 2026-11-26, 2026-12-01)
 
 Context: a turn at its limit ends, its last calls told so, and the next turn draws a
 boundary (ADR 0052). A task longer than one window (an hour of coding in `grit work`) needs a
@@ -71,6 +71,14 @@ Decision:
   (`AssemblyRequest.task`), and no assembler draws or finds it, so it stays in view, cached,
   however many turns the tail drops. To the turn's gate it is an own entry, hidden as its stub
   like any other.
+
+Revised (2026-12-01): a next turn is begun by findings too, not only by the driving edge. A
+reviewer's findings (`WentOn.Findings`) begin a run's next turn through
+`SpawnInbox.reviewed`, written through the account that wrote its spawn note, with the turn
+that sent them named as its waiter, rung once it ends. They are sent by an edge
+(`delegate_findings`) or by a move: a parent turn's `delegate` call naming a run its
+conversation spawned (ADR 0068). A run takes at most `SpawnInbox.Turns` turns however they
+were begun.
 
 Consequences: a new driver (a Slack thread) sets its own policy for going on, over the same
 note and inbox. The note's words are code, so changing them changes no stored row. Enforced by

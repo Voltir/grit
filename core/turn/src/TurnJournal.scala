@@ -23,12 +23,12 @@ import grit.core.id.{
 import grit.core.message.{Message, SpendCap, Tokens}
 import grit.core.model.{CatalogJson, Grade, TurnProfileId}
 import grit.core.period.Probability
-import grit.core.place.{Place, Service}
+import grit.core.place.{Place, Service, WorkName}
 import grit.core.prompt.FragmentId
 import grit.core.recipe.{Briefing, ServiceOffer}
 import grit.core.speech.{Outcome, SpeechJson, Venue}
-import grit.core.store.{Nearby, Payload, PayloadJson}
-import grit.core.tool.{ToolName, ToolSetId}
+import grit.core.store.{Nearby, Payload, PayloadJson, WentOn}
+import grit.core.tool.{Delegate, ToolName, ToolSetId}
 import grit.core.triage.{GateJson, Tags, TagsJson, Weighing}
 import grit.core.visibility.{Integrity, Label}
 import grit.std.either.Traversal.sequence
@@ -411,8 +411,10 @@ private[turn] object TurnJournal {
         "asks" -> asks,
         "place" -> place.fold[ujson.Value](ujson.Null)(p => ujson.Str(p.written))
       )
-    case TurnTools.Kind.Delegating(agent, task) =>
+    case TurnTools.Kind.Delegating(Delegate.Start(agent, task)) =>
       ujson.Obj("delegating" -> AgentType.value(agent), "task" -> task)
+    case TurnTools.Kind.Delegating(Delegate.Review(run, findings)) =>
+      ujson.Obj("review" -> WorkName.value(run), "findings" -> findings.text)
   }
 
   private def readKind(v: ujson.Value): Either[String, TurnTools.Kind] = v match {
@@ -424,7 +426,14 @@ private[turn] object TurnJournal {
         name <- o.get("delegating").flatMap(_.strOpt).toRight("kind: no agent")
         agent <- AgentType.of(name).left.map(e => s"kind: $e")
         task <- o.get("task").flatMap(_.strOpt).toRight("kind: no task")
-      } yield TurnTools.Kind.Delegating(agent, task)
+      } yield TurnTools.Kind.Delegating(Delegate.Start(agent, task))
+    case ujson.Obj(o) if o.contains("review") =>
+      for {
+        name <- o.get("review").flatMap(_.strOpt).toRight("kind: no run")
+        run <- WorkName.of(name).left.map(e => s"kind: $e")
+        text <- o.get("findings").flatMap(_.strOpt).toRight("kind: no findings")
+        findings <- WentOn.Findings.of(text).left.map(e => s"kind: $e")
+      } yield TurnTools.Kind.Delegating(Delegate.Review(run, findings))
     case ujson.Obj(o) =>
       for {
         name <- o.get("hosted").flatMap(_.strOpt).toRight("kind: no hosted tool")

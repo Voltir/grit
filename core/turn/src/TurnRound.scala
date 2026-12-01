@@ -5,16 +5,16 @@ import java.time.Instant
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.DurationConverters.ScalaDurationOps
 
-import grit.act.phase.{Calling, SpawnEnv, SpawnSteps, Spawning}
+import grit.act.phase.{Calling, ReviewSteps, SpawnEnv, SpawnSteps, Spawning}
 import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Extraction, Gates}
 import grit.core.approval.Approval
 import grit.core.durable.{Flow, Observed, Step, StepName}
 import grit.core.edge.Permit
-import grit.core.id.{AgentType, EntryId, ToolCallId, TurnRef}
+import grit.core.id.{EntryId, ToolCallId, TurnRef}
 import grit.core.message.Message
 import grit.core.place.Place
 import grit.core.store.{EntryStore, Tx}
-import grit.core.tool.{Bound, ToolName}
+import grit.core.tool.{Bound, Delegate, ToolName}
 import grit.core.visibility.{Integrity, Subject}
 
 import TurnLoop.{Next, Pending, Round}
@@ -217,14 +217,14 @@ private[turn] object TurnRound {
       */
     def routing: Either[Either[Call, Delegation], Either[Call, Hosting]] = kind match {
       case Kind.Refused | Kind.Free => Left(Left(this))
-      case Kind.Delegating(agent, task) => Left(Right(Delegation(this, agent, task)))
+      case Kind.Delegating(asked) => Left(Right(Delegation(this, asked)))
       case Kind.Gated => Right(Left(this))
       case Kind.Hosted(tool, asks, place) => Right(Right(Hosting(this, tool, asks, place)))
     }
   }
 
-  /** `call`, which hands `task` to a child of the type `agent`. */
-  final case class Delegation(call: Call, agent: AgentType, task: String) extends OfCall {
+  /** `call`, whose `asked` is a run started or findings sent back to one. */
+  final case class Delegation(call: Call, asked: Delegate) extends OfCall {
     def slot: Slot = call.slot
   }
 
@@ -270,6 +270,17 @@ private[turn] object TurnRound {
       StepName.keyed[OfCall]("call")(c => Step.Read(n(c), j(c)).key)
     )
 
+    /** The steps of a call that sends findings back to a run ([[Spawning.review]]):
+      * `call:n:j:narrow`, `call:n:j:next`, `call:n:j:await` (a label never recorded) and
+      * `call:n:j:read`.
+      */
+    def reviewing[I <: OfCall]: ReviewSteps[I] = ReviewSteps[I](
+      StepName.keyed[OfCall]("call")(c => Step.Narrow(n(c), j(c)).key),
+      StepName.keyed[OfCall]("call")(c => Step.Next(n(c), j(c)).key),
+      StepName.keyed[OfCall]("call")(c => Step.Await(n(c), j(c)).key),
+      StepName.keyed[OfCall]("call")(c => Step.Read(n(c), j(c)).key)
+    )
+
     /** A step of the loop, by its round `round` and, for one of a call, the call's `index`. */
     enum Step {
       case Ask(round: Int)
@@ -284,6 +295,7 @@ private[turn] object TurnRound {
       case Abandon(round: Int, index: Int)
       case Narrow(round: Int, index: Int)
       case Spawn(round: Int, index: Int)
+      case Next(round: Int, index: Int)
       case Await(round: Int, index: Int)
       case Ended(round: Int, index: Int)
       case Read(round: Int, index: Int)
@@ -311,6 +323,7 @@ private[turn] object TurnRound {
         case Abandon(n, j) => s"$n:$j:abandon"
         case Narrow(n, j) => s"$n:$j:narrow"
         case Spawn(n, j) => s"$n:$j:spawn"
+        case Next(n, j) => s"$n:$j:next"
         case Await(n, j) => s"$n:$j:await"
         case Ended(n, j) => s"$n:$j:ended"
         case Read(n, j) => s"$n:$j:read"
@@ -338,6 +351,7 @@ private[turn] object TurnRound {
               case "abandon" => Some(Abandon(n, j))
               case "narrow" => Some(Narrow(n, j))
               case "spawn" => Some(Spawn(n, j))
+              case "next" => Some(Next(n, j))
               case "await" => Some(Await(n, j))
               case "ended" => Some(Ended(n, j))
               case "read" => Some(Read(n, j))
@@ -646,38 +660,74 @@ private[turn] object TurnRound {
     routed.decided((c, settled) => stalling(c.at)(settled.map(_ => ())))
   }
 
-  /** A call that hands its task to a child: its child spawned and waited for as
-    * [[Spawning.spawn]] says, by its parent acting for the turn's asker, admitted, at the turn's
+  /** A call that hands its task to a child, or sends findings back to one: its child spawned and
+    * waited for as [[Spawning.spawn]] says, or its run given findings and waited for as
+    * [[Spawning.review]] says, by its parent acting for the turn's asker, admitted, at the turn's
     * gates and believed at the turn's level, its brief believed so too and read within the
     * turn's route; then what it came to answered in `call:n:j`.
     */
   private def delegating: Flow[Env, Delegation, Nothing, Either[TurnFailure, Settled]] = {
-    val requested = Flow.fromEither[Delegation, Either[TurnFailure, Settled], Requested](d =>
-      requestOf(d).map(Requested(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
-    )
     val answered = Step[Env, Came, Either[TurnFailure, Settled]](Names.call)(r =>
-      c => r.delegated(c.asked.delegation, c.came)
+      c => r.delegated(c.asked, c.came)
     )
     val spawned = Spawning
       .spawn[Requested](Names.spawning[Requested], _.request)
       .over[Env](r => r.spawning)
       .keeping
-      .map(Came(_, _))
-    Flow
-      .attempt(requested.andThen(spawned).andThen(Flow.step(answered)))
-      .map(_.merge)
+      .map((r, came) => Came(r.delegation, came))
+    val reviewed = Spawning
+      .review[Reviewing](Names.reviewing[Reviewing], _.review)
+      .over[Env](r => r.spawning)
+      .keeping
+      .map((r, came) => Came(r.delegation, came))
+    val requested = Flow.fromEither[Delegation, Either[TurnFailure, Settled], Requested](d =>
+      requestOf(d).map(Requested(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
+    )
+    val found = Flow.fromEither[Delegation, Either[TurnFailure, Settled], Reviewing](d =>
+      reviewOf(d).map(Reviewing(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
+    )
+    val start = Flow.attempt(requested.andThen(spawned).andThen(Flow.step(answered))).map(_.merge)
+    val onward = Flow.attempt(found.andThen(reviewed).andThen(Flow.step(answered))).map(_.merge)
+    Flow.branch((d: Delegation) =>
+      d.asked match {
+        case _: Delegate.Start => Left(d)
+        case _: Delegate.Review => Right(d)
+      }
+    )(start, onward)
   }
 
-  /** `d`'s request; `None` only when its slot is not of its turn, which a slot made of the
-    * turn's own ref never is.
+  /** `d`'s request, when it starts a run; `None` only when its slot is not of its turn, which a
+    * slot made of the turn's own ref never is, or when it reviews one.
     */
-  private def requestOf(d: Delegation): Option[Spawning.Request] = {
-    val (at, l) = (d.call.at, d.call.at.looping)
-    val parent = Acting(l.turn, ActsFor.Asker, Allowance.Admitted, l.gates, at.level)
-    Spawning.Request.of(d.slot.call, parent, d.agent, d.task, at.level, l.routed.bound)
+  private def requestOf(d: Delegation): Option[Spawning.Request] = d.asked match {
+    case Delegate.Start(agent, task) =>
+      val (at, l) = (d.call.at, d.call.at.looping)
+      Spawning.Request.of(
+        d.slot.call,
+        acting(at, l),
+        agent,
+        task,
+        at.level,
+        l.routed.bound
+      )
+    case _: Delegate.Review => None
   }
 
-  /** Why a call that spawns is failed when its request cannot be made. */
+  /** `d`'s review, when it sends findings back to a run; `None` when it starts one, or its slot
+    * is not of its turn.
+    */
+  private def reviewOf(d: Delegation): Option[Spawning.Review] = d.asked match {
+    case Delegate.Review(run, findings) =>
+      val (at, l) = (d.call.at, d.call.at.looping)
+      Spawning.Review.of(d.slot.call, acting(at, l), run, findings, at.level, l.routed.bound)
+    case _: Delegate.Start => None
+  }
+
+  /** The acting of a turn's call at `at`, in its loop `l`. */
+  private def acting(at: Progress, l: Looping): Acting =
+    Acting(l.turn, ActsFor.Asker, Allowance.Admitted, l.gates, at.level)
+
+  /** Why a call that spawns or reviews is failed when its request cannot be made. */
   private val Unrequested: String = "a spawn's call is not of its own turn"
 
   /** `delegation`'s call, asked of a child as `request`. */
@@ -686,8 +736,14 @@ private[turn] object TurnRound {
     def slot: Slot = delegation.slot
   }
 
-  /** What `asked`'s child came to. */
-  private final case class Came(asked: Requested, came: Delegated) extends OfCall {
+  /** `delegation`'s call, asked of a run as `review`. */
+  private final case class Reviewing(delegation: Delegation, review: Spawning.Review)
+      extends OfCall {
+    def slot: Slot = delegation.slot
+  }
+
+  /** What `asked`'s run came to. */
+  private final case class Came(asked: Delegation, came: Delegated) extends OfCall {
     def slot: Slot = asked.slot
   }
 

@@ -70,12 +70,36 @@ object Delegated {
   def said(agent: AgentType, came: Delegated): Outcome =
     told(s"The ${AgentType.value(agent)} run", came, None)
 
+  /** [[said]] of a run a turn spawned, named `run` once it was made: the name findings are sent
+    * back to it by.
+    */
+  def said(agent: AgentType, run: WorkName, came: Delegated): Outcome = came match {
+    case Replied(_, _, _, _) | Limited(_, _, _, _) | Waiting(_, _) | Unanswered(_) | Unread(_) |
+        Failed(_, _) =>
+      told(s"The ${AgentType.value(agent)} run ${WorkName.value(run)}", came, None)
+    case Refused(_) | OverLimit(_) | Unspawned(_) | OverDailyCap => said(agent, came)
+  }
+
   /** [[said]] as a status of `run` reads it: the run named `<repository>/<run>` rather than by
     * its type; `Unspawned` saying there is no such run to report, and `Failed` naming the
     * branch its work would be on.
     */
   def said(run: Origin.Work, came: Delegated): Outcome =
     told(s"The run ${written(run)}", came, Some(run))
+
+  /** What a caller is told of findings it sent back to the run `name`: what [[said]] tells of
+    * `came`, naming that run; a run still working, or one that has had its turns, is told so.
+    */
+  def continued(name: WorkName, came: Delegated): Outcome = {
+    val run = s"The run ${WorkName.value(name)}"
+    came match {
+      // What `reviewed` answered: its newest turn still runs, or it takes no next one.
+      case Unanswered(_) =>
+        Outcome.Failed(s"$run is still working; send findings once it has replied.")
+      case OverLimit(turns) => Outcome.Failed(s"$run has had its $turns turns; it takes no more.")
+      case other => told(run, other, None)
+    }
+  }
 
   /** A coding type as a tool that starts its runs lists it: `<agent>: writes code in the
     * repository <name>`.

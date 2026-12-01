@@ -1,8 +1,10 @@
 package grit.app.main
 
+import grit.act.phase.Spawning
 import grit.core.agent.{Subagent, SubagentFixtures, Subagents}
-import grit.core.id.ToolCallId
+import grit.core.id.{CallSlot, ToolCallId}
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.place.WorkName
 import grit.core.provider.{Delta, ModelRequest, Provider, ProviderError}
 import grit.core.store.Payload
 import grit.core.visibility.{Integrity, Subject}
@@ -93,8 +95,11 @@ object DelegateLiveTests extends TestSuite {
         val results = right(engine.db.read(Subject.Turn(turn))(engine.entries.ofTurn(turn)))
           .map(_.payload)
           .collect { case Payload.Result(r, _) => r.content }
-        // The stub prices nothing, so the reply says no spend.
-        results ==> Vector("The scholar run replied:\n<reply>\nFound it.\n</reply>")
+        // The stub prices nothing, so the reply says no spend; the run is named for its call.
+        val run = CallSlot.of(turn, 0, 0).map(Spawning.named).map(WorkName.value)
+        results ==> run.toVector.map(r =>
+          s"The scholar run $r replied:\n<reply>\nFound it.\n</reply>"
+        )
       } finally engine.close()
     }
   }

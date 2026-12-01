@@ -89,8 +89,9 @@ object TurnReadTests extends TestSuite {
   // A round's send to its workspace, or to a service it reaches (`call:0:send:service:x`).
   private val Sent = "(call:\\d+):send(?::.+)?".r
   private val Answered = "(call:\\d+):(\\d+)".r
-  // A child made, or its end read after a wait passed: the parent waits for its ring.
-  private val Spawned = "(call:\\d+:\\d+):(?:spawn|ended)".r
+  // A child made, its end read after a wait passed, or its next turn begun: the parent waits
+  // for its ring.
+  private val Spawned = "(call:\\d+:\\d+):(?:spawn|ended|next)".r
 
   /** The name a reader gives `names(k)`: its own, or for a wait's record, by the step before
     * the wait: after a person is asked to approve, its `wait`; after a dispatch or a send, the

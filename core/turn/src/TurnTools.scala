@@ -4,7 +4,7 @@ import java.time.Instant
 
 import grit.core.approval.Approval
 import grit.core.flow.Mint
-import grit.core.id.{AgentType, CallSlot, EntryId, EntrySeq, ToolCallId, TurnRef, WorkflowId}
+import grit.core.id.{CallSlot, EntryId, EntrySeq, ToolCallId, TurnRef, WorkflowId}
 import grit.core.message.Message
 import grit.core.place.Place
 import grit.core.session.Event.Unrecorded
@@ -20,7 +20,7 @@ import grit.core.store.{
   StoreError,
   Tx
 }
-import grit.core.tool.{Bound, Outcome, Repairs, ToolName, Toolbox}
+import grit.core.tool.{Bound, Delegate, Outcome, Repairs, ToolName, Toolbox}
 import grit.core.visibility.{Integrity, Subject, Visibility}
 
 import TurnLoop.{Pending, Round}
@@ -95,12 +95,12 @@ object TurnTools {
       */
     case Hosted(tool: ToolName, asks: Boolean, place: Option[Place])
 
-    /** Run as a child turn of the type `agent`, briefed `task`, through its own steps
-      * ([[grit.act.phase.Spawning]]): what its call bound to ([[Bound.Delegating]]), kept as
+    /** Run as one of a run's steps of its own ([[grit.act.phase.Spawning]]): a child started, or
+      * findings sent back to one, through what its call bound to ([[Bound.Delegating]]), kept as
       * the round read it, since a spawn's request is made on the wire, never by reading the
       * call again.
       */
-    case Delegating(agent: AgentType, task: String)
+    case Delegating(asked: Delegate)
   }
 
   object Kind {
@@ -114,7 +114,7 @@ object TurnTools {
       case Right(_: Bound.Free) | Right(_: Bound.Keeping) => Free
       case Right(_: Bound.Gated) => Gated
       case Right(h: Bound.Hosted) => Hosted(h.tool, h.ask.nonEmpty, placeOf(h.tool))
-      case Right(d: Bound.Delegating) => Delegating(d.agent, d.task)
+      case Right(d: Bound.Delegating) => Delegating(d.asked)
     }
   }
 

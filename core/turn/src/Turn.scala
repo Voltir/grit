@@ -144,13 +144,17 @@ object Turn {
       */
     val Wait: String = "call:wait"
 
-    /** The family of `call:n:j:narrow`, a call that hands its task to a child: its parent's
-      * transaction deciding whether the child may be made ([[grit.act.phase.Spawning]]).
+    /** The family of `call:n:j:narrow`, a call that hands its task to a child, or sends
+      * findings back to one: its parent's transaction deciding whether the child may be made,
+      * or reading what the findings are refused above ([[grit.act.phase.Spawning]]).
       */
     val Narrow: String = "call:narrow"
 
     /** The family of `call:n:j:spawn`, that call's child recorded and started. */
     val Spawn: String = "call:spawn"
+
+    /** The family of `call:n:j:next`, that call's findings begun as its run's next turn. */
+    val Next: String = "call:next"
 
     /** The family of `call:n:j:await`, that call's wait for its child's ring: not a step the
       * turn records, but DBOS's [[StepRecord.Received]], which [[named]] gives this name.
@@ -195,6 +199,7 @@ object Turn {
         case Some(Loop.Abandon(_, _)) => Some(Abandon)
         case Some(Loop.Narrow(_, _)) => Some(Narrow)
         case Some(Loop.Spawn(_, _)) => Some(Spawn)
+        case Some(Loop.Next(_, _)) => Some(Next)
         case Some(Loop.Await(_, _)) => Some(Await)
         case Some(Loop.Ended(_, _)) => Some(Ended)
         case Some(Loop.Read(_, _)) => Some(Read)
@@ -203,8 +208,8 @@ object Turn {
 
     /** The names of `recorded`, the steps a turn recorded in order, as a watcher is shown
       * them: a [[StepRecord.Received]] that ends the wait after `call:n:j:approve` is
-      * `call:n:j:wait`, and one after `call:n:j:spawn` or `call:n:j:ended`, `call:n:j:await`;
-      * every other name is as recorded.
+      * `call:n:j:wait`, and one after `call:n:j:spawn`, `call:n:j:ended` or `call:n:j:next`, or
+      * after another such wait, `call:n:j:await`; every other name is as recorded.
       */
     def named(recorded: Vector[String]): Vector[String] =
       recorded
@@ -214,7 +219,11 @@ object Turn {
               case (Some(ask: Loop.Approve), _) =>
                 (out :+ name, Some(Loop.Wait(ask.round, ask.index)))
               case (Some(Loop.Spawn(n, j)), _) => (out :+ name, Some(Loop.Await(n, j)))
+              case (Some(Loop.Next(n, j)), _) => (out :+ name, Some(Loop.Await(n, j)))
               case (Some(Loop.Ended(n, j)), _) => (out :+ name, Some(Loop.Await(n, j)))
+              // A review waits again at once when a wait lapses: its next one is the same await.
+              case (_, Some(wait: Loop.Await)) if name == StepRecord.Received =>
+                (out :+ wait.name, Some(wait))
               case (_, Some(wait)) if name == StepRecord.Received => (out :+ wait.name, None)
               case _ if family(name).nonEmpty => (out :+ name, None)
               case _ => (out :+ name, waits)

@@ -24,7 +24,7 @@ import grit.core.identity.{Account, Membership, Principal, TestAccounts}
 import grit.core.job.{InFlight, InMemorySchedules, LastRun, Slot, Starting}
 import grit.core.message.{AssistantBlock, Cost, Message, SpendCap, Tokens, Usage}
 import grit.core.occasion.{Occasion, OccasionKey}
-import grit.core.place.Place
+import grit.core.place.{Place, WorkName}
 import grit.core.speech.{InMemorySpeechStore, Reach}
 import grit.core.spend.Budget
 import grit.core.store.{
@@ -849,6 +849,39 @@ final class InMemoryInbox(
       case Payload.Continuation(_, _, reason, _, _) => reason == findings
       case _ => false
     })
+
+  /** The child a turn of `conversation` spawned, named `name`, as [[SpawnInbox.child]] reads it:
+    * the conversation whose origin is that spawn, its spawn note's type, cap and writer, and its
+    * newest turn.
+    */
+  def child(
+      conversation: ConversationId,
+      name: WorkName
+  ): Either[InboxError, Option[SpawnInbox.Child]] =
+    if (down) unavailable
+    else
+      inTx {
+        conversations.all
+          .find(_.origin match {
+            case Origin.Spawned(parent, spawned, _) =>
+              parent.conversationId == conversation && spawned == name
+            case _ => false
+          })
+          .fold[Either[StoreError, Option[SpawnInbox.Child]]](Right(None))(c =>
+            for {
+              note <- entries.at(c.id, Vector(EntrySeq.First)).map(_.headOption)
+              newest <- newestOf(c.id)
+            } yield (note, newest) match {
+              case (Some(n), Some(turn)) =>
+                (n.payload, principals.author(n.id)) match {
+                  case (Payload.Spawn(agent, _, cap, _), Some(by)) =>
+                    Some(SpawnInbox.Child(turn, agent, cap, by))
+                  case _ => None
+                }
+              case _ => None
+            }
+          )
+      }.left.map(InboxError.stored)
 
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
     if (down) unavailable else Right(finished.get(child).map(_.ending))

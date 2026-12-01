@@ -1,6 +1,6 @@
 # 0068. Turns and jobs act through moves, ask, call, keep and spawn, made under an acting value
 
-Status: accepted (2026-11-19)
+Status: accepted (2026-11-19); revised (2026-12-01)
 
 Context: the turn called models through `Provider` and edges' tools through `ToolRequest`, with
 spend, ADR 0031's label checks and approvals woven into its own steps. A job's run (ADR 0029)
@@ -60,6 +60,15 @@ Decision:
   for a plugin declaring no documents is refused.
 - **Every result carries a bound on its content's label**: for now, its actor's floor. A label
   below it is a declassification (ADR 0036's `Downgrade`).
+
+Revised (2026-12-01): `spawn` has a second use, a run's next turn begun by findings. A turn's
+`delegate` call gives an agent and a task, or a run its conversation spawned and findings
+(`grit.core.tool.Delegate`); the second is `Spawning.review`: what the parent's model has
+read, taken in its transaction (`call:n:j:narrow`); the run found by name among those this
+conversation spawned and its next turn begun, each in the inbox's own transaction, never
+inside the parent's (`call:n:j:next`); its ring awaited and its reply read as a spawn's are.
+The spawn note's writer is the account the next turn is written through: that this
+conversation spawned the run is what authorises it.
 
 Consequences: spend, attribution, label checks and gates are the same for every actor, and a
 model call or tool request made outside a move is a review finding. A classifier's calls are in

@@ -1164,6 +1164,16 @@ object RecordTurnHistories {
         )
         val _ = world.run(delegating(asked))
         recorded(durable, world.parent)
+      },
+      // A later turn of that parent whose delegate call sent findings back to its run, which
+      // replied in its next turn.
+      "reviewed-continued" -> {
+        import TurnDelegateTests.{answering, asked, delegating, reviewing}
+        val durable = new InMemoryDurable
+        val world = new TurnDelegateTests.Parenting(durable, answering("Found it.", "Fixed it."))
+        val _ = world.run(delegating(asked))
+        val run = world.named(world.parent)
+        recorded(durable, world.turn(delegating(reviewing(run, "Cite the year.")), "p2"))
       }
     )
   }

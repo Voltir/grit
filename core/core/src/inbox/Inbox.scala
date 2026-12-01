@@ -6,6 +6,7 @@ import grit.core.approval.Approval
 import grit.core.id.{
   AgentType,
   CallSlot,
+  ConversationId,
   EntryId,
   Href,
   PluginName,
@@ -20,6 +21,7 @@ import grit.core.identity.{Account, Principal}
 import grit.core.job.Slot
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.occasion.Occasion
+import grit.core.place.WorkName
 import grit.core.speech.Reach
 import grit.core.spend.{Budget, DailyCap, Day, Spend}
 import grit.core.store.{CheckoutState, Entry, Origin, Payload, StoreError, Tx, WentOn}
@@ -110,6 +112,14 @@ trait SpawnInbox extends caps.SharedCapability {
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn]
 
+  /** The child a turn of `conversation` spawned, named `name`; `None` when no turn of
+    * `conversation` spawned one of that name, or no account wrote its spawn note.
+    */
+  def child(
+      conversation: ConversationId,
+      name: WorkName
+  ): Either[InboxError, Option[SpawnInbox.Child]]
+
   /** How `child` ended, from its workflow alone; `None` until it has. Its reply is not read. */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]]
 
@@ -139,6 +149,11 @@ trait SpawnInbox extends caps.SharedCapability {
 }
 
 object SpawnInbox {
+
+  /** A child a turn of a conversation spawned: its newest turn, the type it runs as, the cap
+    * its spawn note holds, and the account its spawn note was written through.
+    */
+  final case class Child(turn: TurnRef, agent: AgentType, cap: SpendCap, by: Account)
 
   /** 3: the most turns a run is given, its first included. */
   val Turns: Int = 3

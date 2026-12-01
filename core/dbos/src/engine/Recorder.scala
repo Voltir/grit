@@ -15,9 +15,10 @@ import grit.core.id.{
   TurnSeq
 }
 import grit.core.identity.Account
-import grit.core.inbox.{InboundId, InboxError}
+import grit.core.inbox.{InboundId, InboxError, SpawnInbox}
 import grit.core.message.{Message, SpendCap}
 import grit.core.occasion.{Occasion, OccasionKey}
+import grit.core.place.WorkName
 import grit.core.speech.{Reach, SpeechStore}
 import grit.core.spend.{Budget, Spending}
 import grit.core.stitch.Opening
@@ -278,6 +279,48 @@ private[engine] final class Recorder(
         _.setString(1, ConversationId.value(conversation))
       )(_.getLong(1))
       .map(_.map(newest => TurnRef(conversation, TurnSeq(newest))))
+
+  /** The child a turn of `conversation` spawned, named `name`, as [[SpawnInbox.child]] reads it:
+    * the conversation whose origin is that spawn, its spawn note's type, cap and writer, and its
+    * newest turn.
+    */
+  private[engine] def child(
+      conversation: ConversationId,
+      name: WorkName
+  )(using Tx^): Either[StoreError, Option[SpawnInbox.Child]] =
+    spawnedBy(conversation, name).flatMap {
+      case None => Right(None)
+      case Some(id) =>
+        for {
+          note <- noteOf(id)
+          newest <- newestOf(id)
+        } yield (note, newest) match {
+          case (Recorder.Begun.Noted(note, cap, Some(by)), Some(turn)) =>
+            note.payload match {
+              case Payload.Spawn(agent, _, _, _) => Some(SpawnInbox.Child(turn, agent, cap, by))
+              case _ => None
+            }
+          case _ => None
+        }
+    }
+
+  /** The conversation a turn of `conversation` began as the spawn of `name`, by the name and
+    * parent its origin keeps; `None` when it began none. A spawned child's origin names its
+    * parent's turn, whose sequence its name hashes, so the name is unique within the parent.
+    */
+  private def spawnedBy(conversation: ConversationId, name: WorkName)(using
+      Tx^
+  ): Either[StoreError, Option[ConversationId]] =
+    SqlStatements
+      .one(
+        """SELECT id FROM grit.conversations
+          | WHERE origin @> jsonb_build_object(
+          |   'kind', 'spawned', 'conversation', ?::text, 'name', ?::text)""".stripMargin
+      )(ps => {
+        ps.setString(1, ConversationId.value(conversation))
+        ps.setString(2, WorkName.value(name))
+      })(_.getString(1))
+      .map(_.map(ConversationId(_)))
 
   /** The run of work `origin` names when its spawn note was written through `by`: its newest
     * turn and the cap its note holds; `None` for no such conversation, one begun otherwise, or

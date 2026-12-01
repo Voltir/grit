@@ -1283,6 +1283,41 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
+    test(
+      "child finds a spawned child by name in its parent's conversation, with its spawn note's writer, and None for another conversation's"
+    ) {
+      withInbox(Uncapped) { (inbox, store) =>
+        val here = Origin.Task("inbox", "spawned-found")
+        val there = Origin.Task("inbox", "spawned-found-elsewhere")
+        val ana = TestAccounts.account("task:ana-spawned-found")
+        val parent = inbox
+          .ingest(here, SourceId("p"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val other = inbox
+          .ingest(there, SourceId("p"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val name =
+          WorkName.of("s1-0-found").fold(e => throw new java.lang.AssertionError(e), identity)
+        val spawned = store.spawns
+          .spawned(
+            InboxContract.child(parent, "s1-0-found", here.room),
+            InboxContract.Coder,
+            "Fix the typo.",
+            InboxContract.Cap,
+            Integrity.Member,
+            Label.Public
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        (
+          store.spawns.child(parent.conversationId, name),
+          store.spawns.child(other.conversationId, name)
+        ) ==> (
+          Right(Some(SpawnInbox.Child(spawned, InboxContract.Coder, InboxContract.Cap, ana))),
+          Right(None)
+        )
+      }
+    }
+
     test("a spawned child's spend is what its own conversation's calls cost") {
       withInbox(Uncapped) { (inbox, store) =>
         val here = Origin.Task("inbox", "spawned-spend")

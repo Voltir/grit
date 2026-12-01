@@ -9,11 +9,12 @@ import scala.concurrent.duration.FiniteDuration
 import grit.core.clock.Clock
 import grit.core.durable.Durable
 import grit.core.host.{Machines, ProcessIdentity}
-import grit.core.id.{AgentType, PluginName, TurnRef, WorkflowId}
+import grit.core.id.{AgentType, ConversationId, PluginName, TurnRef, WorkflowId}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.occasion.Occasion
+import grit.core.place.WorkName
 import grit.core.spend.Budget
 import grit.core.store.{Origin, StoreError, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label, Visibility}
@@ -89,6 +90,13 @@ private[engine] abstract class Executing(
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] =
     sqlInbox.reviewed(run, findings, by, believed, classification, waiter)
+
+  /** [[grit.core.inbox.SpawnInbox.child]], through this executor's inbox. */
+  def child(
+      conversation: ConversationId,
+      name: WorkName
+  ): Either[InboxError, Option[SpawnInbox.Child]] =
+    sqlInbox.child(conversation, name)
 
   /** [[grit.core.inbox.SpawnInbox.ended]], through this executor's inbox. */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] = sqlInbox.ended(child)

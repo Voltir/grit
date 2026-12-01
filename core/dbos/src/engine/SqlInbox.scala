@@ -42,6 +42,7 @@ import grit.core.inbox.{
 import grit.core.job.{InFlight, LastRun, Slot, Starting}
 import grit.core.message.{AssistantBlock, Cost, Message, SpendCap}
 import grit.core.occasion.Occasion
+import grit.core.place.WorkName
 import grit.core.speech.{Reach, SpeechStore}
 import grit.core.spend.{Budget, Spending}
 import grit.core.stitch.Opening
@@ -418,6 +419,13 @@ final class SqlInbox(
                 .flatMap(turn => startTurn(turn).map(_ => NextTurn.Started(turn)))
           }
     }
+
+  /** [[Recorder.child]] in a transaction of its own at maintenance's clearance. */
+  def child(
+      conversation: ConversationId,
+      name: WorkName
+  ): Either[InboxError, Option[SpawnInbox.Child]] =
+    inTransaction(recorder.child(conversation, name))
 
   /** From the child's workflow status alone ([[outcome]]). */
   def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =

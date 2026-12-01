@@ -58,6 +58,7 @@ object TurnReplayTests extends TestSuite {
     Turn.Step.Abandon -> 64, // whether the wait was given up
     Turn.Step.Narrow -> 160, // whether the child may be made: its room, label and cap
     Turn.Step.Spawn -> 96, // the child made
+    Turn.Step.Next -> 128, // the run's next turn begun and its cap, or why not
     Turn.Step.Read -> 256, // the child's reply and spend
     "DBOS.recv" -> 64, // a person's answer, or an edge's ring
     "DBOS.sleep" -> 64, // when the wait ends
@@ -157,7 +158,9 @@ object TurnReplayTests extends TestSuite {
       // A spawned child's first turn, recorded before a turn took its type's settings.
       "spawned-untyped.json" -> reasoned,
       // A parent whose delegate call's child replied, recorded after both patches.
-      "delegated-replied.json" -> reasoned
+      "delegated-replied.json" -> reasoned,
+      // A later turn of that parent whose delegate call sent its run findings.
+      "reviewed-continued.json" -> reasoned
     )
   }
 
@@ -215,8 +218,16 @@ object TurnReplayTests extends TestSuite {
         )
         (replayed.isRight, world.results)
       }
+      // The name the recorded spawn gave its run: its parent's first call's.
+      val name = recorded
+        .flatMap(h => grit.core.id.TurnRef.fromWorkflowId(h.id))
+        .flatMap(grit.core.id.CallSlot.of(_, 0, 0))
+        .fold("none")(at => grit.core.place.WorkName.value(grit.act.phase.Spawning.named(at)))
       told ==> Some(
-        (true, Vector("The scholar run replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>"))
+        (
+          true,
+          Vector(s"The scholar run $name replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>")
+        )
       )
     }
 
@@ -396,7 +407,8 @@ object TurnReplayTests extends TestSuite {
         "room-carried-appended.json",
         "occasion.json",
         "spawned-untyped.json",
-        "delegated-replied.json"
+        "delegated-replied.json",
+        "reviewed-continued.json"
       )
       val failures = outputs.collect {
         case (file, InMemoryDurable.Outcome.Output(text))
