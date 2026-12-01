@@ -1,14 +1,17 @@
 package grit.models
 
-import java.time.{Instant, LocalDate}
+import java.time.{DayOfWeek, Instant, LocalDate, LocalTime}
 
+import grit.core.clock.SetClock
 import grit.core.message.{Message, Tokens}
 import grit.core.model.{
   Assignment,
   Catalog,
+  CatalogJson,
   CatalogVersion,
   Grade,
   Known,
+  Ladder,
   ModelId,
   ModelRef,
   NameRepair,
@@ -205,6 +208,64 @@ object CatalogModelsTests extends TestSuite {
         "Anthropic",
         "Refused(DEEPSEEK_API_KEY is not set, but the model catalog calls deepseek/deepseek-flash @ api.deepseek.com, which needs it)"
       )
+    }
+
+    test(
+      "the seed prices DeepSeek flash at DeepSeek's API by the hour, peak 01:00–04:00 and 06:00–10:00 UTC on weekdays and half at other hours; every seed profile's stored form reads back"
+    ) {
+      def rates(input: String, write: String, read: String, output: String) =
+        Rates
+          .of(BigDecimal(input), BigDecimal(write), BigDecimal(read), BigDecimal(output))
+          .fold(why => throw new java.lang.AssertionError(why), identity)
+      val weekdays = Set(
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY
+      )
+      val offR = rates("0.15", "0.15", "0.003", "0.6")
+      val flash = Pricing
+        .of(
+          rates("0.3", "0.3", "0.006", "1.2"),
+          Vector.empty,
+          Some(
+            Pricing.OffPeak(
+              Vector(
+                Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+                Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
+              ),
+              offR
+            )
+          )
+        )
+        .fold(why => throw new java.lang.AssertionError(why), identity)
+      val pin = ModelId
+        .of("deepseek/deepseek-flash")
+        .map(id =>
+          seed
+            .pinned(Ladder.one(Assignment(ModelRef(id, Some(Upstream.DeepSeekApi)), 8192, None)))
+            .first
+        )
+        .getOrElse(sys.error("deepseek/deepseek-flash"))
+      val asked = ModelRequest("s", Vector(Message.User("hi")))
+      val reply = new StubModels().provider(pin).complete(asked)
+      val over =
+        PricedByStart.over(new StubModels(), new SetClock(Instant.parse("2026-12-01T05:00:00Z")))
+      // The stub's reply costs nothing at any hour, so which provider serves the pin is asked too.
+      val served = over.provider(pin) match {
+        case _: PricedByStart => "priced by its start"
+        case _ => "its models' own"
+      }
+      seed
+        .profile(pinned("deepseek/deepseek-flash", "api.deepseek.com").assignment.ref)
+        .map(
+          _.pricing
+        ) ==> Some(Known.Of(flash, Source.Advertised(LocalDate.of(2026, 11, 30))))
+      seed.profiles.map(p => CatalogJson.readProfile(CatalogJson.writeProfile(p))) ==>
+        seed.profiles.map(Right(_))
+      (over.provider(pin).complete(asked).map(_.usage.costUsd), served) ==>
+        (reply.map(r => Some(Pricing.flat(offR).cost(r.usage))), "priced by its start")
     }
 
     test("the stub answers the turn's pin with its delayed provider, every other role's with one") {

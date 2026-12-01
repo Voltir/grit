@@ -34,7 +34,17 @@
       "contextLength": { "value": 1000000, "source": { "kind": "advertised", "on": "2026-11-30" } },
       "effectiveContext": { "value": 256000, "source": { "kind": "declared", "by": "nick", "on": "2026-12-01" } },
       "pricing": {
-        "value": { "first": { "input": 0.3, "write": 0.3, "read": 0.006, "output": 1.2 }, "steps": [] },
+        "value": {
+          "first": { "input": 0.3, "write": 0.3, "read": 0.006, "output": 1.2 },
+          "steps": [],
+          "offPeak": {
+            "peak": [
+              { "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "from": "01:00", "until": "04:00" },
+              { "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "from": "06:00", "until": "10:00" }
+            ],
+            "rates": { "input": 0.15, "write": 0.15, "read": 0.003, "output": 0.6 }
+          }
+        },
         "source": { "kind": "advertised", "on": "2026-11-30" }
       }
     },
