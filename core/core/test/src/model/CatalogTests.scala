@@ -313,6 +313,61 @@ object CatalogTests extends TestSuite {
       ) ==> (profileForm, Right(priced), pinForm, Right(t.turn.first))
     }
 
+    // DeepSeek flash's advertised rates, by the hour: its peak 01:00-04:00 and 06:00-10:00 UTC
+    // on weekdays, and half of every rate at any other hour. Written only for a price by the
+    // hour, so every other profile keeps its bytes.
+    test(
+      "stored form: a price by the hour, in its profile and its pin, reads back as written; a bad day or time is named by its path"
+    ) {
+      def rates(input: String, write: String, read: String, output: String): Rates =
+        Rates
+          .of(BigDecimal(input), BigDecimal(write), BigDecimal(read), BigDecimal(output))
+          .fold(why => throw new java.lang.AssertionError(why), identity)
+      val weekdays: Set[java.time.DayOfWeek] = Set(
+        java.time.DayOfWeek.MONDAY,
+        java.time.DayOfWeek.TUESDAY,
+        java.time.DayOfWeek.WEDNESDAY,
+        java.time.DayOfWeek.THURSDAY,
+        java.time.DayOfWeek.FRIDAY
+      )
+      val peaks: Vector[Pricing.Peak] = Vector(
+        Pricing.Peak(weekdays, java.time.LocalTime.of(1, 0), java.time.LocalTime.of(4, 0)),
+        Pricing.Peak(weekdays, java.time.LocalTime.of(6, 0), java.time.LocalTime.of(10, 0))
+      )
+      val hourly = Pricing
+        .of(
+          rates("0.3", "0.3", "0.006", "1.2"),
+          Vector.empty,
+          Some(Pricing.OffPeak(peaks, rates("0.15", "0.15", "0.003", "0.6")))
+        )
+        .fold(why => throw new java.lang.AssertionError(why), identity)
+      val byHour = ossProfile.copy(pricing = Known.Of(hourly, listed))
+      val form =
+        """{"first":{"input":0.3,"write":0.3,"read":0.006,"output":1.2},"steps":[],"offPeak":{""" +
+          """"peak":[{"days":["monday","tuesday","wednesday","thursday","friday"],"from":"01:00","until":"04:00"},""" +
+          """{"days":["monday","tuesday","wednesday","thursday","friday"],"from":"06:00","until":"10:00"}],""" +
+          """"rates":{"input":0.15,"write":0.15,"read":0.003,"output":0.6}}}"""
+      val t = Catalog
+        .of(policy.copy(summary = policy.turn, query = policy.turn), Vector(byHour))
+        .pin
+      val written = CatalogJson.writeProfile(byHour).render()
+      (
+        CatalogJson.writeProfile(byHour)("pricing")("value").render(),
+        CatalogJson.readProfile(ujson.read(written)),
+        CatalogJson.readTurn(ujson.read(CatalogJson.writeTurn(t).render())),
+        CatalogJson.readProfile(ujson.read(written.replace("01:00", "25:00"))),
+        CatalogJson.readProfile(ujson.read(written.replace("monday", "mon")))
+      ) ==> (
+        form,
+        Right(byHour),
+        Right(t),
+        Left("profile.pricing.value.offPeak.peak[0].from is not a time of day, as HH:MM"),
+        Left(
+          "profile.pricing.value.offPeak.peak[0].days[0] is not one of monday, tuesday, wednesday, thursday, friday, saturday, sunday"
+        )
+      )
+    }
+
     test(
       "stored form: a price rise declared billed is written in its profile and its pin and read back; one that ends turns is not written in its pin"
     ) {
