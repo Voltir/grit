@@ -1,6 +1,6 @@
 package grit.core.model
 
-import java.time.LocalDate
+import java.time.{DayOfWeek, LocalDate, LocalTime}
 
 import grit.core.message.Tokens
 
@@ -578,6 +578,58 @@ object CatalogTests extends TestSuite {
         Left("repairs[1] is not one of quoted-number, quoted-list, carried-parameter")
       CatalogJson.setting("speed", "fast") ==>
         Left("speed is not a setting: one of strict, replay, names, repairs, afterResult, guidance")
+    }
+
+    test(
+      "stored form: a price by the hour, in its profile and its pin, reads back as written; a bad day or time is named by its path"
+    ) {
+      def rates(input: String, write: String, read: String, output: String) =
+        Rates
+          .of(BigDecimal(input), BigDecimal(write), BigDecimal(read), BigDecimal(output))
+          .fold(why => throw new java.lang.AssertionError(why), identity)
+      val weekdays = Set(
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY
+      )
+      val peaks = Vector(
+        Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
+        Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
+      )
+      val byHourPricing = Pricing
+        .of(
+          rates("0.3", "0.3", "0.006", "1.2"),
+          Vector.empty,
+          Some(Pricing.OffPeak(peaks, rates("0.15", "0.15", "0.003", "0.6")))
+        )
+        .fold(why => throw new java.lang.AssertionError(why), identity)
+      val byHour = ossProfile.copy(pricing = Known.Of(byHourPricing, listed))
+      val written = CatalogJson.writeProfile(byHour)
+      val t = Catalog
+        .of(policy.copy(summary = policy.turn, query = policy.turn), Vector(byHour))
+        .pin
+      def reread(from: String, to: String) =
+        CatalogJson.readProfile(ujson.read(written.render().replaceFirst(from, to)))
+      (
+        written("pricing")("value").render(),
+        CatalogJson.readProfile(written),
+        CatalogJson.readTurn(ujson.read(CatalogJson.writeTurn(t).render())).map(_.turn.first),
+        reread("\"01:00\"", "\"25:00\""),
+        reread("\"monday\"", "\"mon\"")
+      ) ==> (
+        """{"first":{"input":0.3,"write":0.3,"read":0.006,"output":1.2},"steps":[],""" +
+          """"offPeak":{"peak":[{"days":["monday","tuesday","wednesday","thursday","friday"],"from":"01:00","until":"04:00"},""" +
+          """{"days":["monday","tuesday","wednesday","thursday","friday"],"from":"06:00","until":"10:00"}],""" +
+          """"rates":{"input":0.15,"write":0.15,"read":0.003,"output":0.6}}}""",
+        Right(byHour),
+        Right(t.turn.first),
+        Left("profile.pricing.value.offPeak.peak[0].from is not a time of day, as HH:MM"),
+        Left(
+          "profile.pricing.value.offPeak.peak[0].days[0] is not one of monday, tuesday, wednesday, thursday, friday, saturday, sunday"
+        )
+      )
     }
   }
 }

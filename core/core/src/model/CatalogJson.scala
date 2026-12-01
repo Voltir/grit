@@ -1,6 +1,7 @@
 package grit.core.model
 
-import java.time.LocalDate
+import java.time.{DayOfWeek, LocalDate, LocalTime}
+import java.util.Locale
 
 import grit.core.message.Tokens
 import grit.std.either.Traversal.sequence
@@ -277,17 +278,41 @@ object CatalogJson {
     o
   }
 
-  /** `{"first": rates, "steps": [{"past", "rates"}]}`, each rate a JSON number of USD per
-    * million tokens.
+  /** `{"first": rates, "steps": [{"past", "rates"}]}`, and `"offPeak": {"peak": [{"days",
+    * "from", "until"}], "rates"}` for a price by the hour, each rate a JSON number of USD per
+    * million tokens, each day its lower-case English name and each time `HH:MM`.
     */
-  private def pricing(p: Pricing): ujson.Value =
-    ujson.Obj(
+  private def pricing(p: Pricing): ujson.Value = {
+    val o = ujson.Obj(
       "first" -> rates(p.first),
       "steps" -> ujson.Arr.from(
         p.steps.map(s =>
           ujson.Obj("past" -> Tokens.value(s.past).toDouble, "rates" -> rates(s.rates))
         )
       )
+    )
+    // Written only for a price by the hour, so every other stored form keeps its bytes and every pin its id.
+    p.offPeak.foreach(h => o("offPeak") = offPeak(h))
+    o
+  }
+
+  private val DayWords: Words[DayOfWeek] =
+    Words(DayOfWeek.values.toVector, _.name.toLowerCase(Locale.ROOT))
+
+  private def offPeak(h: Pricing.OffPeak): ujson.Value =
+    ujson.Obj(
+      "peak" -> ujson.Arr.from(
+        h.peak.map(k =>
+          ujson.Obj(
+            "days" -> ujson.Arr.from(
+              k.days.toVector.sortBy(_.getValue).map(d => ujson.Str(DayWords.of(d)))
+            ),
+            "from" -> k.from.toString,
+            "until" -> k.until.toString
+          )
+        )
+      ),
+      "rates" -> rates(h.rates)
     )
 
   private def rates(r: Rates): ujson.Value =
@@ -556,8 +581,9 @@ object CatalogJson {
       case Some(v) => value(v, s"$at.$key").map(Some(_))
     }
 
-  /** What [[pricing]] wrote, or why not: a rate that is no number or below 0, or a step that
-    * does not lengthen or rise ([[Pricing.of]]).
+  /** What [[pricing]] wrote, `offPeak` absent read as none, or why not: a rate that is no
+    * number or below 0, a day or time of day that is none, or a step or `offPeak` that
+    * [[Pricing.of]] refuses.
     */
   private def readPricing(v: ujson.Value, at: String): Either[String, Pricing] =
     for {
@@ -577,8 +603,43 @@ object CatalogJson {
             })
           )
       )
-      p <- Pricing.of(first, steps).left.map(why => s"$at: $why")
+      offPeak <- optional(o, "offPeak", at)(readOffPeak)
+      p <- Pricing.of(first, steps, offPeak).left.map(why => s"$at: $why")
     } yield p
+
+  private def readOffPeak(v: ujson.Value, at: String): Either[String, Pricing.OffPeak] =
+    for {
+      o <- obj(v, at)
+      peak <- field(o, "peak", at).flatMap(
+        _.arrOpt
+          .toRight(s"$at.peak is not a list")
+          .flatMap(items =>
+            sequence(items.toVector.zipWithIndex.map((p, i) => readPeak(p, s"$at.peak[$i]")))
+          )
+      )
+      rates <- field(o, "rates", at).flatMap(readRates(_, s"$at.rates"))
+    } yield Pricing.OffPeak(peak, rates)
+
+  private def readPeak(v: ujson.Value, at: String): Either[String, Pricing.Peak] =
+    for {
+      o <- obj(v, at)
+      days <- field(o, "days", at).flatMap(
+        _.arrOpt
+          .toRight(s"$at.days is not a list")
+          .flatMap(items =>
+            sequence(
+              items.toVector.zipWithIndex.map((d, j) => DayWords.read(d, s"$at.days[$j]"))
+            )
+          )
+      )
+      from <- field(o, "from", at).flatMap(readTime(_, s"$at.from"))
+      until <- field(o, "until", at).flatMap(readTime(_, s"$at.until"))
+    } yield Pricing.Peak(days.toSet, from, until)
+
+  private def readTime(v: ujson.Value, at: String): Either[String, LocalTime] =
+    v.strOpt
+      .flatMap(s => scala.util.Try(LocalTime.parse(s)).toOption)
+      .toRight(s"$at is not a time of day, as HH:MM")
 
   /** Rates as JSON numbers, read as their decimal digits (`BigDecimal(d.toString)`, as
     * `OpenRouterJson` reads a cost), so `0.1` is 0.1 exactly.
