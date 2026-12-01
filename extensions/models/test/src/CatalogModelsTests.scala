@@ -42,9 +42,7 @@ object CatalogModelsTests extends TestSuite {
   private val seed: Catalog = Seed.catalog.getOrElse(sys.error("the seed"))
   private val turnPair = seed.policy.turn.first.assignment.ref
 
-  /** DeepSeek flash's advertised rates, by the hour: its peak 01:00-04:00 and 06:00-10:00 UTC on
-    * weekdays, and half of every rate at any other hour.
-    */
+  /** These rates, as `Rates.of` admits them. */
   private def rates(input: String, write: String, read: String, output: String): Rates =
     Rates
       .of(BigDecimal(input), BigDecimal(write), BigDecimal(read), BigDecimal(output))
@@ -62,6 +60,10 @@ object CatalogModelsTests extends TestSuite {
     Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
   )
   private val offR: Rates = rates("0.15", "0.15", "0.003", "0.6")
+
+  /** DeepSeek flash's advertised rates, by the hour: its peak 01:00-04:00 and 06:00-10:00 UTC on
+    * weekdays, and half of every rate at any other hour.
+    */
   private val flashPricing: Pricing = Pricing
     .of(rates("0.3", "0.3", "0.006", "1.2"), Vector.empty, Some(Pricing.OffPeak(peaks, offR)))
     .fold(why => throw new java.lang.AssertionError(why), identity)
