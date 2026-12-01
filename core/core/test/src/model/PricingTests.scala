@@ -170,13 +170,21 @@ object PricingTests extends TestSuite {
         hourly(Pricing.OffPeak(Vector.empty, offR)),
         hourly(Pricing.OffPeak(peaks, peakR)),
         hourly(Pricing.OffPeak(Vector(Pricing.Peak(Set.empty, at(1), at(4))), offR)),
-        hourly(Pricing.OffPeak(Vector(Pricing.Peak(weekdays, at(4), at(4))), offR))
+        hourly(Pricing.OffPeak(Vector(Pricing.Peak(weekdays, at(4), at(4))), offR)),
+        // A good peak first, so only a check of every peak, not the first, names the second.
+        hourly(
+          Pricing.OffPeak(
+            Vector(Pricing.Peak(weekdays, at(1), at(4)), Pricing.Peak(Set.empty, at(6), at(10))),
+            offR
+          )
+        )
       ) ==> (
         Left("a price by the hour has one tier"),
         Left("an off-peak price names no peak hours"),
         Left("the off-peak rates are not below the peak's"),
         Left("peak 0 names no days"),
-        Left("peak 0 ends at 04:00, not after 04:00")
+        Left("peak 0 ends at 04:00, not after 04:00"),
+        Left("peak 1 names no days")
       )
     }
   }
