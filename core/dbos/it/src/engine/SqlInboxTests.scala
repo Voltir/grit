@@ -145,7 +145,8 @@ object SqlInboxTests extends TestSuite {
           new grit.dbos.sql.SqlSchedules(new grit.dbos.sql.SqlTombstones),
           grit.core.visibility.Visibility.Shipped,
           LiveEngine.Local,
-          new grit.core.clock.SetClock(at)
+          new grit.core.clock.SetClock(at),
+          new grit.dbos.sql.SqlToolRequests()
         )
         val turn = inbox
           .ingest(

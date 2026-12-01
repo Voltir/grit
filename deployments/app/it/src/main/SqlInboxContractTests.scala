@@ -6,14 +6,17 @@ import java.util.UUID
 import scala.util.Using
 
 import grit.core.admin.{Answer, Command}
+import grit.core.agent.BranchState
 import grit.core.approval.Approval
 import grit.core.durable.Durable
+import grit.core.edge.{BranchRequest, OutcomeJson, Permit, ToolRequest}
 import grit.core.id.{
   CallSlot,
   CloseRef,
   ConversationId,
   EntryId,
   Href,
+  PrincipalId,
   ToolCallId,
   TurnRef,
   TurnSeq,
@@ -23,13 +26,14 @@ import grit.core.identity.{Account, Standing, TestAccounts, Vouched}
 import grit.core.inbox.{Inbox, InboxContract, SpawnInbox, TurnEnding}
 import grit.core.message.{Tokens, Usage}
 import grit.core.period.{CloseReason, Period, TestClosings}
-import grit.core.place.Place
+import grit.core.place.{Place, WorkName}
 import grit.core.speech.Reach
 import grit.core.spend.Budget
-import grit.core.store.{Entry, Origin, Payload, StoreError, Tx}
+import grit.core.store.{CheckoutState, Entry, Origin, Payload, StoreError, Tx}
+import grit.core.tool.Retry
 import grit.core.visibility.{Integrity, Subject, Visibility}
 import grit.dbos.engine.{Engine, LiveEngine}
-import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
+import grit.dbos.sql.{DbConfig, LiveDb, SqlToolRequests, TestPostgres, TestTx}
 import grit.turn.Turn
 
 /** The inbox contract, kept by SqlInbox against a real Postgres, under a launched engine (a
@@ -330,6 +334,53 @@ object SqlInboxContractTests extends InboxContract, caps.SharedCapability {
           }
         }
       }
+    // Each turn's ending branch call answered as its edge would have (SqlSpawnsTests's
+    // dispatch), with the diff its branch holds.
+    def branch(turn: TurnRef, diff: Option[CheckoutState.Diff]): Unit = {
+      val at = engine.db
+        .read(Subject.Public)(engine.conversations.get(turn.conversationId))
+        .fold(e => sys.error(e.toString), identity)
+        .fold(sys.error(s"no conversation of $turn"))(_.origin.place)
+      val slot = BranchRequest.slot(turn)
+      val request = ToolRequest(
+        slot,
+        ToolRequest.Protocol,
+        turn.conversationId,
+        at,
+        PrincipalId.Local,
+        BranchRequest.Tool,
+        Permit.Free,
+        Retry.Rerun,
+        BranchRequest.arguments(None),
+        Set.empty,
+        None,
+        TestTx.atPublic
+      )
+      val state = BranchState(
+        WorkName.of("w-branch").fold(e => sys.error(e.toString), identity),
+        diff,
+        None
+      )
+      val answer = ujson.write(OutcomeJson.answer(BranchRequest.answer(state)))
+      LiveDb
+        .transaction(db) { (tx: Tx^) ?=>
+          new SqlToolRequests().dispatch(Vector(request)).map { _ =>
+            Using.resource(
+              Tx.connection(tx)
+                .prepareStatement(
+                  "UPDATE grit.tool_requests SET state = 'answered', outcome = ?::jsonb, " +
+                    "answered_at = clock_timestamp() WHERE key = ?"
+                )
+            ) { ps =>
+              ps.setString(1, answer)
+              ps.setString(2, slot.key)
+              ps.executeUpdate()
+              ()
+            }
+          }
+        }
+        .fold(e => sys.error(e.toString), identity)
+    }
     def started(turn: TurnRef): Boolean =
       LiveDb.transaction(db) { (tx: Tx^) ?=>
         val conn: java.sql.Connection^{tx} = Tx.connection(tx)
@@ -399,6 +450,7 @@ object SqlInboxContractTests extends InboxContract, caps.SharedCapability {
         child => LiveDb.transaction(db)(engine.spent(child)),
         spendIn,
         rung,
+        branch,
         started,
         (parent, clearance) => LiveDb.transaction(db, clearance)(engine.granted(parent))
       )

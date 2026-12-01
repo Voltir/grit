@@ -1747,6 +1747,182 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
+      "a reviewed turn's end reaches the turn its note names as waiter, on that turn's own topic"
+    ) {
+      withInbox(Uncapped) { (inbox, store) =>
+        val ana = TestAccounts.account("task:ana-waited")
+        val work = InboxContract.work("waited_run", "w-waited")
+        val findings = TestWentOn.findings("the branch prints the wrong answer")
+        val waited = inbox
+          .ingest(
+            Origin.Task("inbox", "waited-on"),
+            SourceId("w"),
+            said("how is the branch?"),
+            ana,
+            None
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val _ = inbox.startTurn(waited).fold(e => throw new java.lang.AssertionError(e), identity)
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        val next = InboxContract.began(
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, Some(waited))
+        )
+        (store.spawns.returned(next, TurnEnding.Answered), store.rung(waited, next)) ==> (
+          Right(()),
+          Vector(TurnEnding.Answered)
+        )
+      }
+    }
+
+    test("a reviewed turn whose note names no waiter rings no one") {
+      withInbox(Uncapped) { (inbox, store) =>
+        val ana = TestAccounts.account("task:ana-unwaited")
+        val work = InboxContract.work("unwaited_run", "w-unwaited")
+        val findings = TestWentOn.findings("the branch prints the wrong answer")
+        val stood = inbox
+          .ingest(
+            Origin.Task("inbox", "not-waited-on"),
+            SourceId("w"),
+            said("how is the branch?"),
+            ana,
+            None
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val _ = inbox.startTurn(stood).fold(e => throw new java.lang.AssertionError(e), identity)
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        val next = InboxContract.began(
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+        )
+        (store.spawns.returned(next, TurnEnding.Answered), store.rung(stood, next)) ==> (
+          Right(()),
+          Vector.empty[TurnEnding]
+        )
+        store.rung(first, next) ==> Vector.empty[TurnEnding]
+      }
+    }
+
+    test("a reviewed turn's note carries what its run's newest turn's branch held") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-checked-out")
+        val work = InboxContract.work("checked_out_run", "w-checked-out")
+        val findings = TestWentOn.findings("the tests do not run")
+        val branch = InboxContract.diff("origin/main", " 1 file changed, 1 insertion(+)")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.branch(first, Some(branch))
+        store.end(first)
+        val _ = store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+        InboxContract.checkouts(store.written(work)) ==> Vector(
+          CheckoutState(Some(branch), None)
+        )
+      }
+    }
+
+    test("a third turn's note carries the second turn's branch, not the first's") {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-third-branch")
+        val work = InboxContract.work("third_branch_run", "w-third-branch")
+        val findings = TestWentOn.findings("the tests do not run")
+        val again = TestWentOn.findings("the tests still do not run")
+        val diffA = InboxContract.diff("origin/main", " 1 file changed, 1 insertion(+)")
+        val diffB = InboxContract.diff("origin/main", " 2 files changed, 3 insertions(+)")
+        val first = store.spawns
+          .spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.branch(first, Some(diffA))
+        store.end(first)
+        val second = InboxContract.began(
+          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+        )
+        store.end(second)
+        store.branch(second, Some(diffB))
+        val _ = store.spawns.reviewed(second, again, ana, Integrity.Member, Label.Public, None)
+        InboxContract.checkouts(store.written(work)) ==> Vector(
+          CheckoutState(Some(diffA), None),
+          CheckoutState(Some(diffB), None)
+        )
+      }
+    }
+
+    test(
+      "a run whose branch call was never answered, or answered no diff, continues with an unread checkout"
+    ) {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-unanswered-branch")
+        val unanswered = InboxContract.work("unanswered_branch_run", "w-unanswered-branch")
+        val empty = InboxContract.work("no_diff_run", "w-no-diff")
+        val findings = TestWentOn.findings("the tests do not run")
+        def start(o: Origin.Work): TurnRef = store.spawns
+          .spawned(
+            o,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val quiet = start(unanswered)
+        store.end(quiet)
+        val nextQuiet = InboxContract.began(
+          store.spawns.reviewed(quiet, findings, ana, Integrity.Member, Label.Public, None)
+        )
+        val blank = start(empty)
+        store.branch(blank, None)
+        store.end(blank)
+        val nextBlank = InboxContract.began(
+          store.spawns.reviewed(blank, findings, ana, Integrity.Member, Label.Public, None)
+        )
+        (
+          InboxContract.checkouts(store.written(unanswered)),
+          InboxContract.checkouts(store.written(empty)),
+          nextQuiet.turnSeq,
+          nextBlank.turnSeq
+        ) ==> (Vector(Unread), Vector(Unread), TurnSeq.First.next, TurnSeq.First.next)
+      }
+    }
+
+    test(
       "a spawned child's reply kept above the reader's clearance is Unread, never its text, and Said to a reader cleared for it; one that wrote none is Silent to either"
     ) {
       val room = TestLabels.place("task:spawned-internal")
@@ -1880,6 +2056,22 @@ object InboxContract {
       room
     )
 
+  /** A diff of `base`, its stat `stat`, naming `notes.txt` untracked: what git read of a run's
+    * branch.
+    */
+  def diff(base: String, stat: String): CheckoutState.Diff =
+    CheckoutState.Diff.of(base, stat, Vector("notes.txt"))
+
+  /** The turn `next` began. */
+  def began(next: Either[InboxError, NextTurn]): TurnRef = next match {
+    case Right(NextTurn.Started(turn)) => turn
+    case other => throw new java.lang.AssertionError(s"no turn began: $other")
+  }
+
+  /** What each of a conversation's continuation notes carries of its run's checkout, in order. */
+  def checkouts(written: Vector[(Payload, Option[String])]): Vector[CheckoutState] =
+    written.collect { case (Payload.Continuation(_, _, _, checkout, _), _) => checkout }
+
   /** The realms whose word [[Store.vouch]] records. */
   val T1: Realm = realm("T1")
   val T2: Realm = realm("T2")
@@ -1913,8 +2105,10 @@ object InboxContract {
     * child's reply read in a transaction at a clearance; `spentOf`, what a child's
     * conversation's calls cost; `spendIn` records a call of a turn that
     * cost that many dollars now; `rung`, the endings of each ring of a child that reached its
-    * parent's workflow, oldest first; `started`, whether a turn was started, read before [[end]], which waits on it;
-    * `grantedAt`, the spend caps a parent's children were granted, read at a clearance.
+    * parent's workflow, oldest first; `branch` answers a turn's ending branch call as its edge
+    * would have, with the diff its branch holds; `started`, whether a turn was started, read
+    * before [[end]], which waits on it; `grantedAt`, the spend caps a parent's children were
+    * granted, read at a clearance.
     */
   final case class Store(
       spend: BigDecimal => Unit,
@@ -1944,6 +2138,7 @@ object InboxContract {
       spentOf: TurnRef => Either[StoreError, Cost],
       spendIn: (TurnRef, BigDecimal) => Unit,
       rung: (TurnRef, TurnRef) => Vector[TurnEnding],
+      branch: (TurnRef, Option[CheckoutState.Diff]) => Unit,
       started: TurnRef => Boolean,
       grantedAt: (TurnRef, Clearance) => Either[StoreError, Vector[SpendCap]]
   )

@@ -22,6 +22,7 @@ import grit.dbos.sql.{
   SqlEntryStore,
   SqlPeriodStore,
   SqlStatements,
+  SqlToolRequests,
   TestPostgres
 }
 
@@ -285,7 +286,8 @@ object EngineLockTests extends TestSuite {
                 new grit.dbos.sql.SqlSchedules(new grit.dbos.sql.SqlTombstones),
                 Visibility.Shipped,
                 LiveEngine.Local,
-                grit.core.clock.Clock.system()
+                grit.core.clock.Clock.system(),
+                new SqlToolRequests()
               ),
               "after"
             )

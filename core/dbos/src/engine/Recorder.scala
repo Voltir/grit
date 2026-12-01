@@ -206,7 +206,7 @@ private[engine] final class Recorder(
     SqlRooms.label(origin)
 
   /** `turn`'s first entry, the one furthest back in it; `None` when the transaction reads none. */
-  private def firstEntryOf(turn: TurnRef)(using Tx^): Either[StoreError, Option[Entry]] =
+  private[engine] def firstEntryOf(turn: TurnRef)(using Tx^): Either[StoreError, Option[Entry]] =
     entries.ofTurn(turn).map(_.minByOption(e => EntrySeq.value(e.seq)))
 
   /** `turn`'s first entry and the account that wrote it, as `grit.inbound` keeps it; `None` for
@@ -335,7 +335,7 @@ private[engine] final class Recorder(
     }
 
   /** `found`'s next turn recorded at `at` as [[grit.core.inbox.SpawnInbox.reviewed]] records
-    * it: grit's note of `findings`, its checkout unread, written through `by`, believed at
+    * it: grit's note of `findings`, carrying `checkout`, written through `by`, believed at
     * `found`'s spawn note met with `believed` and then as [[WentOn.believed]] allows, `waiter`
     * the turn rung once it ends.
     */
@@ -344,16 +344,17 @@ private[engine] final class Recorder(
       findings: WentOn.Findings,
       by: Account,
       believed: Integrity,
+      checkout: CheckoutState,
       waiter: Option[TurnRef],
       at: Instant
   )(using Tx^): Either[StoreError, Either[InboxError, TurnRef]] =
     recorded(
       found.origin,
       SourceId(s"reviewed:${found.number + 1}"),
-      Payload.Continuation(found.task, found.number + 1, findings, CheckoutState.Unread, waiter),
+      Payload.Continuation(found.task, found.number + 1, findings, checkout, waiter),
       by,
-      found.at,
-      Some(WentOn.believed(findings, CheckoutState.Unread, found.integrity.meet(believed))),
+      found.label,
+      Some(WentOn.believed(findings, checkout, found.integrity.meet(believed))),
       at,
       capped = true,
       None
@@ -558,7 +559,7 @@ private[dbos] object Recorder {
       newest: TurnRef,
       number: Int,
       task: TurnSeq,
-      at: Label,
+      label: Label,
       integrity: Integrity,
       again: Boolean
   )

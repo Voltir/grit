@@ -2,13 +2,26 @@ package grit.core.inbox
 
 import java.time.Instant
 
-import grit.core.id.{CloseRef, ConversationId, EntryId, Href, SourceId, TurnRef, TurnSeq}
+import grit.core.agent.BranchState
+import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
+import grit.core.id.{
+  CloseRef,
+  ConversationId,
+  EntryId,
+  Href,
+  PrincipalId,
+  SourceId,
+  TurnRef,
+  TurnSeq
+}
 import grit.core.identity.Account
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.period.{CloseReason, Period, TestClosings}
+import grit.core.place.WorkName
 import grit.core.speech.Reach
 import grit.core.spend.Budget
-import grit.core.store.{Entry, InMemoryVoucher, Origin, Payload, StoreError}
+import grit.core.store.{CheckoutState, Entry, InMemoryVoucher, Origin, Payload, StoreError}
+import grit.core.tool.Retry
 import grit.core.visibility.{Integrity, Visibility}
 import grit.dbos.sql.TestTx
 
@@ -47,7 +60,8 @@ object InMemoryInboxTests extends InboxContract {
       InboxContract.Claimed,
       visibility
     )
-    val inbox = InMemoryInbox.fresh(budget, visibility, voucher.principal)
+    val edges = new InMemoryEdges
+    val inbox = InMemoryInbox.fresh(budget, visibility, voucher.principal, requests = edges)
     def spendIn(turn: TurnRef, usd: BigDecimal): Unit = inbox.charge(turn, usd)
     def spend(usd: BigDecimal): Unit =
       spendIn(TurnRef(ConversationId("elsewhere"), TurnSeq.First), usd)
@@ -139,6 +153,37 @@ object InMemoryInboxTests extends InboxContract {
         )(using tx)
       } yield ()).fold(e => sys.error(e.toString), identity)
     }
+    def branch(turn: TurnRef, diff: Option[CheckoutState.Diff]): Unit = {
+      val at = inbox.conversations.all
+        .find(_.id == turn.conversationId)
+        .fold(sys.error(s"no conversation of $turn"))(_.origin.place)
+      val reg = edges.register(Set(at))
+      val q = ToolRequest(
+        BranchRequest.slot(turn),
+        ToolRequest.Protocol,
+        turn.conversationId,
+        at,
+        PrincipalId.Local,
+        BranchRequest.Tool,
+        Permit.Free,
+        Retry.Rerun,
+        BranchRequest.arguments(None),
+        Set.empty,
+        None,
+        TestTx.atPublic
+      )
+      val state = BranchState(
+        WorkName.of("w-branch").fold(e => sys.error(e), identity),
+        diff,
+        None
+      )
+      val _ =
+        edges.dispatch(Vector(q))(using TestTx.fake).fold(e => sys.error(e.toString), identity)
+      val _ = edges.claimAs(reg, q)
+      if (!edges.answerAs(reg, q.slot, BranchRequest.answer(state))) {
+        sys.error(s"no edge of ${reg.edge} answers ${q.slot.key}")
+      }
+    }
     (
       inbox,
       InboxContract.Store(
@@ -188,6 +233,7 @@ object InMemoryInboxTests extends InboxContract {
         child => inbox.spent(child)(using TestTx.fake),
         spendIn,
         (parent, child) => inbox.returns.collect { case (`parent`, `child`, e) => e },
+        branch,
         turn => inbox.started.contains(turn),
         (parent, clearance) => inbox.granted(parent)(using TestTx.fake(clearance, visibility))
       )

@@ -90,7 +90,8 @@ trait SpawnInbox extends caps.SharedCapability {
 
   /** Begins the next turn of the run in `run`'s conversation, a spawned child's or a run of
     * work's whose first entry is a spawn note, with grit's note of `findings`
-    * ([[grit.core.store.Payload.Continuation]], its checkout unread), written through `by` and
+    * ([[grit.core.store.Payload.Continuation]], carrying what the run's newest turn's branch
+    * held as it ended, or unread), written through `by` and
     * believed at `believed` met with its spawn note's, then as [[grit.core.store.WentOn.believed]]
     * allows; starts it; and stores `waiter` on the note, the turn rung once it ends. The turn
     * runs under the run's type, its pins and cap read from its spawn note. A rerun with the same
@@ -126,7 +127,8 @@ trait SpawnInbox extends caps.SharedCapability {
     */
   def granted(parent: TurnRef)(using Tx^): Either[StoreError, Vector[SpendCap]]
 
-  /** Rings `child`'s parent, named by its origin, on [[SpawnInbox.topic]], that it ended as
+  /** Rings `child`'s parent, named by its origin, or the turn its note names as waiter, on
+    * [[SpawnInbox.topic]], that it ended as
     * `ending`, the ring's message its [[TurnEnding.word]]; once per child, however often called,
     * the first ring's ending kept. A run of work's turn has no parent: its ending is told to
     * whatever waits on that turn (an edge's status of it), and the answer is `Right`.
@@ -143,6 +145,15 @@ object SpawnInbox {
 
   /** The topic a child's ring reaches its parent's workflow on: one per child. */
   def topic(child: TurnRef): String = s"returned:${WorkflowId.value(child.workflowId)}"
+
+  /** The turn `first`, a turn's first entry, names to ring once its turn ends: the waiter of a
+    * continuation note ([[grit.core.store.Payload.Continuation]]); `None` for a turn begun
+    * otherwise, or one whose note names none.
+    */
+  def waited(first: Option[Entry]): Option[TurnRef] = first.map(_.payload) match {
+    case Some(Payload.Continuation(_, _, _, _, waiter)) => waiter
+    case _ => None
+  }
 }
 
 /** A child's reply as one transaction may read it. */

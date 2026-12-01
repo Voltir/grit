@@ -243,7 +243,8 @@ object Turn {
   /** The turn workflow's body, for the turn whose workflow id is `workflowId`: its flow
     * ([[TurnFlow]]), its model offered the tools its `offer` step recorded from `tooling`'s.
     * Returns what the turn did, for logs: its reply and summary are in the store, never in
-    * this string. A spawned child's turn rings its parent once its flow returns, however it
+    * this string. A spawned child's turn rings its parent, or the turn its note names as
+    * waiter, once its flow returns, however it
     * ended ([[grit.core.inbox.SpawnInbox.returned]]); a ring that fails, or a turn whose step
     * threw, rings nothing, and its parent learns of its end only at its next
     * [[grit.act.phase.Spawning.Every]].
@@ -264,8 +265,9 @@ object Turn {
       )
 
   // Not a step: a rerun rings again, and the ring's key keeps one. Every turn asks; the inbox
-  // tells a run of work's ending to whatever waits on it, and answers Invalid, ringing no one,
-  // for one whose conversation is neither that nor a spawned child's; that answer, like a failed
+  // tells a run of work's ending to whatever waits on it, rings the turn its note names as
+  // waiter, and answers Invalid, ringing no one, for one whose conversation is neither a run of
+  // work's nor a spawned child's; that answer, like a failed
   // ring's, is dropped unlogged (SpawnInbox.returned).
   private def ring(env: TurnEnv^, turn: TurnRef, did: String): Unit = {
     val _ = env.spawns.returned(turn, TurnEnding.of(did))

@@ -60,7 +60,8 @@ object TurnSpawnTests extends TestSuite {
       grit.core.spend.Budget(java.time.ZoneOffset.UTC, None),
       grit.core.visibility.Visibility.Shipped,
       grit.core.identity.TestAccounts.principal,
-      new grit.core.visibility.InMemoryRecorded()
+      new grit.core.visibility.InMemoryRecorded(),
+      new grit.core.edge.InMemoryEdges
     )
     val parent: grit.core.id.TurnRef =
       from match {

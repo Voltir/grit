@@ -2,7 +2,9 @@ package grit.core.inbox
 
 import java.time.Instant
 
+import grit.core.agent.BranchState
 import grit.core.approval.Approval
+import grit.core.edge.{BranchRequest, InMemoryEdges, ToolRequests}
 import grit.core.id.{
   AgentType,
   CallSlot,
@@ -67,7 +69,8 @@ final class InMemoryInbox(
     budget: Budget,
     initially: Visibility,
     person: Account -> Principal,
-    records: InMemoryRecorded
+    records: InMemoryRecorded,
+    requests: ToolRequests
 ) extends Inbox,
       SpawnInbox {
 
@@ -715,7 +718,7 @@ final class InMemoryInbox(
       newest: TurnRef,
       number: Int,
       task: TurnSeq,
-      at: Label,
+      label: Label,
       integrity: Integrity,
       again: Boolean
   )
@@ -779,8 +782,10 @@ final class InMemoryInbox(
       case _ => Left(InboxError.Invalid(InMemoryInbox.NotARun))
     }
 
-  /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it, and
-    * started.
+  /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it,
+    * carrying the branch its newest turn read, and started. The read is made in the fake's
+    * transaction, at public clearance: a run kept above Public continues with an unread
+    * checkout.
     */
   private def beginning(
       found: Reviewed,
@@ -788,18 +793,30 @@ final class InMemoryInbox(
       by: Account,
       believed: Integrity,
       waiter: Option[TurnRef]
-  ): Either[InboxError, NextTurn] =
+  ): Either[InboxError, NextTurn] = {
+    val checkout = inTx {
+      val read: Either[StoreError, Option[BranchState]] =
+        conversations
+          .get(found.newest.conversationId)
+          .flatMap(
+            _.fold[Either[StoreError, Option[BranchState]]](Right(None))(c =>
+              BranchRequest.read(requests, c, found.newest.turnSeq)
+            )
+          )
+      read.toOption.flatten.fold(CheckoutState.Unread)(BranchRequest.checkout)
+    }
     recorded(
       found.origin,
       SourceId(s"reviewed:${found.number + 1}"),
-      Payload.Continuation(found.task, found.number + 1, findings, CheckoutState.Unread, waiter),
+      Payload.Continuation(found.task, found.number + 1, findings, checkout, waiter),
       by,
-      found.at,
-      Some(WentOn.believed(findings, CheckoutState.Unread, found.integrity.meet(believed))),
+      found.label,
+      Some(WentOn.believed(findings, checkout, found.integrity.meet(believed))),
       java.time.Instant.EPOCH,
       capped = true,
       None
     ).flatMap(turn => startTurn(turn).map(_ => NextTurn.Started(turn)))
+  }
 
   /** The newest turn of `conversation`; `None` when it has none. */
   private def newestOf(conversation: ConversationId)(using
@@ -882,16 +899,28 @@ final class InMemoryInbox(
   def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
     if (down) unavailable
     else
-      inTx(conversations.get(child.conversationId)).left.map(InboxError.stored).flatMap {
-        case Some(Conversation(_, Origin.Spawned(parent, _, _), _, _, _)) =>
-          if (!started.contains(parent)) Left(InboxError.NoSuchTurn(parent.workflowId))
-          else {
-            if (!returns.exists(_._2 == child)) returns = returns :+ (parent, child, ending)
-            Right(())
-          }
-        case Some(Conversation(_, Origin.Work(_, _), _, _, _)) => Right(())
+      inTx {
+        for {
+          found <- conversations.get(child.conversationId)
+          first <- firstEntryOf(child)
+        } yield (found, SpawnInbox.waited(first))
+      }.left.map(InboxError.stored).flatMap {
+        case (Some(_), Some(w)) => rang(w, child, ending)
+        case (Some(Conversation(_, Origin.Spawned(parent, _, _), _, _, _)), None) =>
+          rang(parent, child, ending)
+        case (Some(Conversation(_, Origin.Work(_, _), _, _, _)), None) => Right(())
         case _ => Left(InboxError.Invalid("only a spawned child returns to a parent"))
       }
+
+  /** Rings `to` that `child` ended as `ending`, kept once per child; `NoSuchTurn` when `to` never
+    * ran.
+    */
+  private def rang(to: TurnRef, child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
+    if (!started.contains(to)) Left(InboxError.NoSuchTurn(to.workflowId))
+    else {
+      if (!returns.exists(_._2 == child)) returns = returns :+ (to, child, ending)
+      Right(())
+    }
 
   def startTurn(turn: TurnRef): Either[InboxError, Unit] =
     if (down) unavailable
@@ -939,14 +968,16 @@ object InMemoryInbox {
 
   /** Empty in-memory stores, under `visibility`, taking an account's person to be as `person`
     * says and what a trusted realm attests it as `membership` says, reading what `records`
-    * holds of rooms and groups.
+    * holds of rooms and groups, and reading a reviewed run's branch through `requests`. Its
+    * transactions are opened at public clearance, so it reads only a run kept at Public.
     */
   def fresh(
       budget: Budget = Budget(java.time.ZoneOffset.UTC, None),
       visibility: Visibility = Visibility.Shipped,
       person: Account -> Principal = TestAccounts.principal,
       records: InMemoryRecorded = new InMemoryRecorded(),
-      membership: Account -> Membership = _ => Membership.None
+      membership: Account -> Membership = _ => Membership.None,
+      requests: ToolRequests = new InMemoryEdges
   ): InMemoryInbox = {
     val conversations = new InMemoryConversationStore
     new InMemoryInbox(
@@ -959,7 +990,8 @@ object InMemoryInbox {
       budget,
       visibility,
       person,
-      records
+      records,
+      requests
     )
   }
 }

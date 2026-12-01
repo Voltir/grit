@@ -3,7 +3,7 @@ package grit.core.edge
 import grit.core.agent.BranchState
 import grit.core.host.Argv
 import grit.core.id.{CallSlot, TurnRef, TurnSeq}
-import grit.core.store.{Conversation, PayloadJson, StoreError, Tx}
+import grit.core.store.{CheckoutState, Conversation, PayloadJson, StoreError, Tx}
 import grit.core.tool.{Outcome, ToolName}
 import grit.core.visibility.{Facts, Item}
 
@@ -37,6 +37,13 @@ object BranchRequest {
   /** `state` as its edge answers it: a line naming its branch, the state its facts. */
   def answer(state: BranchState): Outcome =
     Outcome.Done(s"${state.branch} read.", facts = Some(Facts.of(BranchState.json(state))))
+
+  /** What a continuation after findings carries of `state`, a run's branch as its turn ended: its
+    * diff, and nothing of its check, as `grit work` carries one for findings
+    * ([[grit.core.store.WentOn.Findings]]); [[grit.core.store.CheckoutState.Unread]] when git
+    * read no diff.
+    */
+  def checkout(state: BranchState): CheckoutState = CheckoutState(state.diff, None)
 
   /** What turn `seq` of `in` was answered with for its branch, as this transaction may read it;
     * `None` when the transaction's clearance does not read `in`'s room at its label (the test a

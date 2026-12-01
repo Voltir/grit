@@ -278,7 +278,8 @@ private[engine] abstract class Linked(
       sqlSchedules,
       visibility,
       machines,
-      clock
+      clock,
+      requests
     )
 
   val inbox: Inbox = sqlInbox

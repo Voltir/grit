@@ -7,8 +7,10 @@ import scala.jdk.OptionConverters.*
 import scala.util.Using
 import scala.util.control.NonFatal
 
+import grit.core.agent.BranchState
 import grit.core.approval.Approval
 import grit.core.clock.Clock
+import grit.core.edge.{BranchRequest, ToolRequests}
 import grit.core.host.Machines
 import grit.core.id.{
   AgentType,
@@ -69,7 +71,8 @@ import dev.dbos.transact.{DBOSClient, EnqueueOptions}
   * reached `budget`'s cap (today by `clock`, in `budget`'s zone), an ingested message dated by
   * `clock`, and a turn is started by enqueueing it through `client`. A conversation it creates for an edge's origin is
   * labelled as `visibility` labels its room, and its workflows enqueued on the queue
-  * [[Turns.queueOf]] gives under `machines`.
+  * [[Turns.queueOf]] gives under `machines`. It reads the branch a reviewed run's newest turn
+  * read as it ended through `requests`.
   */
 final class SqlInbox(
     dataSource: DataSource,
@@ -83,7 +86,8 @@ final class SqlInbox(
     schedules: SqlSchedules,
     visibility: Visibility,
     machines: Machines,
-    clock: Clock^
+    clock: Clock^,
+    requests: ToolRequests
 ) extends Inbox,
       SpawnInbox {
   import SqlInbox.Begun
@@ -398,7 +402,18 @@ final class SqlInbox(
               Right(NextTurn.Spent(SpawnInbox.Turns))
             case Some(_) =>
               val now = clock.now()
-              inTransaction(recorder.reviewed(found, findings, by, believed, waiter, now))
+              inTransaction {
+                conversations.get(found.newest.conversationId).flatMap { conversation =>
+                  // A review is never refused over its checkout: a failed read is none.
+                  val read: Either[StoreError, Option[BranchState]] =
+                    conversation.fold[Either[StoreError, Option[BranchState]]](Right(None))(c =>
+                      BranchRequest.read(requests, c, found.newest.turnSeq)
+                    )
+                  val checkout =
+                    read.toOption.flatten.fold(CheckoutState.Unread)(BranchRequest.checkout)
+                  recorder.reviewed(found, findings, by, believed, checkout, waiter, now)
+                }
+              }
                 .flatMap(identity)
                 .flatMap(turn => startTurn(turn).map(_ => NextTurn.Started(turn)))
           }
@@ -419,36 +434,44 @@ final class SqlInbox(
 
   def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
     // A run of work's ending is told in this transaction, as it commits (SqlNotices.Turns).
-    inTransaction(conversations.get(child.conversationId).flatMap { found =>
-      found.map(_.origin) match {
-        case Some(Origin.Work(_, _)) =>
-          SqlNotices
-            .send(SqlNotices.Turns, SqlNotices.ended(child.workflowId, ending))
-            .map(_ => found)
-        case _ => Right(found)
-      }
-    }).flatMap {
-      case Some(c) =>
-        c.origin match {
-          case Origin.Work(_, _) => Right(())
-          case Origin.Spawned(parent, _, _) =>
-            try {
-              // The topic, one per child, doubles as the idempotency key: DBOS keeps one ring.
-              client.send(
-                WorkflowId.value(parent.workflowId),
-                TurnEnding.word(ending),
-                SpawnInbox.topic(child),
-                SpawnInbox.topic(child)
-              )
-              Right(())
-            } catch {
-              case _: DBOSNonExistentWorkflowException =>
-                Left(InboxError.NoSuchTurn(parent.workflowId))
-              case NonFatal(e) => Left(SqlInbox.unavailable(e))
-            }
-          case _ => Left(InboxError.Invalid("only a spawned child returns to a parent"))
+    inTransaction {
+      for {
+        found <- conversations.get(child.conversationId)
+        first <- recorder.firstEntryOf(child)
+        _ <- found.map(_.origin) match {
+          case Some(Origin.Work(_, _)) =>
+            SqlNotices.send(SqlNotices.Turns, SqlNotices.ended(child.workflowId, ending))
+          case _ => Right(())
         }
-      case None => Left(InboxError.Invalid("only a spawned child returns to a parent"))
+      } yield (found, SpawnInbox.waited(first))
+    }.flatMap { read =>
+      read match {
+        case (Some(_), Some(w)) => ring(w, child, ending)
+        case (Some(c), None) =>
+          c.origin match {
+            case Origin.Work(_, _) => Right(())
+            case Origin.Spawned(parent, _, _) => ring(parent, child, ending)
+            case _ => Left(InboxError.Invalid("only a spawned child returns to a parent"))
+          }
+        case (None, _) => Left(InboxError.Invalid("only a spawned child returns to a parent"))
+      }
+    }
+
+  /** Rings `to`'s workflow that `child` ended as `ending`, on [[SpawnInbox.topic]] of `child`,
+    * which doubles as the idempotency key: DBOS keeps one ring.
+    */
+  private def ring(to: TurnRef, child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
+    try {
+      client.send(
+        WorkflowId.value(to.workflowId),
+        TurnEnding.word(ending),
+        SpawnInbox.topic(child),
+        SpawnInbox.topic(child)
+      )
+      Right(())
+    } catch {
+      case _: DBOSNonExistentWorkflowException => Left(InboxError.NoSuchTurn(to.workflowId))
+      case NonFatal(e) => Left(SqlInbox.unavailable(e))
     }
 
   def startTurn(turn: TurnRef): Either[InboxError, Unit] =
