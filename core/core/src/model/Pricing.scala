@@ -113,7 +113,11 @@ object Pricing {
     * is a step, no peak, off-peak rates not below `first` (none above, one below), or a peak
     * with no days or not ending after it begins.
     */
-  def of(first: Rates, steps: Vector[Tier], offPeak: Option[OffPeak] = None): Either[String, Pricing] =
+  def of(
+      first: Rates,
+      steps: Vector[Tier],
+      offPeak: Option[OffPeak] = None
+  ): Either[String, Pricing] =
     steps.zipWithIndex
       .foldLeft[Either[String, (Tokens, Rates)]](Right((Tokens.Zero, first))) {
         case (Right((past, before)), (step, i)) =>

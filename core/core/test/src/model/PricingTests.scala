@@ -36,7 +36,7 @@ object PricingTests extends TestSuite {
       DayOfWeek.THURSDAY,
       DayOfWeek.FRIDAY
     )
-  private val peaks = Vector(
+  private val peaks: Vector[Pricing.Peak] = Vector(
     Pricing.Peak(weekdays, LocalTime.of(1, 0), LocalTime.of(4, 0)),
     Pricing.Peak(weekdays, LocalTime.of(6, 0), LocalTime.of(10, 0))
   )
