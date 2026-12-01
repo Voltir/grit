@@ -108,12 +108,14 @@ object WorkTests extends TestSuite {
           Vector.empty
         )
         val failed = CheckoutState.Failed.of("make test", Some(2), "     1\t[error] a.txt: bad")
+        val findings = WentOn.Findings.of("Fix a.txt.").fold(e => sys.error(e), identity)
         (
           unread,
           printed.asScala.toVector,
           read(WentOn.AtLimit),
           read(TestWentOn.failed("make check", Some(1), "x")),
-          read(WentOn.Unpushed)
+          read(WentOn.Unpushed),
+          read(findings)
         ) ==> (
           CheckoutState(None, Some(failed)),
           Vector(
@@ -122,6 +124,7 @@ object WorkTests extends TestSuite {
           ),
           CheckoutState(Some(diff), Some(failed)),
           CheckoutState(Some(diff), Some(failed)),
+          CheckoutState(Some(diff), None),
           CheckoutState(Some(diff), None)
         )
       } finally removed(root)

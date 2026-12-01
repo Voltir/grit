@@ -550,6 +550,8 @@ object Work {
   private def wentOnAgain(named: String, reason: WentOn, next: Int, cap: Int): String =
     reason match {
       case failed: WentOn.CheckFailed => wentOn(named, failed, next, cap)
+      case _: WentOn.Findings =>
+        s"[main] $named: a reviewer sent findings; going on in a fresh turn (turn $next of at most $cap)"
       case WentOn.Unpushed =>
         unoffered(named, "the check passed", "its branch is not pushed", next, cap)
       case WentOn.Unopened =>
@@ -605,7 +607,7 @@ object Work {
     }
     val failed = reason match {
       case WentOn.AtLimit | _: WentOn.CheckFailed => FailedRuns.last(entries, check)
-      case WentOn.Unpushed | WentOn.Unopened => None
+      case WentOn.Unpushed | WentOn.Unopened | _: WentOn.Findings => None
     }
     CheckoutState(diff, failed)
   }

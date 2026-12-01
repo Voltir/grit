@@ -179,6 +179,21 @@ object PayloadJsonTests extends TestSuite {
       ) ==> (stored, Vector(Right(unpushed), Right(unopened)))
     }
 
+    test("a continuation for findings round-trips") {
+      val findings = WentOn.Findings.of("fix the doc").fold(e => sys.error(e), identity)
+      val note = Payload.Continuation(TurnSeq(7), 2, findings, CheckoutState.Unread)
+      val stored = """{"kind":"continuation","task":7,"turn":2,""" +
+        """"reason":{"kind":"findings","text":"fix the doc"}}"""
+      (PayloadJson.write(note).render(), PayloadJson.read(ujson.read(stored))) ==>
+        (stored, Right(note))
+    }
+
+    test("a stored findings reason with a blank text is refused") {
+      val stored = """{"kind":"continuation","task":1,"turn":2,""" +
+        """"reason":{"kind":"findings","text":"  "}}"""
+      PayloadJson.read(ujson.read(stored)) ==> Left("the findings are empty")
+    }
+
     test("an occasion is stored by its brief, its document's version and its key, and read back") {
       val note = occasion
       val stored =

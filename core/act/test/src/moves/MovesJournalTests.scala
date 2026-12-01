@@ -973,10 +973,37 @@ object MovesJournalTests extends TestSuite {
         MovesJournal.baseline(source, "r1", applied),
         MovesJournal.example(DeclassificationPolicy(team, 3), 1)
       ) ==> Vector(
-        "v3:3464ce76fd495615db49f4b5f4e95e2a889287aafc2d20d6331d726f55617e0b",
-        "v3:7e2028c399134da30bf6f891dfcae5c4d063758c18ac28ba1cf3c12dec065ef6",
+        "v3:172b78a51c7056ac671849e55a455778ee5f1beda689e437e85bfaeb0076cb8e",
+        "v3:003981429172e0b9cf60ebc38be80d8aa7a4fbcac5499aed81884631ae33f85e",
         "v3:eb1ed11d51bffa793e23e7b79313a7e754b725ad8760e51760b3677e602d2a4f"
       )
+    }
+
+    // The check and baseline digests a screen made while Fenced.Rule named <reply> and no
+    // <findings>.
+    test(
+      "a check or baseline recorded before the rule named <findings> is the same as one made now"
+    ) {
+      val source = DocumentVersionId.of(7).getOrElse(sys.error("no version"))
+      val team = DeclassificationPolicy.Over.Compartment(TestLabels.compartment("team"))
+      val applied = PolicyApplication(DeclassificationPolicy(team, 1), TestPieces.pointer("f"), 1)
+      val rewrite = DocText.of("The team meets offsite.").getOrElse(sys.error("no text"))
+      (
+        MovesJournal.sameCheck(
+          "v3:3464ce76fd495615db49f4b5f4e95e2a889287aafc2d20d6331d726f55617e0b",
+          source,
+          "r1",
+          applied,
+          rewrite,
+          Declassified.Attempt.First
+        ),
+        MovesJournal.sameBaseline(
+          "v3:7e2028c399134da30bf6f891dfcae5c4d063758c18ac28ba1cf3c12dec065ef6",
+          source,
+          "r1",
+          applied
+        )
+      ) ==> (true, true)
     }
 
     // The check and baseline digests a screen made while Fenced.Rule named no <reply>.

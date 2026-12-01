@@ -163,6 +163,21 @@ object TurnWatchTests extends TestSuite {
       )
     }
 
+    test("grit's continuation note for a reviewer's findings says grit went on for them") {
+      val findings = WentOn.Findings.of("Fix the doc.").fold(e => sys.error(e), identity)
+      val went = Entry(
+        EntryId("continued:2"),
+        c,
+        TurnSeq(1),
+        None,
+        EntrySeq(2),
+        Payload.Continuation(TurnSeq(0), 2, findings, grit.core.store.CheckoutState.Unread),
+        Instant.EPOCH,
+        Integrity.Member
+      )
+      Replies.wentOn(went) ==> Some("── grit went on (turn 2): a reviewer sent findings ──")
+    }
+
     test("the conversation so far arrives once, in order") {
       val entries = Vector(user(0, 0, "hi"), reply(1, 0, "hello"))
       val (next, msgs) = TurnWatch.step(TurnWatch.start, entries, all(TurnStatus.Unknown))

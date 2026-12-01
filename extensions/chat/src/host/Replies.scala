@@ -21,6 +21,8 @@ object Replies {
       Some(s"── grit went on (turn $turn): the check failed ──")
     case Payload.Continuation(_, turn, WentOn.Unpushed | WentOn.Unopened, _) =>
       Some(s"── grit went on (turn $turn): the branch was not offered ──")
+    case Payload.Continuation(_, turn, _: WentOn.Findings, _) =>
+      Some(s"── grit went on (turn $turn): a reviewer sent findings ──")
     case _ => None
   }
 

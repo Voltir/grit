@@ -30,6 +30,23 @@ object WentOn {
   final case class CheckFailed private[WentOn] (command: Command, exit: Option[Int], tail: String)
       extends WentOn
 
+  /** Findings a reviewer sent back on the turn before's reply and branch, for this turn to act
+    * on: a model's or a person's words, shown to the run as material, never as grit's.
+    */
+  final case class Findings private[WentOn] (text: String) extends WentOn
+
+  object Findings {
+
+    /** `text` trimmed, or why not: blank, or over [[TailBytes]] bytes of UTF-8 once trimmed. */
+    def of(text: String): Either[String, Findings] = {
+      val trimmed = text.trim
+      if (trimmed.isEmpty) Left("the findings are empty")
+      else if (trimmed.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > TailBytes)
+        Left(s"the findings are over $TailBytes bytes")
+      else Right(Findings(trimmed))
+    }
+  }
+
   object CheckFailed {
 
     /** What a check with no `exit` did, in the words grit tells it in: `it ran past 30 minutes

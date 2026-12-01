@@ -1,5 +1,7 @@
 package grit.core.store
 
+import grit.core.visibility.Integrity
+
 import utest.*
 
 object WentOnTests extends TestSuite {
@@ -37,6 +39,26 @@ object WentOnTests extends TestSuite {
         Left("the check command is over 1024 bytes"),
         Right("x" * 1024)
       )
+    }
+
+    test("findings are their text trimmed") {
+      WentOn.Findings.of("  fix the doc \n").map(_.text) ==> Right("fix the doc")
+    }
+
+    test("blank findings are refused") {
+      WentOn.Findings.of("  \n ") ==> Left("the findings are empty")
+    }
+
+    test("findings over TailBytes are refused, and at it kept") {
+      (
+        WentOn.Findings.of("é" * (WentOn.TailBytes / 2 + 1)),
+        WentOn.Findings.of("a" * WentOn.TailBytes).map(_.text.length)
+      ) ==> (Left(s"the findings are over ${WentOn.TailBytes} bytes"), Right(WentOn.TailBytes))
+    }
+
+    test("a continuation for findings is believed no higher than Member") {
+      val findings = WentOn.Findings.of("fix the doc").fold(e => sys.error(e), identity)
+      WentOn.believed(findings, CheckoutState.Unread, Integrity.Authority) ==> Integrity.Member
     }
 
     test("a stored failed check is refused with exit code 0, or output failed would not keep") {

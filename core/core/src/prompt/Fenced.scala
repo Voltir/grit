@@ -61,6 +61,9 @@ enum Tag(val name: String, val kind: Tag.Kind) extends caps.Pure {
 
   /** What a run grit started for one task replied. */
   case Reply extends Tag("reply", Tag.Kind.Material)
+
+  /** Findings a reviewer sent back on a run's last turn. */
+  case Findings extends Tag("findings", Tag.Kind.Material)
 }
 
 object Tag {

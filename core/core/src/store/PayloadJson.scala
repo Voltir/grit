@@ -40,6 +40,8 @@ object PayloadJson {
         case WentOn.Unpushed => o("reason") = ujson.Obj("kind" -> "unpushed")
         case WentOn.Unopened => o("reason") = ujson.Obj("kind" -> "unopened")
         case f: WentOn.CheckFailed => o("reason") = writeCheckFailed(f)
+        case f: WentOn.Findings =>
+          o("reason") = ujson.Obj("kind" -> "findings", "text" -> f.text)
       }
       if (!checkout.isEmpty) o("checkout") = writeCheckout(checkout)
       o
@@ -543,6 +545,7 @@ object PayloadJson {
         case "check-failed" => readCheckFailed(v)
         case "unpushed" => Right(WentOn.Unpushed)
         case "unopened" => Right(WentOn.Unopened)
+        case "findings" => str(o, "text").flatMap(WentOn.Findings.of)
         case other => Left(s"unknown continuation reason: $other")
       }
     } yield reason

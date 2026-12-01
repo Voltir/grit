@@ -56,17 +56,19 @@ object Shown {
 
   /** grit's note a task's next turn begins with ([[Payload.Continuation]]), its words fenced as
     * its note, never escaped: what they say for `reason` (the turn before ended at its limit,
-    * its task's check failed, or its check passed with its branch not offered), then, when
+    * its task's check failed, its branch not offered, or its reviewer's findings), then, when
     * `checkout` holds anything, a last paragraph naming what of it follows. After the note, as
     * material, each fenced as a tool's output under the command that read it: a failed check's
     * output, then `checkout`'s diff stat (or, with no file differing from its base, a sentence
-    * of the note saying so), its untracked files and its last failed command's flagged lines.
+    * of the note saying so), its untracked files and its last failed command's flagged lines;
+    * and, after a reviewer's findings, those findings fenced as [[Tag.Findings]].
     */
   def continuation(reason: WentOn, checkout: CheckoutState): String = {
     val (words, output) = reason match {
       case WentOn.AtLimit => (Continuing, None)
       case WentOn.Unpushed => (Unpushed, None)
       case WentOn.Unopened => (Unopened, None)
+      case findings: WentOn.Findings => (Findings, Some(Fenced.in(Tag.Findings, findings.text)))
       case failed: WentOn.CheckFailed =>
         (checkFailed(failed), Some(Fenced.toolOutput(failed.command.text, failed.tail)))
     }
@@ -149,6 +151,17 @@ object Shown {
     "Your last reply ended the turn, and the task's acceptance command passes and your branch " +
       "is pushed, but no pull request is open for it.",
     "Call offer_pull_request with a title and a body. " + Afresh
+  )
+
+  /** grit's words after a reviewer sent findings back on the turn before's reply and branch
+    * ([[WentOn.Findings]]): they follow this note, fenced as material.
+    */
+  private val Findings: Vector[String] = Vector(
+    "Your last reply ended the turn, and a reviewer has read it and your branch. Their findings " +
+      "follow this note.",
+    "Act on each finding: change the code where it asks for a change, commit, and run the " +
+      "task's checks again before you reply. In your reply, say for each finding what you " +
+      "changed, or why you changed nothing. " + Afresh
   )
 
   private def Afresh: String =
