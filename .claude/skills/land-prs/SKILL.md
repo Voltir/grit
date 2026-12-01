@@ -83,7 +83,10 @@ local branch holding commits origin lacks.
      Never retry it another way.
    - because main moved on (a non-fast-forward rejection): `git -C <lander> fetch origin`, then
      stop, saying so. A later landing stacks again, from the new `main`.
-9. **Detach.** `git -C <lander> checkout --detach`.
+9. **Detach.** `git -C <lander> checkout --detach`. Then re-pin the lander's enola baseline at
+   the new main, from inside it: when step 5 ran the gate, its law regenerated the snapshot at
+   `<head>`, so `tools/enola baseline pin mcp-arch.yaml` pins it; when step 5 skipped the gate,
+   `scripts/enola-repin`.
 10. **Merged.** Wait, at most 30 minutes, until each pull request's `gh pr view <n> --json state`
    reads `MERGED`. Then, for each branch, check its head is an ancestor of `origin/main`
    (`git -C <lander> fetch origin`, then `git -C <lander> merge-base --is-ancestor origin/<branch>

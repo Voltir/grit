@@ -39,7 +39,8 @@ session's opening names no claim holder, say that the checkout is not joined, an
    <fixer>/scripts/fetch-<tool>.sh` for each `<tool>` of `enola`, `scalafmt` and `shellcheck` for
    which `git -C <fixer> diff --quiet <was> HEAD -- scripts/fetch-<tool>.sh` fails, and for
    `scalafmt` when the same is true of `.scalafmt.conf`. A fetch that fails stops the take, in its
-   own words.
+   own words. Then `cd <fixer> && scripts/enola-repin`, which re-pins its enola baseline at main;
+   a refusal stops the take, in its own words.
 2. **Go on, or claim.** `project_claims` with `project` `grit`: a claim in role `coder` whose
    `holder` is the coder's is one this session's coder already holds; take its key. Otherwise
    `project_claim` with `oldest` `{"project": "grit", "kind": "checkpoint", "state": "ready"}`,

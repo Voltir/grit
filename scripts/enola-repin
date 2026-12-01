@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Re-pins this checkout's enola baseline at origin/main, so the law and enola's stop hook grade
+# only what changed since main. Run it after a checkout moves to main (fetch first):
+#
+#     scripts/enola-repin
+#
+# It refuses unless the worktree is clean and HEAD is exactly origin/main, then runs the law,
+# which regenerates the snapshot and must pass, and pins that snapshot.
+#
+# Pinning only there is safe: main's head passed the gate before main moved to it, so the
+# baseline accepts nothing the law has not already passed; and the law fails on any import
+# cycle whatever the baseline (the TRAP above its cycle check in scripts/enola-law.sh), so a
+# re-pin cannot hide one.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "enola-repin: the worktree is not clean; pinning it would accept its changes." >&2
+  exit 1
+fi
+head=$(git rev-parse HEAD)
+main=$(git rev-parse origin/main)
+if [ "$head" != "$main" ]; then
+  echo "enola-repin: HEAD ($head) is not origin/main ($main); check out origin/main, after a fetch." >&2
+  exit 1
+fi
+
+bash scripts/enola-law.sh
+tools/enola baseline pin mcp-arch.yaml

@@ -10,6 +10,10 @@ symbol facts guide exploration only (CLAUDE.md, "The architecture gate (enola)")
 - **The gate:** `bash scripts/enola-law.sh`. It regenerates the snapshot, checks every rule in
   `enola-intent.yaml`, and fails on any cycle between production packages and on its own
   greps. `scripts/check` runs it.
+- **A checkout's baseline is re-pinned at main** by `scripts/enola-repin` when the checkout moves
+  to main, so the law and the stop hook grade only what changed since main. The lander and the
+  fixer do this through their skills (`land-prs`, `take`); the main checkout is re-pinned the same
+  way after it is fast-forwarded.
 - **After changing the law, `enola-intent.yaml`, or where a module's folder is:**
   `scripts/enola-plant`, which must report every plant caught.
 - **What a change did to the structure:** before editing, run the law and copy `.enola` to a
