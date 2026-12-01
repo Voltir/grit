@@ -581,8 +581,9 @@ object CatalogJson {
     }
 
   /** What [[pricing]] wrote, or why not: a rate that is no number or below 0, or a step that
-    * does not lengthen or rise, or a price by the hour that is no price by the hour
-    * ([[Pricing.of]]).
+    * does not lengthen or rise; with `offPeak`, a price by the hour that has a step, names no
+    * peak, has off-peak rates not below the peak's, or has a peak with no days or not ending
+    * after it begins ([[Pricing.of]]).
     */
   private def readPricing(v: ujson.Value, at: String): Either[String, Pricing] =
     for {
