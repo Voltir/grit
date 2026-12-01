@@ -90,6 +90,29 @@ object AnthropicStreamTests extends TestSuite {
         Left(ProviderError.Refused("model error: stopped (invalid_request_error)"))
     }
 
+    test(
+      "DeepSeek's stream, with pings and keep-alive comments, folds as Anthropic's; its error frame with no event type may pass if sent again, and one naming its type is classed by it"
+    ) {
+      // As DeepSeek's Anthropic API guide describes its stream (read 2026-11-30): `ping` events
+      // and `:` comments between events, no `[DONE]`, and on a generation-start timeout an
+      // unnamed `data:` frame holding only an `error`, after which the connection closes.
+      val ping = Vector("event: ping", """data: {"type":"ping"}""", "", ": keep-alive", "")
+      val text = event(
+        """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"hi"}}"""
+      ) ++ event("""{"type":"content_block_stop","index":0}""")
+      val ended = event(
+        """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}"""
+      ) ++ ping ++ event("""{"type":"message_stop"}""")
+      folded(started ++ ping ++ text ++ ended)._1.map(m => (m.blocks, m.stop)) ==> Right(
+        (Vector(AssistantBlock.Text("hi")), StopReason.EndTurn)
+      )
+      folded(started ++ ping ++ event("""{"error":{"message":"generation timed out"}}"""))._1 ==>
+        Left(ProviderError.Unavailable("model error: generation timed out"))
+      folded(
+        started ++ event("""{"error":{"type":"invalid_request_error","message":"bad"}}""")
+      )._1 ==> Left(ProviderError.Refused("model error: bad (invalid_request_error)"))
+    }
+
     test("unknown events are skipped; a stream cut short may pass if sent again") {
       val text = event(
         """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"hi"}}"""

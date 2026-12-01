@@ -23,8 +23,9 @@ object AnthropicStream {
 
   /** The response body the SSE `lines` add up to, telling `onDelta` each piece of text and
     * thinking as it is read, and each tool call as its block begins; or why they add up to
-    * none. An `error` event is [[AnthropicJson.modelError]]'s; a stream that ends before
-    * `message_stop` is [[ProviderError.Unavailable]]; an unknown event is skipped.
+    * none. An `error` event is [[AnthropicJson.modelError]]'s, and an event with no type but an
+    * `error` [[AnthropicJson.unnamedError]]'s; a stream that ends before `message_stop` is
+    * [[ProviderError.Unavailable]]; an unknown event is skipped.
     */
   def fold(lines: Iterator[String], onDelta: Delta => Unit): Either[ProviderError, ujson.Value] = {
     var message: Option[ujson.Obj] = None
@@ -106,6 +107,10 @@ object AnthropicStream {
                     )
                   )
                 )
+              case None =>
+                event.get("error").flatMap(_.objOpt).foreach { error =>
+                  outcome = Some(Left(AnthropicJson.unnamedError(error)))
+                }
               case _ => () // `ping`, and event types added after this was written
             }
         }

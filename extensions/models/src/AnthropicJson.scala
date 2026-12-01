@@ -146,6 +146,14 @@ object AnthropicJson {
       kind,
       kind(error).exists(t => t == "overloaded_error" || t == "api_error")
     )
+
+  /** An `error` sent after the 200 in a data frame with no event type, as DeepSeek sends one when
+    * its generation does not start in time, closing the stream after it: [[modelError]]'s when
+    * the error names its type, else [[ProviderError.Unavailable]], as a stream cut short is.
+    */
+  def unnamedError(error: collection.Map[String, ujson.Value]): ProviderError =
+    if (kind(error).isDefined) modelError(error)
+    else ProviderHttp.modelError(error, kind, transient = true)
   private def tool(t: ToolSchema): ujson.Obj = {
     val wire =
       ujson.Obj("name" -> t.name, "description" -> t.description, "input_schema" -> t.parameters)
