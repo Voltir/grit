@@ -10,7 +10,7 @@ import grit.core.id.AgentType
 import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.place.{Repository, WorkName}
 import grit.core.provider.ToolSchema
-import grit.core.store.{Origin, WentOn}
+import grit.core.store.{Origin, PayloadJson, WentOn}
 import grit.core.tool.{Outcome, ToolName}
 import grit.core.visibility.Integrity
 import grit.mcp.wire.{CallResult, McpTool}
@@ -171,12 +171,11 @@ private[commands] object DelegationTools {
       .find(k => !known(k))
       .fold(Right(()))(k => Left(s"$k: not an argument of ${ToolName.value(tool)}"))
 
+  /** `words` as a command, read as a stored one is ([[PayloadJson.readArgv]]); `check: ` and why
+    * when they are no command's words.
+    */
   private def checkOf(words: ujson.Value): Either[String, Argv] =
-    words.arrOpt.map(_.toVector.flatMap(_.strOpt)) match {
-      case Some(program +: rest) if words.arr.size == rest.size + 1 =>
-        Argv.of(program, rest*).left.map(why => s"check: $why")
-      case _ => Left("check: give a command's words, the program first")
-    }
+    PayloadJson.readArgv(words).left.map(why => s"check: $why")
 
   /** `text` read as `<repository>/<run>`. */
   private def runOf(text: String): Option[Origin.Work] =

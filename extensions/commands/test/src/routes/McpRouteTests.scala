@@ -299,7 +299,7 @@ object McpRouteTests extends TestSuite {
             true
           )
         ),
-        Right(("check: give a command's words, the program first", true)),
+        Right(("check: a command has no words", true)),
         Right(("branch: not an argument of delegate", true))
       )
       spawns.started ==> Vector.empty
