@@ -63,13 +63,13 @@ object RunReportLiveTests extends TestSuite {
       lines ==>
         Vector(
           s"conversation ${ConversationId.value(conversation)}",
-          "turn 0 · 0 rounds · 0 calls · 0 rounds with more than one",
+          "turn 0 · 0 rounds with tool calls · 0 calls · 0 rounds with more than one",
           "  no edit or write",
           "  run wait: 0s",
-          "turn 1 · 0 rounds · 0 calls · 0 rounds with more than one",
+          "turn 1 · 0 rounds with tool calls · 0 calls · 0 rounds with more than one",
           "  no edit or write",
           "  run wait: 0s",
-          "all turns · 0 rounds · 0 calls · 0 rounds with more than one",
+          "all turns · 0 rounds with tool calls · 0 calls · 0 rounds with more than one",
           "  no edit or write",
           "  run wait: 0s"
         )

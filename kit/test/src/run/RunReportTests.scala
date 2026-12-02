@@ -2,7 +2,10 @@ package grit.kit.run
 
 import java.time.Instant
 
-import grit.core.id.{ConversationId, TurnSeq}
+import grit.core.id.{ConversationId, EntryId, EntrySeq, ToolCallId, TurnSeq}
+import grit.core.message.{AssistantBlock, Message, StopReason, Usage}
+import grit.core.store.{Entry, Payload}
+import grit.core.visibility.Integrity
 
 import utest.*
 
@@ -20,6 +23,18 @@ object RunReportTests extends TestSuite {
   private def round(calls: Vector[RunReport.Call]): RunReport.Round =
     RunReport.Round(calls, None)
 
+  private def entry(seq: Int, payload: Payload): Entry =
+    Entry(
+      EntryId(s"e$seq"),
+      conversation,
+      TurnSeq(0),
+      None,
+      EntrySeq(seq),
+      payload,
+      at,
+      Integrity.Member
+    )
+
   private def turn(
       seq: Int,
       rounds: Vector[RunReport.Round],
@@ -35,11 +50,11 @@ object RunReportTests extends TestSuite {
         )
       ) ==> Vector(
         "conversation c1",
-        "turn 0 · 2 rounds · 3 calls · 1 round with more than one",
+        "turn 0 · 2 rounds with tool calls · 3 calls · 1 round with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  no edit or write",
         "  run wait: 0s",
-        "all turns · 2 rounds · 3 calls · 1 round with more than one",
+        "all turns · 2 rounds with tool calls · 3 calls · 1 round with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  no edit or write",
         "  run wait: 0s"
@@ -59,12 +74,12 @@ object RunReportTests extends TestSuite {
         )
       ) ==> Vector(
         "conversation c1",
-        "turn 0 · 1 round · 3 calls · 1 round with more than one",
+        "turn 0 · 1 round with tool calls · 3 calls · 1 round with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  read src/a.scala · 2 times",
         "  no edit or write",
         "  run wait: 0s",
-        "all turns · 1 round · 3 calls · 1 round with more than one",
+        "all turns · 1 round with tool calls · 3 calls · 1 round with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  read src/a.scala · 2 times",
         "  no edit or write",
@@ -85,16 +100,16 @@ object RunReportTests extends TestSuite {
       val unedited = turn(1, Vector(round(Vector(reading("d"))), round(Vector(reading("e")))))
       RunReport.lines(conversation, Vector(edited, unedited)) ==> Vector(
         "conversation c1",
-        "turn 0 · 4 rounds · 4 calls · 0 rounds with more than one",
+        "turn 0 · 4 rounds with tool calls · 4 calls · 0 rounds with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  tool edit · 1 call · 0 bytes",
         "  rounds before first edit: 2",
         "  run wait: 0s",
-        "turn 1 · 2 rounds · 2 calls · 0 rounds with more than one",
+        "turn 1 · 2 rounds with tool calls · 2 calls · 0 rounds with more than one",
         "  tool read · 2 calls · 0 bytes",
         "  no edit or write",
         "  run wait: 0s",
-        "all turns · 6 rounds · 6 calls · 0 rounds with more than one",
+        "all turns · 6 rounds with tool calls · 6 calls · 0 rounds with more than one",
         "  tool read · 5 calls · 0 bytes",
         "  tool edit · 1 call · 0 bytes",
         "  rounds before first edit: 2",
@@ -117,17 +132,47 @@ object RunReportTests extends TestSuite {
       )
       RunReport.lines(conversation, Vector(ran)) ==> Vector(
         "conversation c1",
-        "turn 0 · 2 rounds · 3 calls · 1 round with more than one",
+        "turn 0 · 2 rounds with tool calls · 3 calls · 1 round with more than one",
         "  tool run · 1 call · 40 bytes",
         "  tool read · 2 calls · 65 bytes",
         "  no edit or write",
         "  run wait: 3s",
-        "all turns · 2 rounds · 3 calls · 1 round with more than one",
+        "all turns · 2 rounds with tool calls · 3 calls · 1 round with more than one",
         "  tool run · 1 call · 40 bytes",
         "  tool read · 2 calls · 65 bytes",
         "  no edit or write",
         "  run wait: 3s"
       )
+      val asked = ToolCallId("call-1")
+      val written = Vector(
+        entry(
+          1,
+          Payload.Exchange(
+            Message.Assistant(
+              Vector(AssistantBlock.ToolCall(asked, "read", ujson.Obj("path" -> ujson.Str("a")))),
+              StopReason.ToolUse,
+              Usage.Zero,
+              "test"
+            )
+          )
+        ),
+        entry(2, Payload.Result(Message.ToolResult(asked, "héllo", false), "read a"))
+      )
+      RunReport.lines(
+        conversation,
+        Vector(RunReport.Turn.of(TurnSeq(0), written, Vector.empty))
+      ) ==>
+        Vector(
+          "conversation c1",
+          "turn 0 · 1 round with tool calls · 1 call · 0 rounds with more than one",
+          "  tool read · 1 call · 6 bytes",
+          "  no edit or write",
+          "  run wait: 0s",
+          "all turns · 1 round with tool calls · 1 call · 0 rounds with more than one",
+          "  tool read · 1 call · 6 bytes",
+          "  no edit or write",
+          "  run wait: 0s"
+        )
     }
 
     test("the totals line sums every turn") {
@@ -141,16 +186,16 @@ object RunReportTests extends TestSuite {
       )
       RunReport.lines(conversation, Vector(first, second)) ==> Vector(
         "conversation c1",
-        "turn 0 · 1 round · 1 call · 0 rounds with more than one",
+        "turn 0 · 1 round with tool calls · 1 call · 0 rounds with more than one",
         "  tool read · 1 call · 0 bytes",
         "  no edit or write",
         "  run wait: 0s",
-        "turn 1 · 2 rounds · 3 calls · 1 round with more than one",
+        "turn 1 · 2 rounds with tool calls · 3 calls · 1 round with more than one",
         "  tool run · 1 call · 0 bytes",
         "  tool read · 2 calls · 0 bytes",
         "  no edit or write",
         "  run wait: 4s",
-        "all turns · 3 rounds · 4 calls · 1 round with more than one",
+        "all turns · 3 rounds with tool calls · 4 calls · 1 round with more than one",
         "  tool read · 3 calls · 0 bytes",
         "  tool run · 1 call · 0 bytes",
         "  no edit or write",

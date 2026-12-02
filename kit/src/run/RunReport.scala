@@ -1,5 +1,6 @@
 package grit.kit.run
 
+import java.nio.charset.StandardCharsets
 import java.time.{Duration, Instant}
 
 import grit.core.id.{ConversationId, ToolCallId, TurnSeq}
@@ -15,7 +16,7 @@ object RunReport {
   /** A tool call as the model sent it: the tool's name and its arguments. */
   final case class Call(name: String, arguments: ujson.Value)
 
-  /** One tool result: the tool whose call it answers, and its content's length. */
+  /** One tool result: the tool whose call it answers, and its content's UTF-8 length in bytes. */
   final case class Result(tool: String, bytes: Int)
 
   /** One of a turn's rounds: its reply's tool calls, and when its model call started (`None`
@@ -51,17 +52,19 @@ object RunReport {
         .toMap
       val results = payloads.collect {
         case Payload.Result(Message.ToolResult(call, content, _), _) =>
-          names.get(call).map(name => Result(name, content.length))
+          names.get(call).map(name => Result(name, content.getBytes(StandardCharsets.UTF_8).length))
       }.flatten
       Turn(turnSeq, rounds, results)
     }
   }
 
-  /** The report of `turns` of `conversation`, oldest first. Per turn: its rounds; its tool calls,
-    * and how many rounds made more than one; per tool, its calls and its results' bytes; each
-    * path `read` was asked for more than once, with its count; the rounds before its first call
-    * of `edit` or `write`; and the seconds from a round whose calls included `run` to the next
-    * model call's start, summed. Then the same over all turns.
+  /** The report of `turns` of `conversation`, oldest first. Per turn: the rounds that called
+    * tools; its tool calls, and how many of those rounds made more than one; per tool, its calls
+    * and its results' UTF-8 bytes; each path `read` was asked for more than once, with its count;
+    * the rounds before its first call of `edit` or `write`; and `run wait`, the time from the
+    * start of each round that called `run` to the next round's model call, summed and printed as
+    * a duration such as `1m 5s`, or `unknown` when a start is not recorded. A turn's last model
+    * call, a plain reply, calls no tools and so records no round. Then the same over all turns.
     */
   def lines(conversation: ConversationId, turns: Vector[Turn]): Vector[String] = {
     val perTurn = turns.flatMap(turn =>
@@ -98,10 +101,12 @@ object RunReport {
     toolLines ++ pathLines ++ editLine ++ Vector(waitLine)
   }
 
-  /** What `label` names of `turns`: its rounds, its calls, and the rounds that made more than one. */
+  /** What `label` names of `turns`: its rounds that called tools, its calls, and the rounds that
+    * made more than one.
+    */
   private def head(label: String, turns: Vector[Turn]): String = {
     val rounds = turns.flatMap(_.rounds)
-    s"$label · ${Words.counted(rounds.size, "round")} · " +
+    s"$label · ${Words.counted(rounds.size, "round")} with tool calls · " +
       s"${Words.counted(rounds.map(_.calls.size).sum, "call")} · " +
       s"${Words.counted(rounds.count(_.calls.size > 1), "round")} with more than one"
   }
