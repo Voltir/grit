@@ -1769,10 +1769,12 @@ abstract class InboxContract extends TestSuite {
         store.end(first)
         (
           store.spawns
-            .reviewed(first, findings, ana, Integrity.Authority, Label.Public, None)
-            .isRight,
+            .reviewed(first, findings, ana, Integrity.Authority, Label.Public, None),
           store.believed(work)
-        ) ==> (true, Vector(Integrity.Authority, Integrity.Member))
+        ) ==> (
+          Right(NextTurn.Started(TurnRef(first.conversationId, TurnSeq(1)))),
+          Vector(Integrity.Authority, Integrity.Member)
+        )
       }
     }
 
