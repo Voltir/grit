@@ -100,8 +100,8 @@ object AllowlistedCodingTests extends TestSuite {
     case _ => f"step $n%03d went as it should"
   }
 
-  /** 400 lines, 11 KB: past what an answer shows whole. */
-  private lazy val long = (1 to 400).map(step).mkString("", "\n", "\n")
+  /** 1500 lines, 41 KB: past the 32 KB an answer shows whole. */
+  private lazy val long = (1 to 1500).map(step).mkString("", "\n", "\n")
 
   /** The id the scripted runs give their `n`th run. */
   private def nth(n: Int): String = RunId.of(s"scripted-$n").written
@@ -819,7 +819,7 @@ object AllowlistedCodingTests extends TestSuite {
             false,
             Outcome.Done(
               s"Still running after 30 seconds, as `$id`; it is killed at 600 seconds. Its " +
-                "output so far: " + shown(400, 11, (361 to 400).map(step)) +
+                "output so far: " + shown(1500, 41, (1461 to 1500).map(step)) +
                 s"\n\nCall `tail` with id `$id` to see how it stands, giving `wait` to wait for " +
                 "it to end, or `stop` to end it."
             )
@@ -830,7 +830,7 @@ object AllowlistedCodingTests extends TestSuite {
             false,
             Outcome.Done(
               "`./mill test`\nExit code 1. Output: " +
-                shown(401, 11, (362 to 400).map(step) :+ "1 FAILED")
+                shown(1501, 41, (1462 to 1500).map(step) :+ "1 FAILED")
             )
           )
         )
@@ -858,7 +858,7 @@ object AllowlistedCodingTests extends TestSuite {
           "   100\tFAIL grit.pool.PoolTests > a lease returned is reused\n" +
             "   101\t  assertion failed: ==> assertion failed: 1 != 2\n" +
             "   102\tstep 102 went as it should\n   103\tstep 103 went as it should\n" +
-            "   104\tstep 104 went as it should\n…\n   401\t1 FAILED"
+            "   104\tstep 104 went as it should\n…\n   1501\t1 FAILED"
         )
       )
     }
@@ -1144,7 +1144,7 @@ object AllowlistedCodingTests extends TestSuite {
         ),
         run.exists(
           _.contains(
-            "A non-zero exit is returned, not an error. An output over 8 KB is answered with " +
+            "A non-zero exit is returned, not an error. An output over 32 KB is answered with " +
               "its size, its lines that look like errors, warnings or failing tests, each after " +
               "its line number, and up to its last 40 lines. All of it is in a file in the " +
               "checkout the answer names, for `read` and `search`, kept until 8 newer commands " +

@@ -24,8 +24,8 @@ object RunAnswerTests extends TestSuite {
       case None => throw new IllegalStateException(s"no fixture runs/$name")
     }
 
-  /** 8 KB: smaller than a call's one command is shown, so these fixtures, 9 KB and 27 KB, are
-    * cut, and so is a sequence's share of [[RunAnswer.WholeBytes]].
+  /** 8 KB: smaller than the [[RunAnswer.WholeBytes]] a call's one command is shown, so these
+    * fixtures, 9 KB and 27 KB, are cut, as a sequence's share of it cuts each command's answer.
     */
   private val Cut = 8 * 1024
 
@@ -38,6 +38,10 @@ object RunAnswerTests extends TestSuite {
   private def sections(answer: String): Vector[String] = answer.split("\n\n").toVector
 
   val tests = Tests {
+    test("a run's answer shows 32 KB whole: about what Claude Code's Bash shows") {
+      RunAnswer.WholeBytes ==> 32 * 1024
+    }
+
     test(
       "an output of at most WholeBytes comes back whole after its heading; a byte more does not"
     ) {
@@ -49,7 +53,7 @@ object RunAnswerTests extends TestSuite {
         s"Output:\n$one",
         s"Output:\n$full",
         Some(
-          "Output: 1 line, 9 KB, too long to show whole. All of it is in " +
+          "Output: 1 line, 33 KB, too long to show whole. All of it is in " +
             "`.grit/runs/p/3f9a2c1e.out`, for `read` and `search`."
         )
       )

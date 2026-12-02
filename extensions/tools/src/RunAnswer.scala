@@ -7,16 +7,17 @@ import scala.util.matching.Regex
 import grit.core.host.{Clipped, LineNumbers, RelPath, RunOutput, Workspace}
 import grit.prose.words.Words
 
-/** A run's output as `run`, `tail` and `stop` answer with it: whole when it is at most
-  * [[WholeBytes]], else its size and file, the lines above its tail that look like failures, and
-  * its tail.
+/** A run's output as `run`, `tail` and `stop` answer with it: whole when it is at most the
+  * answer's limit, [[WholeBytes]] for a call's one command, else its size and file, the lines
+  * above its tail that look like failures, and its tail.
   */
 private[tools] object RunAnswer {
 
-  /** 8 KB: the most of a run's output an answer shows whole. An answer is sent again with every
-    * later call of its turn.
+  /** 32 KB: the most of a run's output an answer shows whole. Claude Code's Bash shows about
+    * 30,000 characters whole, and a whole answer is read from the provider's cache each later
+    * call of its turn that is sent again.
     */
-  val WholeBytes: Int = 8 * 1024
+  val WholeBytes: Int = 32 * 1024
 
   /** 3 KB: the most of the flagged lines above the tail shown, numbered, with the [[Following]]
     * lines after each; [[Failing]]'s first, then [[Noted]]'s in what is left. The rest are
