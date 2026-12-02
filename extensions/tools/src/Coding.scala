@@ -601,7 +601,8 @@ object Coding {
       // An argv is content, never a shape; a commit's sha and subject are its own.
       .logging((a, at, shown) =>
         Some(
-          committed(at, commits(a.argv), shown).getOrElse(Unrecorded.Ran(Event.Shape.Empty))
+          committed(at, Commands.commits(a.argv), shown)
+            .getOrElse(Unrecorded.Ran(Event.Shape.Empty))
         )
       )
       .changing
@@ -701,7 +702,7 @@ object Coding {
           guard
             .judge(a.argv, classification)
             .why
-            .fold(if (commits(a.argv)) committing else started)(why =>
+            .fold(if (Commands.commits(a.argv)) committing else started)(why =>
               refused(s"guard ${a.argv.written}", why, _ => RunRefusals.Again)
             )
       outcome.saying(a.said)
@@ -989,14 +990,6 @@ object Coding {
     if (out.isEmpty) s"$ExitLead${ran.exit}; no output."
     else s"$ExitLead${ran.exit}. Output:\n$out"
   }
-
-  /** `argv` runs `git commit`, with any `-C <dir>` before it. */
-  private def commits(argv: Argv): Boolean =
-    argv.program == "git" && (argv.args match {
-      case "commit" :: _ => true
-      case "-C" :: _ :: "commit" :: _ => true
-      case _ => false
-    })
 
   /** `Exit code `: what a run's answer begins with, before its exit code. */
   private[tools] val ExitLead: String = "Exit code "
