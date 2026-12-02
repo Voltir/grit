@@ -571,7 +571,7 @@ object TurnDelegateTests extends TestSuite {
     }
 
     test(
-      "a coding run's reply is told with its branch, how it differs, its untracked files, the command showing its change and its check's verdict, fenced as output, its cost only when priced"
+      "a coding run's reply tells what its branch held, fenced, its cost only when priced"
     ) {
       import grit.core.store.{Acceptance, CheckoutState, WentOn}
       val child =

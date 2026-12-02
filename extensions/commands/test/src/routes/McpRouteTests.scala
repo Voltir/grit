@@ -164,7 +164,7 @@ object McpRouteTests extends TestSuite {
     }
 
     test(
-      "tools/list lists delegate and delegate_status after the offered commands, as their schemas say, delegate_status alone reading"
+      "tools/list lists the offered commands, then delegate, delegate_status and delegate_findings, pinning delegate's and delegate_status's wire forms, delegate_status alone reading"
     ) {
       val (_, listed) = rpc(routed(offered, spawns = spawning()), "tools/list", ujson.Obj())
       val tools = listed("result")("tools").arr.toVector
