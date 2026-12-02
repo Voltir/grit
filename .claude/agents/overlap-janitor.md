@@ -66,6 +66,10 @@ for a doc to be added or lengthened; a missing fact a type could hold is a missi
 - Every overlap flag cites both sides, `file:line` (or the scout query that shows each), and says
   what differs between them. No second side, no flag.
 - Say what merging them would take in one line: which survives, and what its callers change.
+- For a same-word or synonym flag, the fix you name is a more precise pair of words on one side or
+  both (`HelpEntry` and `BranchEntry` where both were `Entry`), never another single word: a clash
+  shows the word alone was too general for either use, and a one-word substitute (`Delta`) is as
+  vague and one more to learn. Give the two-word names.
 - When unsure, mark the row `unsure`. Do not inflate; a clean area is a fine answer.
 
 ## Report (your final message is all that comes back)
