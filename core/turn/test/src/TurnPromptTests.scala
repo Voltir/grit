@@ -226,7 +226,7 @@ object TurnPromptTests extends TestSuite {
     }
 
     test(
-      "reach at a repository says the tools act on this run's working copy of it, never that a person is asked, then how to work there: independent calls together, one suite seen failing first, every changed module's tests before stopping, a commit each step, the named formatter before it; served with none offered, or unserved, says so"
+      "reach at a repository says the tools act on this run's working copy of it, never that a person is asked, then how to work there: independent calls may share a reply, one suite seen failing first, every changed module's tests before stopping, a commit each step, the named formatter before it; served with none offered, or unserved, says so"
     ) {
       (
         TurnPrompt.reach(Some(repo.place), TurnPrompt.Serving.Offering(changing)).text,
@@ -234,9 +234,10 @@ object TurnPromptTests extends TestSuite {
         TurnPrompt.reach(Some(repo.place), TurnPrompt.Serving.Unserved).text
       ) ==> (
         "Your file and command tools act on this run's working copy of the repository grit.\n\n" +
-          "Work in small steps:\n" +
-          "- When calls do not depend on each other's results, make them together in one " +
-          "reply, such as several reads at once.\n" +
+          "How to work here:\n" +
+          "- One reply can hold several tool calls, and their results come back together. " +
+          "Calls that don't depend on each other's results can go in the same reply, and a " +
+          "command that takes several names or files can take them in one call.\n" +
           "- Before you change code, run the one test suite that covers the change and see it " +
           "fail for the reason the change is for. Then make the change and run that suite " +
           "again until it passes.\n" +
@@ -362,9 +363,9 @@ object TurnPromptTests extends TestSuite {
     }
 
     test(
-      "a turn at a served directory offered a tool that changes it is told to work in small steps; offered only read-only tools, it is not, and neither is a repository offered only read-only tools"
+      "a turn at a served directory offered a tool that changes it is told how to work there; offered only read-only tools, it is not, and neither is a repository offered only read-only tools"
     ) {
-      val workingLine = "Work in small steps:\n"
+      val workingLine = "How to work here:\n"
       (
         TurnPrompt
           .reach(Some(Place.of(dir)), TurnPrompt.Serving.Offering(changing))

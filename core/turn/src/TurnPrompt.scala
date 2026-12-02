@@ -413,15 +413,16 @@ object TurnPrompt {
   }
 
   /** How a turn offered a tool that changes its directory is told to work there ([[reach]]):
-    * independent calls in one reply, one suite seen failing before a change, every changed
+    * that independent calls may share a reply, one suite seen failing before a change, every changed
     * module's tests before stopping, the change checked against each constraint the task
     * states, a commit at each step in a git checkout, and the formatter
     * the repository's instructions name before each commit.
     */
   private val Working: String =
-    "Work in small steps:\n" +
-      "- When calls do not depend on each other's results, make them together in one reply, " +
-      "such as several reads at once.\n" +
+    "How to work here:\n" +
+      "- One reply can hold several tool calls, and their results come back together. " +
+      "Calls that don't depend on each other's results can go in the same reply, and a " +
+      "command that takes several names or files can take them in one call.\n" +
       "- Before you change code, run the one test suite that covers the change and see it " +
       "fail for the reason the change is for. Then make the change and run that suite again " +
       "until it passes.\n" +
