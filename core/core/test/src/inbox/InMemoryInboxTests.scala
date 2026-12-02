@@ -3,17 +3,8 @@ package grit.core.inbox
 import java.time.Instant
 
 import grit.core.agent.BranchState
-import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
-import grit.core.id.{
-  CloseRef,
-  ConversationId,
-  EntryId,
-  Href,
-  PrincipalId,
-  SourceId,
-  TurnRef,
-  TurnSeq
-}
+import grit.core.edge.{BranchAnswers, InMemoryEdges}
+import grit.core.id.{CloseRef, ConversationId, EntryId, Href, SourceId, TurnRef, TurnSeq}
 import grit.core.identity.Account
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.period.{CloseReason, Period, TestClosings}
@@ -21,7 +12,6 @@ import grit.core.place.WorkName
 import grit.core.speech.Reach
 import grit.core.spend.Budget
 import grit.core.store.{CheckoutState, Entry, InMemoryVoucher, Origin, Payload, StoreError}
-import grit.core.tool.Retry
 import grit.core.visibility.{Integrity, Visibility}
 import grit.dbos.sql.TestTx
 
@@ -157,32 +147,12 @@ object InMemoryInboxTests extends InboxContract {
       val at = inbox.conversations.all
         .find(_.id == turn.conversationId)
         .fold(sys.error(s"no conversation of $turn"))(_.origin.place)
-      val reg = edges.register(Set(at))
-      val q = ToolRequest(
-        BranchRequest.slot(turn),
-        ToolRequest.Protocol,
-        turn.conversationId,
-        at,
-        PrincipalId.Local,
-        BranchRequest.Tool,
-        Permit.Free,
-        Retry.Rerun,
-        BranchRequest.arguments(None),
-        Set.empty,
-        None,
-        TestTx.atPublic
-      )
       val state = BranchState(
         WorkName.of("w-branch").fold(e => sys.error(e), identity),
         diff,
         None
       )
-      val _ =
-        edges.dispatch(Vector(q))(using TestTx.fake).fold(e => sys.error(e.toString), identity)
-      val _ = edges.claimAs(reg, q)
-      if (!edges.answerAs(reg, q.slot, BranchRequest.answer(state))) {
-        sys.error(s"no edge of ${reg.edge} answers ${q.slot.key}")
-      }
+      BranchAnswers.answer(edges, turn, at, state)
     }
     (
       inbox,

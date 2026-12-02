@@ -6,9 +6,9 @@ import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Gates}
 import grit.core.agent.SubagentFixtures.{ok, scholar, services, subagent}
 import grit.core.agent.{BranchState, Subagents}
 import grit.core.durable.{Flows, InMemoryDurable, StepName}
-import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
+import grit.core.edge.{BranchAnswers, InMemoryEdges}
 import grit.core.flow.{Tainted, Trusted}
-import grit.core.id.{AgentType, CallSlot, ConversationId, PrincipalId, SourceId, TurnRef}
+import grit.core.id.{AgentType, CallSlot, ConversationId, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
 import grit.core.inbox.{
   ForwardingSpawnInbox,
@@ -16,13 +16,11 @@ import grit.core.inbox.{
   InboxError,
   NextTurn,
   SpawnInbox,
-  SpawnReply,
   TurnEnding
 }
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.place.{Place, WorkName}
-import grit.core.store.{Origin, StoreError, Tx, WentOn}
-import grit.core.tool.Retry
+import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.{
   Clearance,
   Compartments,
@@ -135,7 +133,7 @@ object SpawningTests extends TestSuite {
               case Does.Ends(reply, outcome, usd) =>
                 inbox.charge(c, usd)
                 inbox.finish(c, reply.map(Message.said(_, "m")), outcome)
-                branch.foreach(answerBranch(c, origin.place, _))
+                branch.foreach(BranchAnswers.answer(branchCalls, c, origin.place, _))
                 durable.send(origin.parent.workflowId, SpawnInbox.topic(c), ringing(outcome))
             }
           }
@@ -170,31 +168,6 @@ object SpawningTests extends TestSuite {
         if (crashing) { crashing = false; throw new InMemoryDurable.Crash }
         else if (endsLate) Right(None)
         else inbox.ended(child)
-    }
-
-    /** `child`'s branch call, at `at`, answered with `state`, as its edge would. */
-    private def answerBranch(child: TurnRef, at: Place, state: BranchState): Unit = {
-      val reg = branchCalls.register(Set(at))
-      val q = ToolRequest(
-        BranchRequest.slot(child),
-        ToolRequest.Protocol,
-        child.conversationId,
-        at,
-        PrincipalId.Local,
-        BranchRequest.Tool,
-        Permit.Free,
-        Retry.Rerun,
-        BranchRequest.arguments(None),
-        Set.empty,
-        None,
-        grit.dbos.sql.TestTx.atPublic
-      )
-      val _ = branchCalls.dispatch(Vector(q))(using grit.dbos.sql.TestTx.fake)
-      val _ =
-        (
-          branchCalls.claimAs(reg, q),
-          branchCalls.answerAs(reg, q.slot, BranchRequest.answer(state))
-        )
     }
 
     /** A parent turn of `task:{name}`, asked by ana. */
