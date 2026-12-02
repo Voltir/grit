@@ -405,6 +405,11 @@ object InboxError {
     */
   val Taken: String = "a run of that name was begun otherwise: name another run"
 
+  /** Why a review of a conversation that is no run's is refused: it began with no spawn note,
+    * or with one no turn of it follows.
+    */
+  val NotARun: String = "only a run begun by a spawn note is reviewed"
+
   /** Why `by` may not answer the gated call `call` of `workflow`'s turn, whose entries are
     * `entries`, as its transaction reads them, and whose asker is `asker`, at `now`, as
     * [[Inbox.answer]] refuses it: [[NoSuchTurn]] for a turn with no entries, [[NotAsker]] for

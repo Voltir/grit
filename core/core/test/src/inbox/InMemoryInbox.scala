@@ -779,7 +779,7 @@ final class InMemoryInbox(
               again(first, findings)
             )
           )
-      case _ => Left(InboxError.Invalid(InMemoryInbox.NotARun))
+      case _ => Left(InboxError.Invalid(InboxError.NotARun))
     }
 
   /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it,
@@ -993,11 +993,6 @@ final class InMemoryInbox(
 }
 
 object InMemoryInbox {
-
-  /** Why a review of a conversation that is no run's is refused: it began with no spawn note,
-    * or with one no turn of it follows.
-    */
-  val NotARun: String = "only a run begun by a spawn note is reviewed"
 
   /** Empty in-memory stores, under `visibility`, taking an account's person to be as `person`
     * says and what a trusted realm attests it as `membership` says, reading what `records`

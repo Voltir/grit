@@ -1722,12 +1722,7 @@ abstract class InboxContract extends TestSuite {
             Integrity.Member,
             Label.Public,
             None
-          )
-          .left
-          .map {
-            case InboxError.Invalid(_) => "invalid"
-            case other => s"$other"
-          } ==> Left("invalid")
+          ) ==> Left(InboxError.Invalid(InboxError.NotARun))
       }
     }
 

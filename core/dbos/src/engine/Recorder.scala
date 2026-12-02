@@ -350,7 +350,7 @@ private[engine] final class Recorder(
       classification: Label
   )(using Tx^): Either[StoreError, Either[InboxError, Recorder.Reviewed]] =
     conversations.get(run.conversationId).flatMap {
-      case None => Right(Left(InboxError.Invalid(Recorder.NotARun)))
+      case None => Right(Left(InboxError.Invalid(InboxError.NotARun)))
       case Some(c) =>
         for {
           begun <- noteOf(c.id)
@@ -373,7 +373,7 @@ private[engine] final class Recorder(
                 )
               )
           case (Recorder.Begun.Noted(_, _, _), _) => Left(InboxError.NotAsker(by))
-          case _ => Left(InboxError.Invalid(Recorder.NotARun))
+          case _ => Left(InboxError.Invalid(InboxError.NotARun))
         }
     }
 
@@ -580,11 +580,6 @@ private[dbos] object Recorder {
 
   /** The source a spawned child's root is recorded under: one root to its conversation. */
   val SpawnSource: SourceId = SourceId("spawn")
-
-  /** Why a review of a conversation that is no run's is refused: it began with no spawn note,
-    * or with one no turn of it follows.
-    */
-  val NotARun: String = "only a run begun by a spawn note is reviewed"
 
   /** How a conversation begins ([[Recorder.noteOf]]). */
   private enum Begun {
