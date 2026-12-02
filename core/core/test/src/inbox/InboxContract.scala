@@ -1881,6 +1881,46 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
+    test(
+      "a run kept above Public continues with the branch its newest turn read, read at the run's label"
+    ) {
+      val room = TestLabels.place("task:reviewed-internal")
+      val visibility = (for {
+        compartments <- Compartments.of(Vector.empty).left.map(_.toString)
+        rooms <- RoomLabels
+          .of(Vector(room -> Internal), Labelled.Mapped(Label.Public))
+          .left
+          .map(_.toString)
+        v <- Visibility.of(compartments, rooms, Vector.empty, Vector.empty).left.map(_.toString)
+      } yield v).fold(e => throw new java.lang.AssertionError(e), identity)
+      withInbox(Uncapped, visibility) { (inbox, store) =>
+        val here = Origin.Task("reviewed-internal", "parent")
+        val ana = TestAccounts.account("task:ana-reviewed-internal")
+        val findings = TestWentOn.findings("the tests do not run")
+        val branch = InboxContract.diff("origin/main", " 1 file changed, 1 insertion(+)")
+        val parent = inbox
+          .ingest(here, SourceId("p"), said("fix it"), ana, None)
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        val child = InboxContract.child(parent, "s1-0-internal", room)
+        val first = store.spawns
+          .spawned(
+            child,
+            InboxContract.Coder,
+            "Fix the typo.",
+            InboxContract.Cap,
+            Integrity.Member,
+            Internal
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+        store.branch(first, Some(branch))
+        store.end(first)
+        val _ = store.spawns.reviewed(first, findings, ana, Integrity.Member, Internal, None)
+        InboxContract.checkouts(store.written(child)) ==> Vector(
+          CheckoutState(Some(branch), None)
+        )
+      }
+    }
+
     test("a third turn's note carries the second turn's branch, not the first's") {
       withInbox(Uncapped) { (_, store) =>
         val ana = TestAccounts.account("task:ana-third-branch")

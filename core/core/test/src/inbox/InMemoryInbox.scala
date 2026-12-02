@@ -162,6 +162,10 @@ final class InMemoryInbox(
 
   private def inTx[A](body: (Tx^) ?=> A): A = body(using TestTx.fake)
 
+  /** `body` in the fake's transaction at `clearance`, under the visibility it runs on. */
+  private def inTxAt[A](clearance: Clearance)(body: (Tx^) ?=> A): A =
+    body(using TestTx.fake(clearance, visibility))
+
   private def unavailable = Left(InboxError.Unavailable("the database is down"))
 
   /** `origin`'s conversation, as [[conversations]] reads it. */
@@ -784,8 +788,8 @@ final class InMemoryInbox(
 
   /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it,
     * carrying the branch its newest turn read, and started. The read is made in the fake's
-    * transaction, at public clearance: a run kept above Public continues with an unread
-    * checkout.
+    * transaction at the run's label, as the inbox reads it: a run kept above Public still
+    * continues with the branch its turn read.
     */
   private def beginning(
       found: Reviewed,
@@ -794,7 +798,7 @@ final class InMemoryInbox(
       believed: Integrity,
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] = {
-    val checkout = inTx {
+    val checkout = inTxAt(Clearance.of(found.label)) {
       val read: Either[StoreError, Option[BranchState]] =
         conversations
           .get(found.newest.conversationId)
