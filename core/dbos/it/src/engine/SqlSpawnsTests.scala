@@ -392,7 +392,14 @@ object SqlSpawnsTests extends TestSuite {
         val findings = WentOn.Findings
           .of("Add a test.")
           .fold(e => throw new java.lang.AssertionError(e), identity)
-        spawns.reviewed(bo, Integrity.Member, origin, findings) ==> Left(InboxError.NotAsker(bo))
+        val theirs = spawns.reviewed(bo, Integrity.Member, origin, findings)
+        val noRun = spawns.reviewed(
+          bo,
+          Integrity.Member,
+          Origin.Work(held, ok(WorkName.of("w-never-begun"))),
+          findings
+        )
+        (theirs, noRun) ==> (Left(InboxError.NotAsker(bo)), Left(InboxError.NotAsker(bo)))
       } finally engine.close()
     }
   }
