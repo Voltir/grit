@@ -331,12 +331,12 @@ object SqlSpawnsTests extends TestSuite {
             .start(ana, Integrity.Member, coder, "Fix the typo.", None, run(name))
             .fold(e => throw new java.lang.AssertionError(e), identity)
           spawns.status(ana, origin, 1.minute) match {
-            case Delegated.Limited(_, _, _, branch) => branch.isDefined
+            case Delegated.Limited(_, _, _, branch) => branch
             case other => throw new java.lang.AssertionError(other.toString)
           }
         }
         (stood("w-public", Label.Public), stood("w-internal", Label.at(Level.Internal))) ==>
-          (true, false)
+          (Some(BranchState(ok(WorkName.of("w-any")), None, None)), None)
       } finally engine.close()
     }
     test(
