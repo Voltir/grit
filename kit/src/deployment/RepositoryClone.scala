@@ -4,6 +4,7 @@ import java.nio.file.Path
 
 import grit.core.host.Argv
 import grit.core.place.Repository
+import grit.tools.SourceTools
 
 /** A repository's clone on this machine, at `at`, and the directory its working copies are made
   * under, `copies` ([[grit.host.git.WorkingCopies]]): worktrees of the clone, never a second one.
@@ -14,11 +15,14 @@ import grit.core.place.Repository
   * message's and whose classification the repository's label dominates, start a child that runs
   * there what the type's allowlist permits, as the user the deployment is served as. `compile`:
   * the command this repository's coding turns' commits must pass, exiting 0 at the checkout's
-  * root; permitted by the allowlist hosting it. `None`: only the tree is checked.
+  * root; permitted by the allowlist hosting it. `None`: only the tree is checked. `sources`: the
+  * tools its runs read its code with, named before a shell read of those sources answers; `None`:
+  * none named.
   */
 final case class RepositoryClone(
     repository: Repository,
     at: Path,
     copies: Path,
-    compile: Option[Argv]
+    compile: Option[Argv],
+    sources: Option[SourceTools] = None
 ) extends caps.Pure

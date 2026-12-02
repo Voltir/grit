@@ -147,8 +147,9 @@ object LocalEdge {
     * permits, run in the working copy of the run each request is routed to (a spawned child's,
     * by its name) on `grit/{work}`, each `run` judged by a machine guard asking
     * [[Launch.guarding]] of `deployment` and `secrets`, and each commit compiled first with the
-    * clone's `compile` when it declares one, with the repository's instruction file read again every
-    * `every`, as [[over]]'s is; it offers no pull request. What a run leaves uncommitted is
+    * clone's `compile` when it declares one, each shell read of its sources answering after the
+    * line naming the clone's `sources` when it declares them, with the repository's instruction
+    * file read again every `every`, as [[over]]'s is; it offers no pull request. What a run leaves uncommitted is
     * committed to its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]);
     * what its copies' sweeps remove, and any advert that later fails, is logged under
     * `grit.serve`. Refused at open when the clone is no directory, or its place cannot be
@@ -198,7 +199,7 @@ object LocalEdge {
             ),
             Launch.guarding(deployment, secrets),
             deployment.visibility.clearances,
-            None,
+            cloned.sources,
             cloned.compile,
             None
           )
