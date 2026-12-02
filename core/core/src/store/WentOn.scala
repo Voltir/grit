@@ -24,8 +24,9 @@ object WentOn {
   case object Unopened extends WentOn
 
   /** The turn before ended with a reply and no request to go on, and the task's acceptance
-    * command `command` then failed: `exit` its exit code, `None` when it ran past
-    * [[CheckLongest]] and was stopped; `tail` the end of its output, as [[failed]] cuts it.
+    * command `command` then failed: `exit` its exit code, `None` when it ran past the limit it
+    * ran under ([[Acceptance.Longest]] for a turn's check, [[CheckLongest]] for `grit work`'s)
+    * and was stopped; `tail` the end of its output, as [[failed]] cuts it.
     */
   final case class CheckFailed private[WentOn] (command: Command, exit: Option[Int], tail: String)
       extends WentOn
@@ -49,10 +50,11 @@ object WentOn {
 
   object CheckFailed {
 
-    /** What a check with no `exit` did, in the words grit tells it in: `it ran past 30 minutes
-      * and was stopped`, at [[CheckLongest]].
+    /** What a check with no `exit` did, run under `longest`, in the words grit tells it in:
+      * `it ran past 30 minutes and was stopped`.
       */
-    val RanPast: String = s"it ran past ${CheckLongest.toMinutes} minutes and was stopped"
+    def ranPast(longest: FiniteDuration): String =
+      s"it ran past ${longest.toMinutes} minutes and was stopped"
 
     /** A failed check as stored: refused when `exit` is 0, or `tail` is not what [[failed]]
       * keeps of it (over [[TailLines]] lines or [[TailBytes]] bytes, or holding an escape or a
@@ -98,10 +100,13 @@ object WentOn {
   /** The most bytes of UTF-8 a failed check's output keeps, newlines counted. */
   val TailBytes: Int = 4 * 1024
 
-  /** How long a check runs before it is stopped and counted as failed. */
+  /** How long `grit work`'s check runs before it is stopped and counted as failed; a turn's
+    * check is stopped at [[Acceptance.Longest]] instead.
+    */
   val CheckLongest: FiniteDuration = 30.minutes
 
-  /** `command` failed with `exit` (`None`: stopped past [[CheckLongest]]), its output
+  /** `command` failed with `exit` (`None`: stopped past the limit it ran under,
+    * [[Acceptance.Longest]] for a turn's check or [[CheckLongest]] for `grit work`'s), its output
     * `output` kept as its end: ANSI escapes and control characters other than newline and tab
     * removed (a carriage return read as a newline) and trailing whitespace dropped, then cut
     * to its last [[TailLines]] lines

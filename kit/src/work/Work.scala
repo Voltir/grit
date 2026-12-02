@@ -277,12 +277,13 @@ object Work {
   /** The most lines of a failed check's output `grit work` prints. */
   val PrintedLines: Int = 20
 
-  /** What `grit work` prints when the turn named `named` failed its check `failed` and the task
-    * goes on in turn `next` of at most `cap`: the failure, then the last [[PrintedLines]] lines
-    * of its output, each indented under a bar.
+  /** What `grit work` prints when the turn named `named` failed its check `failed`, run up to
+    * [[WentOn.CheckLongest]], and the task goes on in turn `next` of at most `cap`: the failure,
+    * then the last [[PrintedLines]] lines of its output, each indented under a bar.
     */
   def wentOn(named: String, failed: WentOn.CheckFailed, next: Int, cap: Int): String = {
-    val how = failed.exit.fold(WentOn.CheckFailed.RanPast)(code => s"exit $code")
+    val how =
+      failed.exit.fold(WentOn.CheckFailed.ranPast(WentOn.CheckLongest))(code => s"exit $code")
     val lines = Clipped.lines(failed.tail).takeRight(PrintedLines).map(l => s"\n  | $l")
     s"[main] $named: the check failed ($how); going on in a fresh turn (turn $next of at most $cap)" +
       lines.mkString

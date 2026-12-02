@@ -599,7 +599,7 @@ object ShownTests extends TestSuite {
         Shown.turn(Vector(note(None)), Speakers.none)
       ) ==> (
         Some(expected(" with exit code 1")),
-        Vector(expected(": it ran past 30 minutes and was stopped"))
+        Vector(expected(": it ran past 8 minutes and was stopped"))
       )
     }
 

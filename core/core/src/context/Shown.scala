@@ -10,7 +10,16 @@ import grit.core.message.{AssistantBlock, Message}
 import grit.core.period.{Change, Closing, Ground, Section}
 import grit.core.place.Place
 import grit.core.prompt.{Fenced, Tag}
-import grit.core.store.{CheckoutState, ClosingEntry, Entry, Nearby, Payload, Speakers, WentOn}
+import grit.core.store.{
+  Acceptance,
+  CheckoutState,
+  ClosingEntry,
+  Entry,
+  Nearby,
+  Payload,
+  Speakers,
+  WentOn
+}
 
 /** What the model is shown of an entry a window names: the one definition, which an
   * assembler costs and the turn sends.
@@ -170,7 +179,9 @@ object Shown {
 
   /** grit's words after the task's acceptance command failed as `failed` says. */
   private def checkFailed(failed: WentOn.CheckFailed): Vector[String] = {
-    val how = failed.exit.fold(s": ${WentOn.CheckFailed.RanPast}")(code => s" with exit code $code")
+    val how = failed.exit.fold(s": ${WentOn.CheckFailed.ranPast(Acceptance.Longest)}")(code =>
+      s" with exit code $code"
+    )
     Vector(
       "Your last reply ended the turn without asking to go on, so grit ran the task's " +
         s"acceptance command in the task's directory. It failed$how. The end of its output " +
