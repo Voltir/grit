@@ -180,15 +180,6 @@ object PayloadJsonTests extends TestSuite {
       ) ==> (stored, Vector(Right(unpushed), Right(unopened)))
     }
 
-    test("a continuation for findings round-trips") {
-      val findings = WentOn.Findings.of("fix the doc").fold(e => sys.error(e), identity)
-      val note = Payload.Continuation(TurnSeq(7), 2, findings, CheckoutState.Unread)
-      val stored = """{"kind":"continuation","task":7,"turn":2,""" +
-        """"reason":{"kind":"findings","text":"fix the doc"}}"""
-      (PayloadJson.write(note).render(), PayloadJson.read(ujson.read(stored))) ==>
-        (stored, Right(note))
-    }
-
     test("a continuation's waiter round-trips, and one without a waiter writes as before") {
       val findings = WentOn.Findings.of("fix the doc").fold(e => sys.error(e), identity)
       val waiter = TurnRef(ConversationId("0190a000-0000-7000-8000-000000000001"), TurnSeq(3))
@@ -220,7 +211,14 @@ object PayloadJsonTests extends TestSuite {
         """"waiter":{"conversation":"c","turn":"3"}""",
         """"waiter":{"conversation":"c","turn":-1}"""
       ).map(w => PayloadJson.read(ujson.read(s"""{"kind":"continuation","task":7,"turn":2,$w}""")))
-        .map(_.isLeft) ==> Vector.fill(6)(true)
+        .map(_.fold(why => Left(why), _ => Right("read"))) ==> Vector(
+        Left("expected an object"),
+        Left("missing field: conversation"),
+        Left("missing field: turn"),
+        Left("a turn names no conversation"),
+        Left("turn is not a non-negative whole number"),
+        Left("turn is not a non-negative whole number")
+      )
     }
 
     test("a stored findings reason with a blank text is refused") {
