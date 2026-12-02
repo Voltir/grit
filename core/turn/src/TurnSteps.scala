@@ -360,8 +360,8 @@ private[turn] object TurnSteps {
   /** `pin-models`: the catalog in force, pinned as the turn's profile: kept by the store, and
     * its id the step's output, so a replay makes every call under the profile the turn started
     * with. A turn of a spawn-rooted conversation ([[SpawnNote]]) pins its type's ladder
-    * ([[Env.spawnedAs]]) under the same catalog, and one whose type is not declared ends here,
-    * `Undeclared`.
+    * ([[Env.spawnedAs]]) under the same catalog, for its summary too, the deployment's pin for
+    * the query; one whose type is not declared ends here, `Undeclared`.
     */
   val pinModels: Step[Env, TurnRef, Either[TurnFailure, TurnProfileId]] =
     Step.transact[Env, TurnRef, Either[TurnFailure, TurnProfileId]](
@@ -378,9 +378,12 @@ private[turn] object TurnSteps {
               .map(why => TurnFailure.Model(s"no model catalog: $why"))
             child <- spawned(r, turn)
             pinned = catalog.pin
-            profile = child.fold(pinned)(c =>
-              TurnProfile.of(catalog.pinned(c.subagent.ladder), pinned.summary, pinned.query)
-            )
+            profile = child.fold(pinned) { c =>
+              // The child's summary is asked on its own prefix, so it is pinned to the same
+              // ladder: a change of model or effort would lose every message of that prefix.
+              val own = catalog.pinned(c.subagent.ladder)
+              TurnProfile.of(own, own, pinned.query)
+            }
             _ <- env.records.profiles.pin(turn.workflowId, profile).left.map(TurnFailure.ofStore)
           } yield profile.id
         }

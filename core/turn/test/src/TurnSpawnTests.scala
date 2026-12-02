@@ -8,10 +8,12 @@ import grit.core.files.InMemoryPieces
 import grit.core.id.ToolCallId
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.model.TurnProfile
 import grit.core.place.Place
 import grit.core.store.{
   InMemoryConversationStore,
   InMemoryEntryStore,
+  InMemoryModelProfileStore,
   InMemoryPrincipals,
   InMemoryUsageLedger,
   Origin,
@@ -421,10 +423,11 @@ object TurnSpawnTests extends TestSuite {
           spawnedFrom(repository)
         )
       )
-      // The words are pinned in TurnLoopTests; this pins that a child's turn is sent them.
+      // The words are pinned in TurnLoopTests; this pins that a child's turn is sent them, its
+      // summary asked on its own prefix among the calls.
       val child = TaskStatus.schema(false, TaskStatus.Handoff.ToParent).description
       provider.requests.map(_.tools.find(_.name == "task_status").map(_.description)) ==>
-        Vector.fill(2)(Some(child))
+        Vector.fill(3)(Some(child))
     }
 
     test(
@@ -477,7 +480,7 @@ object TurnSpawnTests extends TestSuite {
       (
         TurnRecord
           .requests(turn, steps, reads)
-          .map(c => c.looped.map(_.request) ++ c.answered.map(_.on).toVector),
+          .map(c => c.looped.map(_.request) ++ c.answered.map(_.on).toVector ++ c.summary.toVector),
         dated
       ) ==> (
         Right(provider.requests),
@@ -605,7 +608,7 @@ object TurnSpawnTests extends TestSuite {
     }
 
     test(
-      "every round a child calls is made under its type's pin, not its deployment's turn pin, and its summary under the deployment's"
+      "every round a child calls is made under its type's pin, not its deployment's turn pin, and its summary under its type's too"
     ) {
       val entries = new InMemoryEntryStore
       val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
@@ -623,10 +626,73 @@ object TurnSpawnTests extends TestSuite {
           seen = seen
         )
       )
-      // Each round's call under its type's pin; its summary, as every turn's, under the deployment's.
+      // Each round's call under its type's pin, and its summary under that pin too.
       val typed = SubagentFixtures.ladder.first.assignment.ref.toString
-      seen.pins.map(_.assignment.ref.toString) ==> Vector(typed, typed, "test/summary")
+      seen.pins.map(_.assignment.ref.toString) ==> Vector(typed, typed, typed)
     }
+
+    test("a spawned child's summary is asked on its own prefix, of its type's pin") {
+      val entries = new InMemoryEntryStore
+      val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
+      val durable = new InMemoryDurable
+      val provider = model("t1" -> "fetch")
+      val summarizer = new Scripted((_, _) => Right(calling("the deployment's summary")))
+      durable.run(turn.workflowId)(
+        spawnedBody(
+          entries,
+          provider,
+          edgeAt(durable, repository),
+          new Files(Map.empty),
+          coders,
+          spawnedFrom(repository),
+          summarizer = summarizer
+        )
+      )
+      // The child's own model makes its last call, and is asked its summary as one more call on
+      // that prefix: the deployment's summary model is asked nothing.
+      val last = provider.requests.lift(1)
+      val summary = provider.requests.lift(2)
+      val tail = summary.zip(last).map((s, l) => s.messages.drop(l.messages.size))
+      summarizer.requests.size ==> 0
+      provider.requests.size ==> 3
+      summary.zip(last).map((s, l) => s.messages.take(l.messages.size)) ==> last.map(_.messages)
+      // After the last call's messages: its reply, then grit's note asking the summary.
+      tail.map(_.headOption) ==> Some(Some(calling("done")))
+      tail.map(_.size) ==> Some(2)
+      tail.map(_.lastOption.collect { case Message.User(text) =>
+        text.contains("<grit_note>\n")
+      }) ==>
+        Some(Some(true))
+    }
+
+    test(
+      "a child's profile pins its type's ladder for the summary and the deployment's for the query"
+    ) {
+      val entries = new InMemoryEntryStore
+      val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
+      val durable = new InMemoryDurable
+      val profiles = new InMemoryModelProfileStore
+      durable.run(turn.workflowId)(
+        spawnedBody(
+          entries,
+          model(),
+          edgeAt(durable, repository),
+          new Files(Map.empty),
+          coders,
+          spawnedFrom(repository),
+          profiles = profiles
+        )
+      )
+      given grit.core.store.Tx = grit.dbos.sql.TestTx.fake
+      val own = TestCatalog.pinned(SubagentFixtures.ladder)
+      val pinned = TurnProfile.of(own, own, TestCatalog.pin.query)
+      profiles
+        .of(turn.workflowId)
+        .map(_.map(p => (p.id, p.turn, p.summary, p.query))) ==> Right(
+        Some((pinned.id, own, own, TestCatalog.pin.query))
+      )
+    }
+
     test("a child's type's pin is pinned by the catalog in force as its turn starts") {
       val entries = new InMemoryEntryStore
       val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")

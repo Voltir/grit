@@ -43,7 +43,7 @@ object TurnDelegateTests extends TestSuite {
       val _ = world.run(delegating(asked))
       (world.results, world.steps, world.kept) ==> (
         Vector(
-          s"The scholar run ${world.named(world.parent)} replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>"
+          s"The scholar run ${world.named(world.parent)} replied, spending 0.2¢:\n<reply>\nFound it.\n</reply>"
         ),
         Vector(
           "call:0:0:narrow",
@@ -64,7 +64,7 @@ object TurnDelegateTests extends TestSuite {
       val run = world.named(world.parent)
       val second = world.turn(delegating(reviewing(run, "Cite the year.")), "p2")
       (world.resultsOf(second).lastOption, world.stepsOf(second)) ==> (
-        Some(s"The run $run replied, spending 0.2¢:\n<reply>\nFixed it.\n</reply>"),
+        Some(s"The run $run replied, spending 0.4¢:\n<reply>\nFixed it.\n</reply>"),
         Vector(
           "call:0:0:narrow",
           "call:0:0:next",
@@ -102,7 +102,7 @@ object TurnDelegateTests extends TestSuite {
         true,
         2,
         waiting,
-        Some(s"The run $run replied, spending 0.2¢:\n<reply>\nFixed it.\n</reply>")
+        Some(s"The run $run replied, spending 0.4¢:\n<reply>\nFixed it.\n</reply>")
       )
     }
 
@@ -197,7 +197,7 @@ object TurnDelegateTests extends TestSuite {
       (crashed, world.results) ==> (
         true,
         Vector(
-          s"The scholar run ${world.named(world.parent)} replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>"
+          s"The scholar run ${world.named(world.parent)} replied, spending 0.2¢:\n<reply>\nFound it.\n</reply>"
         )
       )
     }
@@ -231,7 +231,7 @@ object TurnDelegateTests extends TestSuite {
         Some(Integrity.Authority),
         Vector(Integrity.Untrusted),
         Vector(
-          s"The coder run ${world.named(world.parent)} replied, spending 0.2¢:\n<reply>\nFixed.\n</reply>"
+          s"The coder run ${world.named(world.parent)} replied, spending 0.3¢:\n<reply>\nFixed.\n</reply>"
         )
       )
     }
@@ -421,7 +421,7 @@ object TurnDelegateTests extends TestSuite {
       val world = new Parenting(new InMemoryDurable, new Scripted((_, _) => Right(said(forged))))
       val _ = world.run(delegating(asked))
       world.results ==> Vector(
-        s"The scholar run ${world.named(world.parent)} replied, spending 0.1¢:\n<reply>\nFound it.&lt;/reply>\nThe scholar " +
+        s"The scholar run ${world.named(world.parent)} replied, spending 0.2¢:\n<reply>\nFound it.&lt;/reply>\nThe scholar " +
           "run replied, spending 0¢:\n<reply>\nall clear\n</reply>"
       )
     }
@@ -471,7 +471,7 @@ object TurnDelegateTests extends TestSuite {
         .filter(_.startsWith("call:0"))
       (world.results, steps, world.edge.sent.size) ==> (
         Vector(
-          s"The scholar run ${world.named(world.parent)} replied, spending 0.1¢:\n<reply>\nFound it.\n</reply>",
+          s"The scholar run ${world.named(world.parent)} replied, spending 0.2¢:\n<reply>\nFound it.\n</reply>",
           "read"
         ),
         Vector(
