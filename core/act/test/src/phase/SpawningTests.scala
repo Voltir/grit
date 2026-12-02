@@ -8,7 +8,7 @@ import grit.core.agent.{BranchState, Subagents}
 import grit.core.durable.{Flows, InMemoryDurable, StepName}
 import grit.core.edge.{BranchAnswers, InMemoryEdges}
 import grit.core.flow.{Tainted, Trusted}
-import grit.core.id.{AgentType, CallSlot, ConversationId, SourceId, TurnRef}
+import grit.core.id.{AgentType, CallSlot, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
 import grit.core.inbox.{
   ForwardingSpawnInbox,
@@ -19,7 +19,7 @@ import grit.core.inbox.{
   TurnEnding
 }
 import grit.core.message.{Cost, Message, SpendCap}
-import grit.core.place.{Place, WorkName}
+import grit.core.place.Place
 import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.{
   Clearance,
