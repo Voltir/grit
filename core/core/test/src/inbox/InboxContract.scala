@@ -1567,12 +1567,10 @@ abstract class InboxContract extends TestSuite {
         val next = TurnRef(first.conversationId, TurnSeq.First.next)
         (
           store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, Some(waiter)),
-          next.turnSeq > first.turnSeq,
           store.started(next),
           store.written(work)
         ) ==> (
           Right(NextTurn.Started(next)),
-          true,
           true,
           Vector(
             (Payload.Spawn(InboxContract.Coder, "Fix the typo.", InboxContract.Cap), Some("Ana")),

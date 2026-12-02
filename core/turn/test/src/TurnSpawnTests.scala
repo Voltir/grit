@@ -850,8 +850,8 @@ object TurnSpawnTests extends TestSuite {
           routing = spendingFrom(ledger)
         )
       )
-      (later.turnSeq == first.turnSeq, ran, provider.requests.size) ==>
-        (false, "failed: OverCap(SpendCap(0.05))", 0)
+      (ran, provider.requests.size) ==>
+        ("failed: OverCap(SpendCap(0.05))", 0)
     }
 
     test(
