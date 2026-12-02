@@ -51,7 +51,7 @@ object WentOn {
   object CheckFailed {
 
     /** What a check with no `exit` did, run under `longest`, in the words grit tells it in:
-      * `it ran past 30 minutes and was stopped`.
+      * `it ran past 8 minutes and was stopped` for a `longest` of 8 minutes.
       */
     def ranPast(longest: FiniteDuration): String =
       s"it ran past ${longest.toMinutes} minutes and was stopped"

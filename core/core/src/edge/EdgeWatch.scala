@@ -39,8 +39,8 @@ object EdgeWatch {
   /** 10 minutes: the longest a watch lasts. */
   val Longest: FiniteDuration = 10.minutes
 
-  /** `within` clamped to [0, `longest`], which defaults to [[Longest]]; at 0 it reads once and,
-    * unmet, lapses.
+  /** How long a wait given `within` lasts: `within` clamped to [0, `longest`]. A watch at 0
+    * reads once and, unmet, lapses.
     */
   def bounded(within: FiniteDuration, longest: FiniteDuration = Longest): FiniteDuration =
     if (within <= Duration.Zero) Duration.Zero else within.min(longest)
