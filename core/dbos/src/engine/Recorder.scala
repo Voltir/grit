@@ -340,8 +340,9 @@ private[engine] final class Recorder(
     }
 
   /** The run `run` names, as a review reads it ([[Recorder.reviewed]]'s first steps, in the
-    * transaction open): the newest turn, its number, the run's task, and its spawn note's label
-    * and worth, whether the newest turn already began with `findings`.
+    * transaction open): the run's task, its spawn note's label and worth, `run`'s number, and
+    * whether `run` already began with `findings`. `run` is the run's newest turn, as
+    * [[Recorder.run]] and [[Recorder.child]] read it, so it is not read again here.
     */
   private[engine] def review(
       run: TurnRef,
@@ -354,17 +355,16 @@ private[engine] final class Recorder(
       case Some(c) =>
         for {
           begun <- noteOf(c.id)
-          newest <- newestOf(c.id)
-          first <- newest.fold[Either[StoreError, Option[Entry]]](Right(None))(firstEntryOf)
-        } yield (begun, newest) match {
-          case (Recorder.Begun.Noted(note, _, Some(wrote)), Some(newest)) if wrote == by =>
+          first <- firstEntryOf(run)
+        } yield begun match {
+          case Recorder.Begun.Noted(note, _, Some(wrote)) if wrote == by =>
             if (!c.label.dominates(classification))
               Left(InboxError.Above(classification, c.label))
             else
               Right(
                 Recorder.Reviewed(
                   c.origin,
-                  newest,
+                  run,
                   Recorder.numberOf(first),
                   note.turnSeq,
                   c.label,
@@ -372,7 +372,7 @@ private[engine] final class Recorder(
                   Recorder.again(first, findings)
                 )
               )
-          case (Recorder.Begun.Noted(_, _, _), _) => Left(InboxError.NotAsker(by))
+          case Recorder.Begun.Noted(_, _, _) => Left(InboxError.NotAsker(by))
           case _ => Left(InboxError.Invalid(InboxError.NotARun))
         }
     }

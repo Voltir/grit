@@ -353,7 +353,7 @@ object Spawning {
 
   /** What the parent's transaction decides of `r`. */
   private def narrowing(env: SpawnEnv^, r: Request)(using Tx^): Narrowing = {
-    val at = r.bound.fold(Tx.classification.label)(Tx.locked(_).label)
+    val at = readAt(r.bound)
     val parent = r.call.turn
     val read = for {
       conversation <- env.conversations.get(parent.conversationId)
