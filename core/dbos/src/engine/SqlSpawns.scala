@@ -7,7 +7,7 @@ import scala.concurrent.duration.*
 import grit.core.act.Delegated
 import grit.core.agent.{BranchState, Subagents}
 import grit.core.clock.Clock
-import grit.core.edge.{BranchRequest, EdgeSpawns, ToolRequests}
+import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, ToolRequests}
 import grit.core.host.Argv
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.identity.Account
@@ -107,7 +107,7 @@ final class SqlSpawns private[dbos] (
       }
     watch.waited(
       SqlNotices.endingOf(turn.workflowId, _).nonEmpty,
-      EdgeSpawns.bounded(within),
+      EdgeWatch.bounded(within, EdgeSpawns.Longest),
       rereading = true
     )(ending(Vector.empty))(ending) match {
       case Left(e) => Delegated.Failed(turn, s"its status could not be read: $e")

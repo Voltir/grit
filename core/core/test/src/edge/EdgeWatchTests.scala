@@ -19,6 +19,7 @@ object EdgeWatchTests extends TestSuite {
       assert(
         EdgeWatch.bounded(3.seconds) == 3.seconds,
         EdgeWatch.bounded(1.hour) == EdgeWatch.Longest,
+        EdgeWatch.bounded(1.minute, 50.seconds) == 50.seconds,
         EdgeWatch.bounded(Duration.Zero - 1.second) == Duration.Zero
       )
     }

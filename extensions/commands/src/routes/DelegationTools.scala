@@ -4,7 +4,7 @@ import scala.concurrent.duration.*
 
 import grit.commands.caller.Caller
 import grit.core.act.Delegated
-import grit.core.edge.EdgeSpawns
+import grit.core.edge.{EdgeSpawns, EdgeWatch}
 import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.inbox.{InboxError, NextTurn}
@@ -110,7 +110,7 @@ private[commands] object DelegationTools {
         .fold(Right(EdgeSpawns.Waited))(
           _.numOpt
             .filter(n => n.isWhole)
-            .map(n => EdgeSpawns.bounded(n.toLong.seconds))
+            .map(n => EdgeWatch.bounded(n.toLong.seconds, EdgeSpawns.Longest))
             .toRight("within: give a whole number of seconds")
         )
     } yield (written, within)) match {

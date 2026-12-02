@@ -88,9 +88,6 @@ object EdgeSpawns {
       )
       .sortBy((agent, _) => AgentType.value(agent))
 
-  /** How long a status given `within` waits: `within` clamped to [0, [[Longest]]]. */
-  def bounded(within: FiniteDuration): FiniteDuration = within.max(Duration.Zero).min(Longest)
-
   /** The run `by` asks of `agent` on `brief`, believed at `believed`, named `run` or else
     * [[WorkName.named]] of `by` and `brief`, its acceptance check `check`, with the type it runs
     * as; or why it is refused before anything is recorded: `Unspawned` for a type `subagents`
