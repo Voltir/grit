@@ -76,43 +76,13 @@ object TurnSpawnTests extends TestSuite {
     var rang = 0
 
     /** The inbox, each ring it is asked for counted in [[rang]], kept or not. */
-    private val counted: grit.core.inbox.SpawnInbox^ = new grit.core.inbox.SpawnInbox {
-      def spawned(
-          origin: Origin.Spawned,
-          agent: grit.core.id.AgentType,
-          brief: String,
-          spendCap: grit.core.message.SpendCap,
-          believed: Integrity,
-          classification: Label
-      ) = inbox.spawned(origin, agent, brief, spendCap, believed, classification)
-      def spawned(
-          origin: Origin.Work,
-          by: grit.core.identity.Account,
-          agent: grit.core.id.AgentType,
-          brief: String,
-          check: Option[grit.core.host.Argv],
-          spendCap: grit.core.message.SpendCap,
-          believed: Integrity
-      ) = inbox.spawned(origin, by, agent, brief, check, spendCap, believed)
-      def reviewed(
-          run: grit.core.id.TurnRef,
-          findings: grit.core.store.WentOn.Findings,
-          by: grit.core.identity.Account,
-          believed: Integrity,
-          classification: Label,
-          waiter: Option[grit.core.id.TurnRef]
-      ) = inbox.reviewed(run, findings, by, believed, classification, waiter)
-      def child(conversation: grit.core.id.ConversationId, name: grit.core.place.WorkName) =
-        inbox.child(conversation, name)
-      def ended(child: grit.core.id.TurnRef) = inbox.ended(child)
-      def reply(child: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.reply(child)
-      def spent(turn: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.spent(turn)
-      def granted(parent: grit.core.id.TurnRef)(using grit.core.store.Tx^) = inbox.granted(parent)
-      def returned(child: grit.core.id.TurnRef, ending: TurnEnding) = {
-        rang += 1
-        inbox.returned(child, ending)
+    private val counted: grit.core.inbox.SpawnInbox^ =
+      new grit.core.inbox.ForwardingSpawnInbox(inbox) {
+        override def returned(child: grit.core.id.TurnRef, ending: TurnEnding) = {
+          rang += 1
+          inbox.returned(child, ending)
+        }
       }
-    }
 
     /** The edge serving the repository, answering each request at once. */
     val served: Served = edgeAt(new InMemoryDurable, repository)

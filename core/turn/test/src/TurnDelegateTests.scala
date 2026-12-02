@@ -4,7 +4,14 @@ import grit.core.act.Delegated
 import grit.core.durable.InMemoryDurable
 import grit.core.id.{AgentType, SourceId, ToolCallId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, InboxError, NextTurn, SpawnInbox, TurnEnding}
+import grit.core.inbox.{
+  ForwardingSpawnInbox,
+  InMemoryInbox,
+  InboxError,
+  NextTurn,
+  SpawnInbox,
+  TurnEnding
+}
 import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
 import grit.core.place.Place
 import grit.core.store.{Entry, Origin, Payload, StoreError, Tx, WentOn}
@@ -124,17 +131,8 @@ object TurnDelegateTests extends TestSuite {
     private def originOf(turn: TurnRef): Option[Origin] =
       inbox.conversations.all.find(_.id == turn.conversationId).map(_.origin)
 
-    val spawns: SpawnInbox^{this} = new SpawnInbox {
-      def spawned(
-          o: Origin.Work,
-          by: Account,
-          agent: AgentType,
-          brief: String,
-          check: Option[grit.core.host.Argv],
-          spendCap: SpendCap,
-          believed: Integrity
-      ): Either[InboxError, TurnRef] = inbox.spawned(o, by, agent, brief, check, spendCap, believed)
-      def spawned(
+    val spawns: SpawnInbox^{this} = new ForwardingSpawnInbox(inbox) {
+      override def spawned(
           o: Origin.Spawned,
           agent: AgentType,
           brief: String,
@@ -149,7 +147,7 @@ object TurnDelegateTests extends TestSuite {
           }
           c
         }
-      def reviewed(
+      override def reviewed(
           run: TurnRef,
           findings: WentOn.Findings,
           by: Account,
@@ -167,19 +165,13 @@ object TurnDelegateTests extends TestSuite {
             next
           case other => other
         }
-      def child(
-          conversation: grit.core.id.ConversationId,
-          name: grit.core.place.WorkName
-      ): Either[InboxError, Option[SpawnInbox.Child]] = inbox.child(conversation, name)
-      def ended(c: TurnRef): Either[InboxError, Option[TurnEnding]] =
+      override def ended(c: TurnRef): Either[InboxError, Option[TurnEnding]] =
         if (dying) { dying = false; throw new InMemoryDurable.Crash }
         else inbox.ended(c)
-      def reply(c: TurnRef)(using Tx^) =
+      override def reply(c: TurnRef)(using Tx^) =
         if (dyingAtReply) { dyingAtReply = false; throw new InMemoryDurable.Crash }
         else inbox.reply(c)
-      def spent(turn: TurnRef)(using Tx^) = inbox.spent(turn)
-      def granted(p: TurnRef)(using Tx^): Either[StoreError, Vector[SpendCap]] = inbox.granted(p)
-      def returned(c: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
+      override def returned(c: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
         inbox.returned(c, ending).map { _ =>
           // The turn the inbox rang: the child's parent, or the waiter its note names.
           inbox.returns.find(_._2 == c).foreach { (to, _, _) =>

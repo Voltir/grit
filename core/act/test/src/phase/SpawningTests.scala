@@ -10,7 +10,15 @@ import grit.core.edge.{BranchRequest, InMemoryEdges, Permit, ToolRequest}
 import grit.core.flow.{Tainted, Trusted}
 import grit.core.id.{AgentType, CallSlot, ConversationId, PrincipalId, SourceId, TurnRef}
 import grit.core.identity.{Account, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
+import grit.core.inbox.{
+  ForwardingSpawnInbox,
+  InMemoryInbox,
+  InboxError,
+  NextTurn,
+  SpawnInbox,
+  SpawnReply,
+  TurnEnding
+}
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.place.{Place, WorkName}
 import grit.core.store.{Origin, StoreError, Tx, WentOn}
@@ -108,18 +116,8 @@ object SpawningTests extends TestSuite {
     @caps.unsafe.untrackedCaptures
     private var crashing: Boolean = crashAtEnded
 
-    val spawns: SpawnInbox^{this} = new SpawnInbox {
-      def spawned(
-          origin: Origin.Work,
-          by: Account,
-          agent: AgentType,
-          brief: String,
-          check: Option[grit.core.host.Argv],
-          spendCap: SpendCap,
-          believed: Integrity
-      ): Either[InboxError, TurnRef] =
-        inbox.spawned(origin, by, agent, brief, check, spendCap, believed)
-      def spawned(
+    val spawns: SpawnInbox^{this} = new ForwardingSpawnInbox(inbox) {
+      override def spawned(
           origin: Origin.Spawned,
           agent: AgentType,
           brief: String,
@@ -144,7 +142,7 @@ object SpawningTests extends TestSuite {
           c
         }
       }
-      def reviewed(
+      override def reviewed(
           run: TurnRef,
           findings: WentOn.Findings,
           by: Account,
@@ -168,20 +166,10 @@ object SpawningTests extends TestSuite {
             next
           case other => other
         }
-      def child(
-          conversation: ConversationId,
-          name: WorkName
-      ): Either[InboxError, Option[SpawnInbox.Child]] = inbox.child(conversation, name)
-      def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
+      override def ended(child: TurnRef): Either[InboxError, Option[TurnEnding]] =
         if (crashing) { crashing = false; throw new InMemoryDurable.Crash }
         else if (endsLate) Right(None)
         else inbox.ended(child)
-      def reply(child: TurnRef)(using Tx^): Either[StoreError, SpawnReply] = inbox.reply(child)
-      def spent(turn: TurnRef)(using Tx^): Either[StoreError, Cost] = inbox.spent(turn)
-      def granted(parent: TurnRef)(using Tx^): Either[StoreError, Vector[SpendCap]] =
-        inbox.granted(parent)
-      def returned(child: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
-        inbox.returned(child, ending)
     }
 
     /** `child`'s branch call, at `at`, answered with `state`, as its edge would. */
