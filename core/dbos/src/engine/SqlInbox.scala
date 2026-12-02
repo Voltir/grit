@@ -316,10 +316,6 @@ final class SqlInbox(
         }
     }
 
-  /** `turn`'s outcome as its workflow returned it, or why it returned none, once it has ended;
-    * `None` while DBOS has not heard of it, or it is queued or running. A status that cannot be
-    * read is `Unavailable`, never read as the turn's end.
-    */
   /** When `turn` was enqueued, while it is queued and unstarted; `None` once it has started, or
     * while DBOS has not heard of it. A status that cannot be read is `Unavailable`.
     */
@@ -341,6 +337,10 @@ final class SqlInbox(
   ): Either[InboxError, Option[(TurnRef, SpendCap)]] =
     inTransaction(recorder.run(origin, by))
 
+  /** `turn`'s outcome as its workflow returned it, or why it returned none, once it has ended;
+    * `None` while DBOS has not heard of it, or it is queued or running. A status that cannot be
+    * read is `Unavailable`, never read as the turn's end.
+    */
   private def outcome(turn: TurnRef): Either[InboxError, Option[String]] =
     try {
       val handle = client.retrieveWorkflow[String, Exception](WorkflowId.value(turn.workflowId))

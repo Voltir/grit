@@ -9,9 +9,9 @@ import scala.concurrent.duration.FiniteDuration
 import grit.core.host.MachineName
 import grit.dbos.sql.DbConfig
 
-/** `machine`'s one executor on a database: a session advisory lock keyed by the first 8 bytes
-  * of the SHA-256 of `grit-machine:` and its name, held on a connection of its own until
-  * [[close]]; it writes no row.
+/** Which process runs `machine`'s executor on one database: the one holding its lock, taken
+  * through [[MachineLock.take]] and held on a connection of its own until [[close]]. It writes
+  * no row.
   */
 final class MachineLock private (lock: AdvisoryLock^) extends caps.SharedCapability, AutoCloseable {
 

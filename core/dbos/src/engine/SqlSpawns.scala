@@ -18,13 +18,9 @@ import grit.core.store.{ConversationStore, Origin, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label}
 import grit.dbos.sql.{Opener, SqlAsking, SqlNotices}
 
-/** [[EdgeSpawns]] over Postgres: a run is started through `inbox`, of a type `subagents`
-  * declares, in a repository among `hosted`; its status waits through `watch`, among its
-  * watches, woken by its turn's ending ([[SqlNotices.Turns]]) and reading the workflow's status
-  * at once and every reread, and reads the run's reply, spend and branch
-  * ([[BranchRequest.read]], from `conversations` and `requests`) as the asker's person on
-  * `dataSource` ([[SqlAsking]]), and sends findings back to a run `by`'s as its next turn at the\n  * label of the room the run is served in. What an ended run comes to is `delegated`'s: grit.act's, as
-  * only the turn, the moves and the kit may say what a reply is believed at (ADR 0036).
+/** [[EdgeSpawns]] over Postgres: a run's start, status and review served from the store, and
+  * what an ended run comes to left to `delegated`, as only the turn, the moves and the kit may
+  * say what a reply is believed at (ADR 0036).
   */
 final class SqlSpawns private[dbos] (
     inbox: SqlInbox^,

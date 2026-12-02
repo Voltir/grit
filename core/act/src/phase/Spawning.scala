@@ -38,9 +38,7 @@ final case class SpawnSteps[I](
     read: StepName[I]
 )
 
-/** What a call that sends findings back to a run ([[Spawning.review]]) is recorded as: `await`
-  * a label never recorded.
-  */
+/** The steps a call that sends findings back to a run ([[Spawning.review]]) is recorded by. */
 final case class ReviewSteps[I](
     narrow: StepName[I],
     next: StepName[I],
@@ -66,7 +64,7 @@ object Spawning {
   private val Rungs: Int = (Within / Every).toInt
 
   /** A child of type `agent`, asked for at `call` by the parent acting as `parent`, briefed with
-    * `brief`, believed at `briefed`, and read within `bound`, as [[Waiting.bound]] is. Its type
+    * `brief`, believed at `briefed`, and read within `bound`. Its type
     * and its parent's conversation are read in the parent's transaction ([[spawn]]), never
     * taken from the request.
     */
@@ -96,7 +94,7 @@ object Spawning {
   }
 
   /** Findings sent back to the run `name` of this conversation, asked for at `call` by the parent
-    * acting as `parent`, believed at `briefed`, and read within `bound`, as [[Waiting.bound]] is.
+    * acting as `parent`, believed at `briefed`, and read within `bound`.
     */
   final case class Review private (
       call: CallSlot,
