@@ -311,19 +311,33 @@ object SpawningTests extends TestSuite {
 
   val tests = Tests {
     test(
-      "a spawn whose parent's own conversation is a direct message's is refused Direct in its narrowing, making nothing"
+      "a spawn whose parent's conversation is a direct message's is refused Direct at its narrowing, a coding child's repository hosted or not, making nothing"
     ) {
-      val w = new World()
+      import grit.core.agent.SubagentFixtures.{coder, coding, scratch}
       val account = TestAccounts.sourced("slack:T1/U-ana")
       val dm = Origin.Direct(account, "t1")
-      val turn = w.parentAt(dm, account)
-      val asked = request(turn)
-      val got = w.spawn(asked)
-      (got, w.outputs(turn), w.spawnCalls, w.replayed(asked)) ==> (
+      val plain = new World()
+      val service = plain.parentAt(dm, account)
+      val asked = request(service)
+      val hosted = new World(
+        subagents = ok(Subagents.of(Vector(ok(subagent(coder, coding, Integrity.WritesOut))))),
+        hosts = Set(scratch)
+      )
+      val coded = request(hosted.parentAt(dm, account), agent = coder)
+      (
+        plain.spawn(asked),
+        plain.outputs(service),
+        plain.spawnCalls,
+        plain.replayed(asked),
+        hosted.spawn(coded),
+        hosted.spawnCalls
+      ) ==> (
         Vector(s"Refused(Direct(${dm.room}))"),
         Vector("narrow:0:0" -> s"""{"refused":{"direct":"${dm.room.written}"}}"""),
         0,
-        Right(got)
+        Right(Vector(s"Refused(Direct(${dm.room}))")),
+        Vector(s"Refused(Direct(${dm.room}))"),
+        0
       )
     }
 
@@ -338,21 +352,6 @@ object SpawningTests extends TestSuite {
         Vector("Unanswered(c2)"),
         Vector(Some(thread.room))
       )
-    }
-
-    test(
-      "a coding spawn whose parent's conversation is a direct message's is refused Direct, though its repository is hosted"
-    ) {
-      import grit.core.agent.SubagentFixtures.{coder, coding, scratch}
-      val w = new World(
-        subagents = ok(Subagents.of(Vector(ok(subagent(coder, coding, Integrity.WritesOut))))),
-        hosts = Set(scratch)
-      )
-      val account = TestAccounts.sourced("slack:T1/U-ana")
-      val dm = Origin.Direct(account, "t1")
-      val turn = w.parentAt(dm, account)
-      val got = w.spawn(request(turn, agent = coder))
-      (got, w.spawnCalls) ==> (Vector(s"Refused(Direct(${dm.room}))"), 0)
     }
 
     test("a type the deployment no longer declares is Unspawned in its narrowing, making nothing") {
