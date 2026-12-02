@@ -936,7 +936,7 @@ final class InMemoryInbox(
         for {
           found <- conversations.get(child.conversationId)
           first <- firstEntryOf(child)
-        } yield (found, SpawnInbox.waited(first))
+        } yield (found, SpawnInbox.waiterOf(first))
       }.left.map(InboxError.stored).flatMap {
         case (Some(_), Some(w)) => rang(w, child, ending)
         case (Some(Conversation(_, Origin.Spawned(parent, _, _), _, _, _)), None) =>

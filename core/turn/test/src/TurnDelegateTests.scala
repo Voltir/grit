@@ -345,7 +345,7 @@ object TurnDelegateTests extends TestSuite {
       val turns = world.runTurns(world.parent)
       val waiter = turns.lastOption.flatMap { t =>
         given Tx = TestTx.fake
-        world.inbox.entries.ofTurn(t).toOption.flatMap(es => SpawnInbox.waited(es.headOption))
+        world.inbox.entries.ofTurn(t).toOption.flatMap(es => SpawnInbox.waiterOf(es.headOption))
       }
       (second, turns.size, waiter, waiting.map(world.resultsOf(_).lastOption).flatten) ==> (
         true,

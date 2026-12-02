@@ -165,7 +165,7 @@ object SpawnInbox {
     * continuation note ([[grit.core.store.Payload.Continuation]]); `None` for a turn begun
     * otherwise, or one whose note names none.
     */
-  def waited(first: Option[Entry]): Option[TurnRef] = first.map(_.payload) match {
+  def waiterOf(first: Option[Entry]): Option[TurnRef] = first.map(_.payload) match {
     case Some(Payload.Continuation(_, _, _, _, waiter)) => waiter
     case _ => None
   }

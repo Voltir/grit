@@ -451,7 +451,7 @@ final class SqlInbox(
             SqlNotices.send(SqlNotices.Turns, SqlNotices.ended(child.workflowId, ending))
           case _ => Right(())
         }
-      } yield (found, SpawnInbox.waited(first))
+      } yield (found, SpawnInbox.waiterOf(first))
     }.flatMap { read =>
       read match {
         case (Some(_), Some(w)) => ring(w, child, ending)
