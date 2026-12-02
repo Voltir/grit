@@ -118,12 +118,20 @@ undo_moves() {
   return 0
 }
 
+# Whether this checkout's Mill daemon was live before this run: if not, the daemon this run
+# starts is stopped as it ends, as no later call is waiting on it (grit/890).
+daemon_was_live=false
+if pid=$(cat out/mill-daemon/processId 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+  daemon_was_live=true
+fi
+
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
   if $moving; then undo_moves; fi
   if [ -n "$scratch" ] && ! $keep_scratch; then rm -rf "$scratch"; fi
   rm -f "$errlog"
+  if ! $daemon_was_live; then ./mill shutdown >/dev/null 2>&1 || true; fi
   exit "$status"
 }
 trap cleanup EXIT
