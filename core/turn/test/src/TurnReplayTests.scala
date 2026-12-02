@@ -205,7 +205,7 @@ object TurnReplayTests extends TestSuite {
         // Replayed through the read; the call's own step then runs on what the read recorded.
         val read = history.steps.indexWhere(_.name == "call:0:0:read")
         val durable = new InMemoryDurable
-        val world = new TurnDelegateTests.Parenting(
+        val world = new TurnFixtures.Parenting(
           durable,
           new Scripted((_, _) => Right(TurnDelegateTests.said("done"))),
           children = false

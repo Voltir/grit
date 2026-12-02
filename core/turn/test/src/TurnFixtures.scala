@@ -28,17 +28,27 @@ import grit.core.edge.{InMemoryEdges, Registration, ToolRequest}
 import grit.core.files.{InMemoryPieces, PieceStore}
 import grit.core.host.{Clipped, HostError, Lines, RelPath, Workspace}
 import grit.core.id.{
+  AgentType,
   CallSlot,
   ConversationId,
   EntryId,
   PrincipalId,
+  SourceId,
   ToolCallId,
   TurnRef,
   WorkflowId
 }
 import grit.core.id.{EntrySeq, PeriodSeq, SessionId, TurnSeq}
-import grit.core.identity.{Account, Principal}
-import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.identity.{Account, Principal, TestAccounts}
+import grit.core.inbox.{
+  ForwardingSpawnInbox,
+  InMemoryInbox,
+  InboxError,
+  NextTurn,
+  SpawnInbox,
+  TurnEnding
+}
+import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
 import grit.core.model.{Assignment, Catalog, ModelId, ModelRef, Pinned, Policy}
 import grit.core.period.{CloseReason, Probability, TestClosings}
 import grit.core.persona.Persona
@@ -73,7 +83,8 @@ import grit.core.store.{
   TestJot,
   Tx,
   UsageLedger,
-  VoiceStore
+  VoiceStore,
+  WentOn
 }
 import grit.core.tool.{
   Args,
@@ -2812,6 +2823,243 @@ object TurnFixtures {
         case InMemoryDurable.Step("weigh", InMemoryDurable.Outcome.Output(text)) => text
       }
     }
+  }
+
+  private val ana = TestAccounts.account("task:ana-delegating")
+
+  /** A reply calling `delegate` with each of `args`, then, on every later call, answering
+    * `done`.
+    */
+  def delegating(args: ujson.Value*): Scripted =
+    new Scripted((_, n) =>
+      Right(
+        if (n == 0)
+          Message.Assistant(
+            args.zipWithIndex
+              .map((a, i) => AssistantBlock.ToolCall(ToolCallId(s"d$i"), "delegate", a))
+              .toVector,
+            StopReason.ToolUse,
+            Usage(Tokens(10), Tokens(2), Tokens.Zero, Some(BigDecimal("0.001"))),
+            "m"
+          )
+        else said("done")
+      )
+    )
+
+  /** A model answering its calls with `replies` in turn, then with the last. */
+  def replying(replies: String*): Scripted =
+    new Scripted((_, n) => Right(said(replies.lift(n).orElse(replies.lastOption).getOrElse(""))))
+
+  /** [[scholars]]' type requiring `requires` of its brief. */
+  def scholarsAt(requires: Integrity): Spawnable =
+    scholars.declared.byType.values.headOption
+      .flatMap(s =>
+        grit.core.agent.Subagent
+          .of(s.agent, s.persona, s.ladder, s.tools, s.spendCap, requires)
+          .flatMap(r => grit.core.agent.Subagents.of(Vector(r)))
+          .toOption
+      )
+      .fold(scholars)(Spawnable.of(_, _ => Vector.empty, Set.empty))
+
+  /** A parent's conversation of `origin` in an in-memory inbox under `budget`, begun by a
+    * message of `by`'s, run in `durable`, offered `subagents`: each child it spawns, and each
+    * next turn findings begin, is run at once by `child`, unless `children` is false, and rings
+    * its parent or its waiter; the first read of a child's end dies when `crashing`, and the
+    * first read of its reply when `crashingAtReply`, and the first next turn begun once it is
+    * when `crashingAtNext`.
+    */
+  private[turn] final class Parenting(
+      val durable: InMemoryDurable,
+      child: Scripted,
+      val origin: Origin = Origin.Task("delegating", "parent"),
+      children: Boolean = true,
+      crashing: Boolean = false,
+      crashingAtReply: Boolean = false,
+      crashingAtNext: Boolean = false,
+      subagents: Spawnable = scholarsAt(Integrity.Outside),
+      budget: grit.core.spend.Budget = grit.core.spend.Budget(java.time.ZoneOffset.UTC, None),
+      by: Account = ana,
+      workspace: Place = Place.Everywhere,
+      visibility: grit.core.visibility.Visibility = grit.core.visibility.Visibility.Shipped
+  ) extends caps.SharedCapability {
+    val inbox: InMemoryInbox = InMemoryInbox.fresh(budget = budget, visibility = visibility)
+
+    /** The edge serving `workspace`, advertising [[hostedTools]], answering each call at once. */
+    val edge: Served = {
+      val served = new Served(
+        new grit.core.edge.InMemoryEdges,
+        durable,
+        _ => Serve.Now(grit.core.tool.Outcome.Done("read")),
+        workspace
+      )
+      served.advertise(hostedTools)
+      served
+    }
+    val parent: TurnRef = inbox
+      .ingest(origin, SourceId("p"), Message.User("look it up"), by, None)
+      .fold(e => throw new java.lang.AssertionError(e), identity)
+    // The parent runs, so a child's ring reaches it.
+    inbox.started = Vector(parent)
+
+    // Written only by the turn's steps, which run on the test's one thread.
+    @caps.unsafe.untrackedCaptures
+    var made: Vector[TurnRef] = Vector.empty
+    @caps.unsafe.untrackedCaptures
+    private var dying: Boolean = crashing
+    @caps.unsafe.untrackedCaptures
+    private var dyingAtReply: Boolean = crashingAtReply
+    @caps.unsafe.untrackedCaptures
+    private var dyingAtNext: Boolean = crashingAtNext
+
+    /** The types the deployment declares now: `subagents`, until a test redeploys it. */
+    @caps.unsafe.untrackedCaptures
+    var deployed: Spawnable = subagents
+
+    private def originOf(turn: TurnRef): Option[Origin] =
+      inbox.conversations.all.find(_.id == turn.conversationId).map(_.origin)
+
+    val spawns: SpawnInbox^{this} = new ForwardingSpawnInbox(inbox) {
+      override def spawned(
+          o: Origin.Spawned,
+          agent: AgentType,
+          brief: String,
+          spendCap: SpendCap,
+          believed: Integrity,
+          classification: Label
+      ): Either[InboxError, TurnRef] =
+        inbox.spawned(o, agent, brief, spendCap, believed, classification).map { c =>
+          if (children && !made.contains(c)) {
+            made = made :+ c
+            runs(c, o)
+          }
+          c
+        }
+      override def reviewed(
+          run: TurnRef,
+          findings: WentOn.Findings,
+          by: Account,
+          believed: Integrity,
+          classification: Label,
+          waiter: Option[TurnRef]
+      ): Either[InboxError, NextTurn] =
+        inbox.reviewed(run, findings, by, believed, classification, waiter).map {
+          case next @ NextTurn.Started(t) =>
+            if (children && !made.contains(t)) {
+              made = made :+ t
+              originOf(t).foreach(runs(t, _))
+            }
+            if (dyingAtNext) { dyingAtNext = false; throw new InMemoryDurable.Crash }
+            next
+          case other => other
+        }
+      override def ended(c: TurnRef): Either[InboxError, Option[TurnEnding]] =
+        if (dying) { dying = false; throw new InMemoryDurable.Crash }
+        else inbox.ended(c)
+      override def reply(c: TurnRef)(using Tx^) =
+        if (dyingAtReply) { dyingAtReply = false; throw new InMemoryDurable.Crash }
+        else inbox.reply(c)
+      override def returned(c: TurnRef, ending: TurnEnding): Either[InboxError, Unit] =
+        inbox.returned(c, ending).map { _ =>
+          // The turn the inbox rang: the child's parent, or the waiter its note names.
+          inbox.returns.find(_._2 == c).foreach { (to, _, _) =>
+            durable.send(to.workflowId, SpawnInbox.topic(c), TurnEnding.word(ending))
+          }
+        }
+    }
+
+    /** `turn` of the run of `from` run by `child`, and kept as ended as its workflow returned. */
+    private def runs(turn: TurnRef, from: Origin): Unit =
+      inbox.finish(turn, None, durable.run(turn.workflowId)(body(child, from)))
+
+    /** A turn's body over the inbox's stores, its model `provider`, its conversation `from`. */
+    def body(provider: Scripted, from: Origin)(id: grit.core.id.WorkflowId)(using
+        grit.core.durable.Durable^
+    ): String =
+      spawnedBody(
+        inbox.entries,
+        provider,
+        edge,
+        new Files(Map.empty),
+        deployed,
+        from,
+        ledger = inbox.ledger,
+        conversations = inbox.conversations,
+        spawns = spawns,
+        principals = inbox.principals
+      )(id)
+
+    /** The parent's turn run with `provider` as its model. */
+    def run(provider: Scripted): String = durable.run(parent.workflowId)(body(provider, origin))
+
+    /** A turn of `in`'s conversation, begun by `by`'s message `source`, run with `provider` as
+      * its model.
+      */
+    def turn(provider: Scripted, source: String, in: Origin = origin): TurnRef = {
+      val turn = inbox
+        .ingest(in, SourceId(source), Message.User("and now"), by, None)
+        .fold(e => throw new java.lang.AssertionError(e), identity)
+      inbox.started = inbox.started :+ turn
+      val _ = durable.run(turn.workflowId)(body(provider, in))
+      turn
+    }
+
+    /** The name of the run `turn` spawned first, as its origin keeps it. */
+    def named(turn: TurnRef): String =
+      inbox.conversations.all
+        .collectFirst {
+          case c @ grit.core.store.Conversation(_, Origin.Spawned(p, name, _), _, _, _)
+              if p == turn =>
+            grit.core.place.WorkName.value(name)
+        }
+        .getOrElse("none")
+
+    /** The turns of the conversation of the run `turn` spawned first. */
+    def runTurns(turn: TurnRef): Vector[TurnRef] =
+      inbox.conversations.all
+        .collectFirst {
+          case grit.core.store.Conversation(id, Origin.Spawned(p, _, _), _, _, _) if p == turn =>
+            id
+        }
+        .toVector
+        .flatMap(id => made.filter(_.conversationId == id))
+
+    /** What each call the parent's conversation kept came to, as its model was shown it. */
+    def results: Vector[String] = resultsOf(parent)
+
+    /** What each call `turn`'s conversation kept came to, as its model was shown it. */
+    def resultsOf(turn: TurnRef): Vector[String] = {
+      given Tx = TestTx.fake
+      inbox.entries.list(turn.conversationId).toOption.toVector.flatten.collect {
+        case Entry(_, _, _, _, _, Payload.Result(result, _), _, _) => result.content
+      }
+    }
+
+    /** The parent's steps of its first call, as a watcher is shown them. */
+    def steps: Vector[String] = stepsOf(parent)
+
+    /** `turn`'s steps of its first call, as a watcher is shown them. */
+    def stepsOf(turn: TurnRef): Vector[String] =
+      Turn.Step
+        .named(durable.recordedSteps(turn.workflowId))
+        .filter(_.startsWith("call:0:0"))
+
+    /** What each call the parent's conversation kept is believed at, in order. */
+    def believed: Vector[Integrity] = {
+      given Tx = TestTx.fake
+      inbox.entries.list(parent.conversationId).toOption.toVector.flatten.collect {
+        case e @ Entry(_, _, _, _, _, Payload.Result(_, _), _, _) => e.integrity
+      }
+    }
+
+    /** What the parent's first entry is believed at. */
+    def rooted: Option[Integrity] = {
+      given Tx = TestTx.fake
+      inbox.entries.ofTurn(parent).toOption.flatMap(_.headOption).map(_.integrity)
+    }
+
+    /** The children the inbox keeps. */
+    def kept: Int =
+      inbox.conversations.all.count(_.origin.isInstanceOf[Origin.Spawned])
   }
 
 }
