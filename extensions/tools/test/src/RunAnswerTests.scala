@@ -24,8 +24,13 @@ object RunAnswerTests extends TestSuite {
       case None => throw new IllegalStateException(s"no fixture runs/$name")
     }
 
+  /** 8 KB: smaller than a call's one command is shown, so these fixtures, 9 KB and 27 KB, are
+    * cut, and so is a sequence's share of [[RunAnswer.WholeBytes]].
+    */
+  private val Cut = 8 * 1024
+
   private def answer(text: String, failed: Boolean = true): String =
-    RunAnswer.of("Output", RunOutput(text, file), failed)
+    RunAnswer.of("Output", RunOutput(text, file), failed, Cut)
 
   /** The answer's sections: its header, the flagged lines (when there are lines above the tail)
     * and its tail, as blank lines part them.
@@ -38,7 +43,9 @@ object RunAnswerTests extends TestSuite {
     ) {
       val one = fixture("check-one-failing.out")
       val full = "a" * RunAnswer.WholeBytes
-      (answer(one), answer(full), sections(answer(full + "a")).headOption) ==> (
+      def whole(text: String): String =
+        RunAnswer.of("Output", RunOutput(text, file), failed = true, RunAnswer.WholeBytes)
+      (whole(one), whole(full), sections(whole(full + "a")).headOption) ==> (
         s"Output:\n$one",
         s"Output:\n$full",
         Some(

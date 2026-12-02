@@ -212,7 +212,8 @@ final class LocalTools(
             refusals,
             sources,
             new LocalUncommitted(root, sys.env, redaction),
-            compile
+            compile,
+            clock
           )
           .fold(refused, tools => Run.request(request, tools))
     }

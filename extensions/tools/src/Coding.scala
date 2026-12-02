@@ -2,6 +2,7 @@ package grit.tools
 
 import scala.concurrent.duration.*
 
+import grit.core.clock.Clock
 import grit.core.host.{
   Allowlist,
   Allowlisted,
@@ -58,7 +59,8 @@ object Coding {
   type WriteArgs = (path: RelPath, content: String)
   type EditArgs = (path: RelPath, edits: List[Replace], said: List[String])
   type RunArgs = (command: String, timeout: FiniteDuration)
-  type ArgvArgs = (argv: Argv, timeout: FiniteDuration, wait: FiniteDuration, said: List[String])
+  type ArgvArgs =
+    (commands: Commands, timeout: FiniteDuration, wait: FiniteDuration, said: List[String])
   type TailArgs = (id: RunId, wait: FiniteDuration, said: List[String])
   type StopArgs = (id: RunId)
 
@@ -130,7 +132,10 @@ object Coding {
     * one at [[SourceTools.Points]] ([[SourceTools.question]]), or, when it gives no answer, the
     * rule does ([[SourceTools.ruled]]); a `git commit` refused, starting nothing, while `tree`
     * reads files it would leave out, or, with `compile`, while that command, started through
-    * `runs` for at most [[Shell.Longest]], does not exit 0; and `tail` and `stop` reaching only
+    * `runs` for at most [[Shell.Longest]], does not exit 0; a `run` of several commands starting
+    * each only when the one before it exited 0, every one of them checked against `runs`'
+    * allowlist before any starts, and `wait` the whole call's, each command waited on for what
+    * `clock` reads is left of it; and `tail` and `stop` reaching only
     * what `runs` started.
     * `Left` names a tool that cannot be offered with the others.
     */
@@ -143,15 +148,16 @@ object Coding {
       refusals: Refusals^,
       sources: Option[SourceTools],
       tree: Uncommitted^,
-      compile: Option[Argv]
-  ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, runs, guard, refusals, tree}]] =
+      compile: Option[Argv],
+      clock: Clock^
+  ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, runs, guard, refusals, tree, clock}]] =
     Toolbox.of(
       read(ws),
       list(ws),
       search(ws),
       writing(freeWrite, edits),
       editing(freeEdit, edits),
-      argvRun(runs, guard, at, refusals, sources, tree, compile),
+      argvRun(runs, guard, at, refusals, sources, tree, compile, clock),
       tail(runs),
       stop(runs)
     )
@@ -504,8 +510,8 @@ object Coding {
   def run(shell: Shell^): Tool[RunArgs]^{shell} =
     runHosted.over(a => outcome(shell.run(a.command, a.timeout))(answered))
 
-  /** `run` as an allowlisted set offers it: asking no one, taking an argv, its description
-    * listing what `allowlist` permits.
+  /** `run` as an allowlisted set offers it: asking no one, taking the commands it starts, its
+    * description listing what `allowlist` permits.
     */
   private def argvRunHosted(allowlist: Allowlist): Hosted[ArgvArgs] = {
     val longest = allowlist.longest
@@ -528,7 +534,13 @@ object Coding {
         "Run a program from the list below in the checkout's root, with nothing on its " +
           "input, and return its exit code and its output and errors, interleaved. " +
           "`program` and `args` are passed as they are, with no shell: no pipes, `&&`, " +
-          "redirects, globs or variables; use `search` and `read` for what those were for. " +
+          "redirects, globs or variables; use `search` and `read` for what those were for; use " +
+          "`then`. `then` lists up to 4 more commands to run after this one, in order, each from " +
+          "the list and each checked as this one is. Each starts only if the one before it " +
+          "exited 0; the answer gives every command's exit code and output, and says which did " +
+          "not run. Use it for steps that follow each other: a compile, its tests, `git add`, " +
+          "`git commit`. `git commit` may only be the last. `wait` is for all of them together; " +
+          "`timeout` is for each. " +
           "A non-zero exit is returned, not an error. An output over " +
           s"${RunAnswer.WholeBytes / 1024} KB is answered with its size, its lines that look " +
           "like errors, warnings or failing tests, each after its line number, and up to its " +
@@ -563,6 +575,13 @@ object Coding {
               args = Field
                 .texts("Its arguments, in order, each passed as one word.", 0, MaxArgs)
                 .optional,
+              `then` = Field
+                .each(
+                  "Commands to run after this one, each a `program` and its `args`.",
+                  thenCommand,
+                  0
+                )
+                .optional,
               timeout = Field
                 .count(
                   s"The most seconds it may run, waited on or not; ${longest.toSeconds} when " +
@@ -578,30 +597,34 @@ object Coding {
             )
           )
           .refine(a =>
-            Argv
-              .of(a.program, a.args.getOrElse(Nil)*)
-              .left
-              .map(why => ArgsError.Refused("program", s"The command cannot run: $why."))
-              .map { sent =>
-                val read = plainly(sent, allowlist)
-                val waited = waiting(a.wait, Runs.Wait)
-                (
-                  argv = read.argv,
-                  timeout = a.timeout.fold(longest)(_.seconds),
-                  wait = waited.wait,
-                  said = read.said ++ waited.said
-                )
+            command(a.program, a.args, "program").flatMap { sent =>
+              val read = plainly(sent, allowlist)
+              afterwards(a.`then`.getOrElse(Nil)).flatMap { after =>
+                Commands
+                  .of(read.argv, after.toVector)
+                  .left
+                  .map(why => ArgsError.Refused("then", why))
+                  .map { commands =>
+                    val waited = waiting(a.wait, Runs.Wait)
+                    (
+                      commands = commands,
+                      timeout = a.timeout.fold(longest)(_.seconds),
+                      wait = waited.wait,
+                      said = read.said ++ waited.said
+                    )
+                  }
               }
+            }
           )
       ),
       Gate.Free,
-      a => a.argv.written,
+      a => a.commands.all.map(_.written).mkString(" then "),
       Believed.At(Integrity.Member)
     ).requiring(Integrity.Member)
-      // An argv is content, never a shape; a commit's sha and subject are its own.
+      // A command is content, never a shape; a commit's sha and subject are its own.
       .logging((a, at, shown) =>
         Some(
-          committed(at, Commands.commits(a.argv), shown)
+          committed(at, Commands.commits(a.commands.last), lastAnswer(a.commands, shown))
             .getOrElse(Unrecorded.Ran(Event.Shape.Empty))
         )
       )
@@ -616,51 +639,93 @@ object Coding {
       refusals: Refusals^,
       sources: Option[SourceTools],
       tree: Uncommitted^,
-      compile: Option[Argv]
-  ): Tool[ArgvArgs]^{runs, guard, refusals, tree} =
+      compile: Option[Argv],
+      clock: Clock^
+  ): Tool[ArgvArgs]^{runs, guard, refusals, tree, clock} =
     argvRunHosted(runs.allowlist).calling { (a, at) =>
+      val commands = a.commands
+      // Whether the answer answers for more than one command, each after its argv.
+      val several = commands.rest.nonEmpty
+      // Each command's share of what an answer shows whole.
+      val share = RunAnswer.WholeBytes / commands.all.size
       // The line a shell read of `sources`' files answers after: asked of the guard's
       // classifier, by rule when it gives no answer.
-      def line: String =
-        sources.flatMap(s => s.sources.read(a.argv).map((s, _))).fold("") { (s, read) =>
+      def line(argv: Argv): String =
+        sources.flatMap(s => s.sources.read(argv).map((s, _))).fold("") { (s, read) =>
           val points = guard
-            .ask(a.argv, classification, s.question)
-            .fold(_ => s.sources.ruled(a.argv, read), _.value >= SourceTools.Points)
+            .ask(argv, classification, s.question)
+            .fold(_ => s.sources.ruled(argv, read), _.value >= SourceTools.Points)
           if (points) s.line(read) + "\n" else ""
         }
-      def started: Outcome =
+      // A command's block of the answer: its argv first when the call starts several.
+      def lead(argv: Argv): String = if (several) s"`${argv.written}`\n" else ""
+      // How the call's wait stands: each command waited on for what is left of it.
+      val began = clock.millis()
+      def left: FiniteDuration = {
+        val spent = (clock.millis() - began).millis
+        if (spent >= a.wait) Duration.Zero else a.wait - spent
+      }
+      // `said`, and when `subject` was refused before this turn, that it was.
+      def refused(subject: String, said: String, again: Int -> String): String = {
+        val before = refusals.again(at.turn, subject)
+        if (before == 0) said else said + again(before + 1)
+      }
+      // What a command of the call, or one of the commits before it, answered, with the argv
+      // naming it when the call starts several.
+      def went(argv: Argv)(answer: String, next: Boolean, failed: Boolean): Went =
+        Went(lead(argv) + answer, next, failed)
+      def stopped(argv: Argv, why: String): Went = went(argv)(why, next = false, failed = true)
+      // The command started, and judged by the machine guard in the caller.
+      def started(argv: Argv): Went =
         runs
-          .start(a.argv, a.timeout, a.wait)
-          .fold(e => Outcome.Failed(e.message), s => standing(s.id, s.status, line))
+          .start(argv, a.timeout, left)
+          .fold(
+            e => stopped(argv, e.message),
+            s => {
+              val (answer, failed) = standing(s.id, s.status, line(argv), share)
+              went(argv)(
+                answer,
+                next = s.status match {
+                  case RunStatus.Ended(0, _) => true
+                  case _ => false
+                },
+                failed
+              )
+            }
+          )
       // The declared compile, the guard not asked: the deployment chose it.
-      def compiled: Outcome = compile.fold(started) { c =>
+      def compiled(argv: Argv): Went = compile.fold(started(argv)) { c =>
         val limit = Shell.Longest.min(runs.allowlist.longest)
         runs
           .start(c, limit, limit + CommitCheck.Grace)
           .fold(
-            e => Outcome.Failed(CommitCheck.unchecked(s"`${c.written}`", e)),
+            e => stopped(argv, CommitCheck.unchecked(s"`${c.written}`", e)),
             s =>
               s.status match {
-                case RunStatus.Ended(0, _) => started
+                case RunStatus.Ended(0, _) => started(argv)
                 case RunStatus.Ended(exit, output) =>
-                  Outcome.Failed(
+                  stopped(
+                    argv,
                     s"${CommitCheck.failed(c, exit)} " +
-                      RunAnswer.of("Output", output, failed = true)
+                      RunAnswer.of("Output", output, failed = true, share)
                   )
                 case RunStatus.TimedOut(after, output) =>
-                  Outcome.Failed(
+                  stopped(
+                    argv,
                     s"${CommitCheck.timedOut(c, after)} " +
-                      RunAnswer.of("Its output until then", output, failed = true)
+                      RunAnswer.of("Its output until then", output, failed = true, share)
                   )
                 // Past its wait, which outlasts its timeout: stopped, as if it timed out.
                 case RunStatus.Going(_, _, output) =>
                   val _ = runs.stop(s.id)
-                  Outcome.Failed(
+                  stopped(
+                    argv,
                     s"${CommitCheck.timedOut(c, limit)} " +
-                      RunAnswer.of("Its output until then", output, failed = true)
+                      RunAnswer.of("Its output until then", output, failed = true, share)
                   )
                 case RunStatus.Stopped(after, _) =>
-                  Outcome.Failed(
+                  stopped(
+                    argv,
                     CommitCheck.unchecked(
                       s"`${c.written}`",
                       HostError.Failed(s"It was stopped after ${after.toSeconds} seconds.")
@@ -670,42 +735,115 @@ object Coding {
           )
       }
       // A commit is started only when it would leave out no file, and its compile passes.
-      def committing: Outcome =
+      def committing(argv: Argv): Went =
         tree.read.fold(
-          e => Outcome.Failed(CommitCheck.unchecked(CommitCheck.Tree, e)),
+          e => stopped(argv, CommitCheck.unchecked(CommitCheck.Tree, e)),
           files =>
             CommitCheck
-              .refusal(CommitCheck.leftOut(a.argv, files))
-              .fold(compiled)(Outcome.Failed(_))
+              .refusal(CommitCheck.leftOut(argv, files))
+              .fold(compiled(argv))(stopped(argv, _))
         )
-      // `said`, and when `subject` was refused before this turn, that it was.
-      def refused(subject: String, said: String, again: Int => String): Outcome = {
-        val before = refusals.again(at.turn, subject)
-        Outcome.Failed(if (before == 0) said else said + again(before + 1))
-      }
-      val allowlist = runs.allowlist
-      val outcome =
-        if (!allowlist.permits(a.argv))
-          allowlist.wanting(a.argv) match {
-            case Some(what) =>
-              val unfinished = HostError.Unfinished(a.argv, what)
-              refused(a.argv.program, unfinished.message, RunRefusals.repeated(a.argv.program, _))
-            case None =>
-              val hint = RunRefusals.unlisted(a.argv, allowlist)
-              refused(
-                hint.subject,
-                s"${HostError.Unlisted(a.argv).message} ${hint.said}",
-                RunRefusals.repeated(hint.subject, _)
-              )
-          }
-        else
-          guard
-            .judge(a.argv, classification)
-            .why
-            .fold(if (Commands.commits(a.argv)) committing else started)(why =>
-              refused(s"guard ${a.argv.written}", why, _ => RunRefusals.Again)
+      // One command, judged just before it starts, as a call's only command always was.
+      def one(argv: Argv): Went =
+        guard
+          .judge(argv, classification)
+          .why
+          .fold(if (Commands.commits(argv)) committing(argv) else started(argv))(why =>
+            stopped(argv, refused(s"guard ${argv.written}", why, _ => RunRefusals.Again))
+          )
+      // What `allowlist` says of `argv`, when it does not permit it.
+      def unpermitted(argv: Argv): String =
+        runs.allowlist.wanting(argv) match {
+          case Some(what) =>
+            val unfinished = HostError.Unfinished(argv, what)
+            refused(argv.program, unfinished.message, RunRefusals.repeated(argv.program, _))
+          case None =>
+            val hint = RunRefusals.unlisted(argv, runs.allowlist)
+            refused(
+              hint.subject,
+              s"${HostError.Unlisted(argv).message} ${hint.said}",
+              RunRefusals.repeated(hint.subject, _)
             )
-      outcome.saying(a.said)
+        }
+      // `todo`'s commands run, each starting only when the one before exited 0, until one does
+      // not: the answer's blocks so far, and the last command's own.
+      def next(todo: Vector[Argv], blocks: Vector[String], last: Went): (Vector[String], Went) =
+        todo.headOption.fold((blocks, last)) { argv =>
+          val went = one(argv)
+          next(if (went.next) todo.drop(1) else Vector.empty, blocks :+ went.answer, went)
+        }
+      val answer =
+        commands.all.find(argv => !runs.allowlist.permits(argv)) match {
+          case Some(argv) => Outcome.Failed(unpermitted(argv))
+          case None =>
+            val first = one(commands.first)
+            val (blocks, last) =
+              next(if (first.next) commands.rest else Vector.empty, Vector(first.answer), first)
+            val unrun = commands.all.drop(blocks.size)
+            val whole = blocks.foldLeft("")(joined)
+            val stated =
+              if (unrun.isEmpty) whole
+              else
+                joined(
+                  whole,
+                  s"Not run: ${unrun.map(argv => s"`${argv.written}`").mkString(", ")}. Each " +
+                    "command starts only when the one before it exits 0."
+                )
+            if (last.failed) Outcome.Failed(stated) else Outcome.Done(stated)
+        }
+      answer.saying(a.said)
+    }
+
+  /** One command of a `run` call as it went: what its block of the answer says, whether the
+    * command after it starts (this one exited 0), and whether the call fails with it.
+    */
+  private final case class Went(answer: String, next: Boolean, failed: Boolean) extends caps.Pure
+
+  /** `all` and `answer` as one answer: `answer` in a paragraph after `all`. */
+  private def joined(all: String, answer: String): String =
+    if (all.isEmpty) answer
+    else if (all.endsWith("\n")) s"$all\n$answer"
+    else s"$all\n\n$answer"
+
+  /** `shown`, an answer of `commands`: its last command's own, with what came before it left
+    * out, or `shown` itself for a call that started one command.
+    */
+  private def lastAnswer(commands: Commands, shown: String): String =
+    if (commands.rest.isEmpty) shown
+    else {
+      val head = s"`${commands.last.written}`\n"
+      shown.lastIndexOf(head) match {
+        case -1 => shown
+        case at => shown.substring(at + head.length)
+      }
+    }
+
+  /** One of `run`'s `then` commands, as the model sends it. */
+  private type ThenArgs = (program: String, args: Option[List[String]])
+
+  /** What one of `run`'s `then` commands takes: a `program` and its `args`. */
+  private val thenCommand: Args[ThenArgs] = Args.of(
+    (
+      program = Field.text("The program, written as the list writes it."),
+      args = Field.texts("Its arguments, in order, each passed as one word.", 0, MaxArgs).optional
+    )
+  )
+
+  /** `program` and `args` as one command of `run`'s call, refused as `field`. */
+  private def command(
+      program: String,
+      args: Option[List[String]],
+      field: String
+  ): Either[ArgsError, Argv] =
+    Argv
+      .of(program, args.getOrElse(Nil)*)
+      .left
+      .map(why => ArgsError.Refused(field, s"The command cannot run: $why."))
+
+  /** `sent`: `run`'s `then` commands as argvs, in order, each refused at its own path. */
+  private def afterwards(sent: List[ThenArgs]): Either[ArgsError, List[Argv]] =
+    sent.zipWithIndex.foldRight[Either[ArgsError, List[Argv]]](Right(Nil)) { case ((c, i), acc) =>
+      command(c.program, c.args, s"then[$i].program").flatMap(argv => acc.map(argv :: _))
     }
 
   /** `sent` as `allowlist` permits it, with the sentences saying how it was read, when a plain
@@ -935,43 +1073,58 @@ object Coding {
   private def runId(raw: String): Either[ArgsError, RunId] =
     RunId.parse(raw).left.map(why => ArgsError.Refused("id", why))
 
-  /** How the run `id` stands, as the model reads it, after `lead`. A run past its timeout
-    * fails, as one that timed out within the call always has.
+  /** How the run `id` stands, as the model reads it, after `lead`: its text, and whether the
+    * call fails with it. A run past its timeout fails, as one that timed out within the call
+    * always has. Its output is shown whole up to `limit` bytes.
     */
-  private def standing(id: RunId, status: RunStatus, lead: String): Outcome = status match {
-    case RunStatus.Going(elapsed, timeout, output) =>
-      val so =
-        if (output.text.isEmpty) " No output yet."
-        else " " + RunAnswer.of("Its output so far", output, failed = false).stripSuffix("\n")
-      Outcome.Done(
-        s"${lead}Still running after ${elapsed.toSeconds} seconds, as `${id.written}`; it is " +
-          s"killed at ${timeout.toSeconds} seconds.$so\n\nCall `tail` with id `${id.written}` to " +
-          "see how it stands, giving `wait` to wait for it to end, or `stop` to end it."
-      )
-    case RunStatus.Ended(exit, output) =>
-      Outcome.Done(
-        lead + (
-          if (output.text.isEmpty) s"$ExitLead$exit; no output."
-          else s"$ExitLead$exit. " + RunAnswer.of("Output", output, failed = exit != 0)
+  private def standing(
+      id: RunId,
+      status: RunStatus,
+      lead: String,
+      limit: Int
+  ): (text: String, failed: Boolean) =
+    status match {
+      case RunStatus.Going(elapsed, timeout, output) =>
+        val so =
+          if (output.text.isEmpty) " No output yet."
+          else
+            " " + RunAnswer.of("Its output so far", output, failed = false, limit).stripSuffix("\n")
+        (
+          s"${lead}Still running after ${elapsed.toSeconds} seconds, as `${id.written}`; it is " +
+            s"killed at ${timeout.toSeconds} seconds.$so\n\nCall `tail` with id `${id.written}` to " +
+            "see how it stands, giving `wait` to wait for it to end, or `stop` to end it.",
+          false
         )
-      )
-    case RunStatus.TimedOut(after, output) =>
-      Outcome.Failed(
-        s"$lead$KilledLead${after.toSeconds} seconds. " +
-          RunAnswer.of("Its output until then", output, failed = true)
-      )
-    case RunStatus.Stopped(after, output) =>
-      Outcome.Done(
-        if (output.text.isEmpty) s"${lead}Stopped after ${after.toSeconds} seconds; no output."
-        else
-          s"${lead}Stopped after ${after.toSeconds} seconds. " +
-            RunAnswer.of("Its output until then", output, failed = false)
-      )
-  }
+      case RunStatus.Ended(exit, output) =>
+        (
+          lead + (
+            if (output.text.isEmpty) s"$ExitLead$exit; no output."
+            else s"$ExitLead$exit. " + RunAnswer.of("Output", output, failed = exit != 0, limit)
+          ),
+          false
+        )
+      case RunStatus.TimedOut(after, output) =>
+        (
+          s"$lead$KilledLead${after.toSeconds} seconds. " +
+            RunAnswer.of("Its output until then", output, failed = true, limit),
+          true
+        )
+      case RunStatus.Stopped(after, output) =>
+        (
+          if (output.text.isEmpty) s"${lead}Stopped after ${after.toSeconds} seconds; no output."
+          else
+            s"${lead}Stopped after ${after.toSeconds} seconds. " +
+              RunAnswer.of("Its output until then", output, failed = false, limit),
+          false
+        )
+    }
 
   /** [[standing]] after a first line naming the command `argv`, as `tail` and `stop` answer. */
-  private def named(id: RunId, argv: Argv, status: RunStatus): Outcome =
-    standing(id, status, s"`${argv.written}`\n")
+  private def named(id: RunId, argv: Argv, status: RunStatus): Outcome = {
+    val (text, failed) =
+      standing(id, status, s"`${argv.written}`\n", RunAnswer.WholeBytes)
+    if (failed) Outcome.Failed(text) else Outcome.Done(text)
+  }
 
   /** The commit an answer of `tail` or `stop` at `at` shows its command made: `shown`'s first
     * line names a `git commit`, and the rest is a run's answer that [[committed]] reads one from.

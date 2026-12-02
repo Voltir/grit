@@ -1,12 +1,16 @@
 package grit.tools
 
+import java.time.Instant
+
 import scala.concurrent.duration.*
 
+import grit.core.classify.{Answer, Answers, Classifier, ClassifierError, Question}
+import grit.core.clock.SetClock
 import grit.core.flow.TestTainted
 import grit.core.host.*
 import grit.core.host.AllowlistTests.Noting
 import grit.core.id.{TestCallSlots, ToolCallId}
-import grit.core.message.AssistantBlock
+import grit.core.message.{AssistantBlock, Tokens, Usage}
 import grit.core.place.{Directory, Place}
 import grit.core.session.Event
 import grit.core.tool.{Believed, Bound, Outcome, Repairs, ToolName, Toolbox}
@@ -79,6 +83,9 @@ object AllowlistedCodingTests extends TestSuite {
   private val scripts = Map(
     argv("git", "status") -> ScriptedRuns.Script("ok\n", "", Some(Duration.Zero), 0),
     argv("./mill", "compile") -> ScriptedRuns.Script("compiling\n", "done\n", Some(2.minutes), 0),
+    argv("./mill", "log") -> ScriptedRuns.Script("logged\n", "", Some(Duration.Zero), 0),
+    argv("./mill", "fails") -> ScriptedRuns.Script("bad\n", "", Some(Duration.Zero), 1),
+    argv("./mill", "clean") -> ScriptedRuns.Script("cleaned\n", "", Some(Duration.Zero), 0),
     argv("./mill", "hang") -> ScriptedRuns.Script("started\n", "", None, 0),
     argv("./mill", "quiet") -> ScriptedRuns.Script("", "", None, 0),
     argv("scripts/check", "grit.tools") -> ScriptedRuns
@@ -99,6 +106,56 @@ object AllowlistedCodingTests extends TestSuite {
   /** The id the scripted runs give their `n`th run. */
   private def nth(n: Int): String = RunId.of(s"scripted-$n").written
 
+  /** What the guard answers when it refuses a command for the last of its harms. */
+  private val guardRefused =
+    "Nothing ran: the check that guards this machine judged that this command would send " +
+      "or change something on another machine. Commands here may change only what is inside the " +
+      "checkout /home/coder/work/co: rewrite it to stay inside, or leave that step to a person."
+
+  /** A classifier finding harm in the commands whose text names `harmful`, and none in the
+    * others, keeping how many commands it was asked about.
+    */
+  private final class Refusing(harmful: String) extends Classifier {
+    // Kept only for the test's assertions, on the test's own thread.
+    @caps.unsafe.untrackedCaptures
+    var asked = 0
+    protected def answer(
+        state: ujson.Value,
+        questions: Vector[Question]
+    ): Either[ClassifierError, Answers] = {
+      asked += 1
+      val harm = state.render().contains(harmful)
+      Right(
+        Answers(
+          questions.indices
+            .map(i => Answer.YesNo(if (harm && i == questions.size - 1) 1.0 else 0.0))
+            .toVector,
+          Usage(Tokens(300), Tokens.Zero, Tokens.Zero, None),
+          "jev"
+        )
+      )
+    }
+  }
+
+  /** Runs that move `clock` on by `each` at every command they start and see end: as if each
+    * took `each` long.
+    */
+  private final class Lasting(runs: Runs^, clock: grit.core.clock.Clock^, each: FiniteDuration)
+      extends Runs {
+    def start(
+        argv: Argv,
+        timeout: FiniteDuration,
+        wait: FiniteDuration
+    ): Either[HostError, (id: RunId, status: RunStatus)] = {
+      val started = runs.start(argv, timeout, wait)
+      clock.sleep(each)
+      started
+    }
+    def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)] =
+      runs.tail(id, wait)
+    def stop(id: RunId): Either[HostError, (argv: Argv, status: RunStatus)] = runs.stop(id)
+  }
+
   private def tools(
       host: CodingTests.Scripted^,
       runs: Allowlisted^,
@@ -106,8 +163,9 @@ object AllowlistedCodingTests extends TestSuite {
       refusals: Refusals^ = Refusals.kept(),
       sources: Option[SourceTools] = None,
       tree: Uncommitted^ = Leaving.Nothing,
-      compile: Option[Argv] = None
-  ): Toolbox[caps.CapSet^{host, runs, guard, refusals, tree}] =
+      compile: Option[Argv] = None,
+      clock: grit.core.clock.Clock^ = KeepStill
+  ): Toolbox[caps.CapSet^{host, runs, guard, refusals, tree, clock}] =
     Coding
       .allowlisted(
         host,
@@ -118,9 +176,19 @@ object AllowlistedCodingTests extends TestSuite {
         refusals,
         sources,
         tree,
-        compile
+        compile,
+        clock
       )
       .fold(d => throw new java.lang.AssertionError(d), identity)
+
+  /** A clock that does not move: a call's commands each wait what the one before left, all of
+    * the call's wait.
+    */
+  private object KeepStill extends grit.core.clock.Clock {
+    def now(): Instant = Instant.EPOCH
+    def millis(): Long = 0L
+    def sleep(duration: FiniteDuration): Unit = ()
+  }
 
   /** A checkout whose every read of what a commit would leave out answers `files`, counted. */
   private final class Leaving(files: Either[HostError, Uncommitted.Files]) extends Uncommitted {
@@ -178,9 +246,10 @@ object AllowlistedCodingTests extends TestSuite {
       at: grit.core.id.CallSlot = TestCallSlots.First,
       sources: Option[SourceTools] = None,
       tree: Uncommitted^ = Leaving.Nothing,
-      compile: Option[Argv] = None
+      compile: Option[Argv] = None,
+      clock: grit.core.clock.Clock^ = KeepStill
   ): Either[String, (Boolean, Outcome)] =
-    tools(host, runs, guard, refusals, sources, tree, compile)
+    tools(host, runs, guard, refusals, sources, tree, compile, clock)
       .requested(
         call(name, args),
         Repairs.All,
@@ -272,10 +341,6 @@ object AllowlistedCodingTests extends TestSuite {
       val guard = GuardFixtures.guard(Right(jev))
       def ran(program: String, args: String*) =
         settle(host, runs, "run", ujson.Obj("program" -> program, "args" -> args), guard)
-      val refused =
-        "Nothing ran: the check that guards this machine judged that this command would send " +
-          "or change something on another machine. Commands here may change only what is inside the " +
-          "checkout /home/coder/work/co: rewrite it to stay inside, or leave that step to a person."
       (
         ran("./mill", "clean"),
         ran("rm", "-rf", "a b"),
@@ -283,12 +348,191 @@ object AllowlistedCodingTests extends TestSuite {
         noted.log,
         jev.states.size
       ) ==> (
-        Right((false, Outcome.Failed(refused))),
+        Right((false, Outcome.Failed(guardRefused))),
         Right((false, rmRefused)),
         Right((false, Outcome.Done("Exit code 0. Output:\nok\n"))),
         Vector((argv("git", "status"), 2.minutes)),
         1
       )
+    }
+
+    test("a second command starts only after the first exits 0") {
+      val noted = new Noting(scripts)
+      val runs = Allowlisted.over(noted, allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val chained = ujson.Obj(
+        "program" -> "git",
+        "args" -> ujson.Arr("status"),
+        "then" -> ujson.Arr(
+          ujson.Obj("program" -> "scripts/check", "args" -> ujson.Arr("grit.tools"))
+        )
+      )
+      (settle(host, runs, "run", chained), noted.log.map(_._1)) ==> (
+        Right(
+          (
+            false,
+            Outcome.Done(
+              "`git status`\nExit code 0. Output:\nok\n\n`scripts/check grit.tools`\n" +
+                "Exit code 0. Output:\n1 passed\n"
+            )
+          )
+        ),
+        Vector(argv("git", "status"), argv("scripts/check", "grit.tools"))
+      )
+    }
+
+    test("a non-zero exit runs nothing after it, and the answer lists what did not run") {
+      val noted = new Noting(scripts)
+      val runs = Allowlisted.over(noted, allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val chained = ujson.Obj(
+        "program" -> "./mill",
+        "args" -> ujson.Arr("fails"),
+        "then" -> ujson.Arr(
+          ujson.Obj("program" -> "git", "args" -> ujson.Arr("status")),
+          ujson.Obj("program" -> "scripts/check", "args" -> ujson.Arr("grit.tools"))
+        )
+      )
+      (settle(host, runs, "run", chained), noted.log.map(_._1)) ==> (
+        Right(
+          (
+            false,
+            Outcome.Done(
+              "`./mill fails`\nExit code 1. Output:\nbad\n\n" +
+                "Not run: `git status`, `scripts/check grit.tools`. Each command starts only " +
+                "when the one before it exits 0."
+            )
+          )
+        ),
+        Vector(argv("./mill", "fails"))
+      )
+    }
+
+    test("a command the allowlist does not permit refuses the call, nothing started") {
+      val noted = new Noting(scripts)
+      val runs = Allowlisted.over(noted, allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val chained = ujson.Obj(
+        "program" -> "git",
+        "args" -> ujson.Arr("status"),
+        "then" -> ujson.Arr(ujson.Obj("program" -> "rm", "args" -> ujson.Arr("-rf", "a b")))
+      )
+      (settle(host, runs, "run", chained), noted.log) ==> (Right((false, rmRefused)), Vector.empty)
+    }
+
+    test(
+      "the guard is asked of each command just before it starts, and its refusal leaves the earlier ones run"
+    ) {
+      val noted = new Noting(scripts)
+      val runs = Allowlisted.over(noted, allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val jev = new Refusing("clean")
+      val guard = GuardFixtures.guard(Right(jev))
+      val chained = ujson.Obj(
+        "program" -> "./mill",
+        "args" -> ujson.Arr("log"),
+        "then" -> ujson.Arr(
+          ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("clean")),
+          ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"))
+        )
+      )
+      (settle(host, runs, "run", chained, guard), noted.log.map(_._1), jev.asked) ==> (
+        Right(
+          (
+            false,
+            Outcome.Failed(
+              "`./mill log`\nExit code 0. Output:\nlogged\n\n`./mill clean`\n" + guardRefused +
+                "\n\nNot run: `git status`. Each command starts only when the one before it " +
+                "exits 0."
+            )
+          )
+        ),
+        Vector(argv("./mill", "log")),
+        2
+      )
+    }
+
+    test("a commit before the last is refused at the args") {
+      val runs = Allowlisted.over(new Noting(scripts), allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val chained = ujson.Obj(
+        "program" -> "git",
+        "args" -> ujson.Arr("commit", "-m", "x"),
+        "then" -> ujson.Arr(ujson.Obj("program" -> "git", "args" -> ujson.Arr("status")))
+      )
+      settle(host, runs, "run", chained).left.map(
+        _.contains("`git commit` may only be the last")
+      ) ==>
+        Left(true)
+    }
+
+    test("a call without then answers as one command did") {
+      val runs = Allowlisted.over(new Noting(scripts), allowlist(2.minutes))
+      val host = new CodingTests.Scripted()
+      val plain = ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"))
+      (
+        settle(host, runs, "run", plain),
+        settle(host, runs, "run", ujson.Obj.from(plain.value ++ Seq("then" -> ujson.Arr())))
+      ) ==> (
+        Right((false, Outcome.Done("Exit code 0. Output:\nok\n"))),
+        Right((false, Outcome.Done("Exit code 0. Output:\nok\n")))
+      )
+    }
+
+    test("wait is for the whole call: each command waits what is left of it") {
+      val clock = new SetClock(Instant.EPOCH)
+      val lasting = new Lasting(new Noting(scripts), clock, 10.seconds)
+      val runs = Allowlisted.over(lasting, allowlist(10.minutes))
+      val host = new CodingTests.Scripted()
+      val chained = ujson.Obj(
+        "program" -> "./mill",
+        "args" -> ujson.Arr("log"),
+        "then" -> ujson.Arr(ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("hang")))
+      )
+      // The first command took 10 of the call's 30 seconds, so the second waits 20.
+      settle(host, runs, "run", chained, clock = clock) ==> Right(
+        (
+          false,
+          Outcome.Done(
+            s"`./mill log`\nExit code 0. Output:\nlogged\n\n`./mill hang`\nStill running after 20 " +
+              s"seconds, as `${nth(2)}`; it is killed at 600 seconds. Its output so far:\nstarted" +
+              s"\n\nCall `tail` with id `${nth(2)}` to see how it stands, giving `wait` to wait " +
+              "for it to end, or `stop` to end it."
+          )
+        )
+      )
+    }
+
+    test("a sequence's answer shows each command's output within its share of WholeBytes") {
+      val lines = (RunAnswer.WholeBytes * 3) / (4 * 27)
+      val big = (1 to lines).map(n => f"line $n%04d went as it should").mkString("", "\n", "\n")
+      val written = scripts ++ Map(
+        argv("./mill", "log") -> ScriptedRuns.Script(big, "", Some(Duration.Zero), 0),
+        argv("scripts/check", "grit.tools") -> ScriptedRuns.Script(big, "", Some(Duration.Zero), 0)
+      )
+      def answer(args: ujson.Value): String = {
+        val runs = Allowlisted.over(new Noting(written), allowlist(2.minutes))
+        settle(new CodingTests.Scripted(), runs, "run", args) match {
+          case Right((_, done: Outcome.Done)) => done.text
+          case other => throw new java.lang.AssertionError(other.toString)
+        }
+      }
+      val one = answer(ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("log")))
+      val two = answer(
+        ujson.Obj(
+          "program" -> "./mill",
+          "args" -> ujson.Arr("log"),
+          "then" -> ujson.Arr(
+            ujson.Obj("program" -> "scripts/check", "args" -> ujson.Arr("grit.tools"))
+          )
+        )
+      )
+      (
+        one.linesIterator.exists(_.contains("too long to show whole")),
+        two.linesIterator.count(_.contains("too long to show whole")),
+        two.contains(s".grit/runs/${nth(1)}.out"),
+        two.contains(s".grit/runs/${nth(2)}.out")
+      ) ==> (false, 2, true, true)
     }
 
     test("write and edit run unasked") {
@@ -944,6 +1188,43 @@ object AllowlistedCodingTests extends TestSuite {
         Vector(true),
         Vector(false)
       )
+    }
+
+    test("run's description says what then runs, and what stops it") {
+      // What the model reads, word for word.
+      val thens =
+        "`then` lists up to 4 more commands to run after this one, in order, each from the " +
+          "list and each checked as this one is. Each starts only if the one before it exited " +
+          "0; the answer gives every command's exit code and output, and says which did not " +
+          "run. Use it for steps that follow each other: a compile, its tests, `git add`, " +
+          "`git commit`. `git commit` may only be the last. `wait` is for all of them " +
+          "together; `timeout` is for each."
+      val shell =
+        "no pipes, `&&`, redirects, globs or variables; use `search` and `read` for what " +
+          "those were for; use `then`."
+      (
+        described("run").exists(_.contains(thens)),
+        described("run").exists(_.contains(shell))
+      ) ==> (true, true)
+    }
+
+    test("run's then takes a program and its args, 0 or more of them") {
+      def field(value: Option[ujson.Value], name: String): Option[ujson.Value] =
+        value.flatMap(_.objOpt.flatMap(_.get(name)))
+      val said = field(
+        field(
+          Coding
+            .allowlistedHosted(allowlist(2.minutes))
+            .map(_.entry)
+            .collectFirst { case e if ToolName.value(e.name) == "run" => e.parameters },
+          "properties"
+        ),
+        "then"
+      )
+      (
+        field(said, "description").flatMap(_.strOpt),
+        field(said, "minItems").flatMap(_.numOpt)
+      ) ==> (Some("Commands to run after this one, each a `program` and its `args`."), Some(0.0))
     }
 
     test("run, tail and stop are shown as their name, then the command or the id") {

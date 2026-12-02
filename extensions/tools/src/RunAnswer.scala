@@ -45,13 +45,14 @@ private[tools] object RunAnswer {
   val Noted: Regex = """\[warn\]|\b\w*(?:Error|Exception)\b:""".r
 
   /** `output` after `heading`, such as `Output`: `heading:` then its text when it is at most
-    * [[WholeBytes]]. Else `heading:` its size and file, the flagged lines above its tail, each
-    * numbered as [[LineNumbers]] numbers its line in the file, then its tail, those lines
-    * [[Clipped.plain]] and each cut as [[Workspace.cut]] cuts a search's line. With nothing
-    * flagged, the answer says so, and when the command `failed`, what was looked for.
+    * `limit` bytes, [[WholeBytes]] for a call's one command and a share of it for each command
+    * of a call that starts several. Else `heading:` its size and file, the flagged lines above
+    * its tail, each numbered as [[LineNumbers]] numbers its line in the file, then its tail,
+    * those lines [[Clipped.plain]] and each cut as [[Workspace.cut]] cuts a search's line. With
+    * nothing flagged, the answer says so, and when the command `failed`, what was looked for.
     */
-  def of(heading: String, output: RunOutput, failed: Boolean): String =
-    if (bytes(output.text) <= WholeBytes) s"$heading:\n${output.text}"
+  def of(heading: String, output: RunOutput, failed: Boolean, limit: Int): String =
+    if (bytes(output.text) <= limit) s"$heading:\n${output.text}"
     else {
       val shown = Clipped.lines(output.text).map(l => Workspace.cut(Clipped.plain(l)))
       val total = shown.size
