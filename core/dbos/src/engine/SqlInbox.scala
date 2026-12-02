@@ -359,12 +359,8 @@ final class SqlInbox(
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity
-  ): Either[InboxError, TurnRef] = {
-    val now = clock.now()
-    inTransaction(recorder.spawned(origin, by, agent, brief, check, spendCap, believed, now))
-      .flatMap(identity)
-      .flatMap(turn => startTurn(turn).map(_ => turn))
-  }
+  ): Either[InboxError, TurnRef] =
+    started(now => recorder.spawned(origin, by, agent, brief, check, spendCap, believed, now))
 
   def spawned(
       origin: Origin.Spawned,
@@ -373,14 +369,16 @@ final class SqlInbox(
       spendCap: SpendCap,
       believed: Integrity,
       classification: Label
-  ): Either[InboxError, TurnRef] = {
-    val now = clock.now()
-    inTransaction(
-      recorder.spawned(origin, agent, brief, spendCap, believed, classification, now)
-    )
+  ): Either[InboxError, TurnRef] =
+    started(now => recorder.spawned(origin, agent, brief, spendCap, believed, classification, now))
+
+  /** Records the turn `record` makes at the clock's now, once, then starts it. */
+  private def started(
+      record: Instant => (Tx^) ?=> Either[StoreError, Either[InboxError, TurnRef]]
+  ): Either[InboxError, TurnRef] =
+    inTransaction(record(clock.now()))
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))
-  }
 
   /** [[Recorder.review]] in a transaction of its own, then the run's newest turn's end, or its
     * next turn recorded and started after that commits.
