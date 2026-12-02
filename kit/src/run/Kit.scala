@@ -35,7 +35,7 @@ import grit.core.job.{Declared, Ending}
 import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.spend.{Budget, DailyCap}
-import grit.core.store.{Linking, Origin, StoreError, Tx, UsageLedger}
+import grit.core.store.{Entry, Linking, Origin, StoreError, Tx, UsageLedger}
 import grit.core.visibility.{Label, Subject}
 import grit.dbos.engine.{
   Build,
@@ -57,7 +57,7 @@ import grit.kit.environment.{Secrets, SecretsRefusal}
 import grit.std.either.Traversal.sequence
 import grit.turn.TurnCache
 
-/** Why [[Kit.serve]], [[Kit.serveMachine]], [[Kit.catchUp]], [[Kit.runOnce]], [[Kit.console]], [[Kit.cacheReport]] or
+/** Why [[Kit.serve]], [[Kit.serveMachine]], [[Kit.catchUp]], [[Kit.runOnce]], [[Kit.console]], [[Kit.cacheReport]], [[Kit.runReport]] or
   * [[Kit.find]] could not run, or stopped.
   */
 enum KitFailure {
@@ -926,31 +926,78 @@ object Kit {
       conversation: ConversationId,
       clock: Clock^
   ): Either[KitFailure, Vector[String]] =
-    attached(deployment, secrets, clock) { link =>
-      val subject = Subject.Conversation(conversation)
-      link.db
-        .read(subject) {
-          for {
-            entries <- link.entries.list(conversation)
-            turns = entries
-              .map(_.turnSeq)
-              .distinct
-              .sortBy(TurnSeq.value)
-              .map(TurnRef(conversation, _))
-            rows <- sequence(turns.map(t => link.ledger.of(t.workflowId)))
-          } yield turns.zip(rows)
-        }
-        .left
-        .map(e => KitFailure.Store(s"the conversation is unread: $e"))
-        .flatMap { (paid: Vector[(TurnRef, Vector[UsageLedger.Row])]) =>
-          sequence(
-            paid.map((turn: TurnRef, rows: Vector[UsageLedger.Row]) =>
-              TurnCache.of(turn, link.steps(turn).map(_.record), rows)
-            )
-          ).left.map(why => KitFailure.Store(s"a turn's steps are unread: $why"))
-        }
-        .map(CacheReport.lines(conversation, _))
-    }
+    attached(deployment, secrets, clock)(link =>
+      readTurns(link, conversation).map(_.map(_._2)).map(CacheReport.lines(conversation, _))
+    )
+
+  /** The run report ([[RunReport.lines]]) of `conversation`, read as [[cacheReport]] reads it, with
+    * its failures: a turn's rounds start when the step that asked each model call did, and a
+    * `run` round whose next model call's start was not recorded shows `run wait: unknown`.
+    * [[KitFailure.Engine]] when the database cannot be reached, or no engine has migrated it;
+    * [[KitFailure.Store]] when a read fails, or a turn's steps do not read as this build's.
+    */
+  def runReport(
+      deployment: Deployment,
+      secrets: Secrets,
+      conversation: ConversationId,
+      clock: Clock^
+  ): Either[KitFailure, Vector[String]] =
+    attached(deployment, secrets, clock)(link =>
+      readTurns(link, conversation)
+        .map(
+          _.map((entries: Vector[Entry], cache: TurnCache) =>
+            RunReport.Turn.of(cache.turn.turnSeq, entries, cache.own)
+          )
+        )
+        .map(RunReport.lines(conversation, _))
+    )
+
+  /** Each turn of `conversation`, oldest first, with the entries it recorded and its calls as the
+    * provider's cache saw them; [[KitFailure.Engine]] when the database cannot be reached, or no
+    * engine has migrated it, and [[KitFailure.Store]] when a read fails, or a turn's steps do not
+    * read as this build's.
+    */
+  private def readTurns(
+      link: Link^,
+      conversation: ConversationId
+  ): Either[KitFailure, Vector[(Vector[Entry], TurnCache)]] = {
+    val subject = Subject.Conversation(conversation)
+    link.db
+      .read(subject)(paidTurns(link, conversation))
+      .left
+      .map(e => KitFailure.Store(s"the conversation is unread: $e"))
+      .flatMap((read: PaidTurns) =>
+        sequence(
+          read.paid.map((turn: TurnRef, rows: Vector[UsageLedger.Row]) =>
+            TurnCache
+              .of(turn, link.steps(turn).map(_.record), rows)
+              .map(cache => (read.entries.filter(_.turnSeq == turn.turnSeq), cache))
+          )
+        ).left.map(why => KitFailure.Store(s"a turn's steps are unread: $why"))
+      )
+  }
+
+  /** Every turn `conversation` recorded, oldest first, with the entries each recorded and its
+    * workflow's rows of the ledger.
+    */
+  private def paidTurns(link: Link^, conversation: ConversationId)(using
+      Tx^
+  ): Either[StoreError, PaidTurns] =
+    for {
+      entries <- link.entries.list(conversation)
+      turns = entries
+        .map(_.turnSeq)
+        .distinct
+        .sortBy(TurnSeq.value)
+        .map(TurnRef(conversation, _))
+      rows <- sequence(turns.map(t => link.ledger.of(t.workflowId)))
+    } yield PaidTurns(entries, turns.zip(rows))
+
+  /** A conversation's entries, and the rows of the ledger each of its turns paid. */
+  private final case class PaidTurns(
+      entries: Vector[Entry],
+      paid: Vector[(TurnRef, Vector[UsageLedger.Row])]
+  )
 
   /** The conversation `origin` names on the database `secrets` names, read as `deployment`'s
     * screen reads it, whether or not an engine runs there; `None` when it was never created. It

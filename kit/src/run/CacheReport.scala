@@ -60,7 +60,7 @@ object CacheReport {
     case other => other.toString.toLowerCase
   }
 
-  private def duration(d: java.time.Duration): String = {
+  private[run] def duration(d: java.time.Duration): String = {
     val s = math.max(0L, d.getSeconds)
     Vector(s / 3600 -> "h", s % 3600 / 60 -> "m", s % 60 -> "s")
       .dropWhile((n, _) => n == 0)
