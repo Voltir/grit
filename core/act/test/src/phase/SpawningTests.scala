@@ -534,18 +534,21 @@ object SpawningTests extends TestSuite {
     }
 
     test(
-      "a child whose room the parent's transaction may not read leaves its branch unread, and the read's record holds none"
+      "a child whose room the parent's transaction may not read is Unread, never its branch or its text"
     ) {
       val state = BranchState(ok(grit.core.place.WorkName.of("fix-typo")), None, None)
       val w = new World(
-        labelling("internal-branch", internal),
+        labelling("internal-child", internal),
         Vector(replied("Secret.")),
         branch = Some(state)
       )
-      val turn = w.parent("internal-branch")
-      (w.spawn(request(turn)), w.outputs(turn).lastOption) ==> (
+      val turn = w.parent("internal-child")
+      val asked = request(turn)
+      val got = w.spawn(asked)
+      (got, w.outputs(turn).lastOption, w.replayed(asked)) ==> (
         Vector("Unread(c2)"),
-        Some("read:0:0" -> """{"unread":true,"spent":{"exact":"0.01"}}""")
+        Some("read:0:0" -> """{"unread":true,"spent":{"exact":"0.01"}}"""),
+        Right(got)
       )
     }
 
@@ -573,18 +576,6 @@ object SpawningTests extends TestSuite {
           "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"},"branch":{"run":"fix-typo"}}"""
         ),
         Right(Vector("Replied(c2, Found it.@member, Exact(0.01), branch grit/fix-typo)"))
-      )
-    }
-
-    test("a child whose room the parent's transaction may not read is Unread, never its text") {
-      val w = new World(labelling("internal-child", internal), Vector(replied("Secret.")))
-      val turn = w.parent("internal-child")
-      val asked = request(turn)
-      val got = w.spawn(asked)
-      (got, w.outputs(turn).lastOption, w.replayed(asked)) ==> (
-        Vector("Unread(c2)"),
-        Some("read:0:0" -> """{"unread":true,"spent":{"exact":"0.01"}}"""),
-        Right(got)
       )
     }
 
