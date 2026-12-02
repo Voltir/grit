@@ -540,7 +540,7 @@ object LocalToolsTests extends TestSuite {
         "#!/bin/sh\nfor i in $(seq 1 99); do\n" +
           "  printf '\\033[32m+\\033[0m step %d of the build: 10%%\\r20%%\\r30%%\\n' \"$i\"\ndone\n" +
           "echo 'FAIL grit.pool.PoolTests > a lease returned is reused'\n" +
-          "for i in $(seq 101 300); do echo \"ok $i: this step of the build went as it should\"; done\n" +
+          "for i in $(seq 101 900); do echo \"ok $i: this step of the build went as it should\"; done\n" +
           "exit 1\n"
       )
       Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"))

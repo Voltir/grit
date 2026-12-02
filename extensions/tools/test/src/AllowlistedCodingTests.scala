@@ -858,7 +858,7 @@ object AllowlistedCodingTests extends TestSuite {
           "   100\tFAIL grit.pool.PoolTests > a lease returned is reused\n" +
             "   101\t  assertion failed: ==> assertion failed: 1 != 2\n" +
             "   102\tstep 102 went as it should\n   103\tstep 103 went as it should\n" +
-            "   104\tstep 104 went as it should\n…\n   1501\t1 FAILED"
+            "   104\tstep 104 went as it should\n…\n  1501\t1 FAILED"
         )
       )
     }
