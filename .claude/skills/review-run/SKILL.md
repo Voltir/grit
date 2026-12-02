@@ -17,15 +17,24 @@ run's manager, given the run as `delegate` answered it (`<repository>/<run>`).
    call that sends nothing for 60 s). Note the reply, the branch, the stat, the check's verdict and
    the cost. A run still working is asked again later; one that failed with no branch is reported
    and ends here.
-2. **Read the change.** `git diff origin/main...grit/<run>` and `git log origin/main..grit/<run>`.
-   Write the task it was given, the diff and the check's verdict to a scratch file: the finder and
-   the verifiers read that file, never a summary of it.
+2. **Read the design first.** Compile the run's copy at its head (`git worktree list` names it; `./mill
+   __.compile` there), then `scripts/scout surface --since origin/main --root <copy>`: every definition
+   whose Scaladoc or signature the run changed, with marks for capabilities, visibility and result
+   types gained or lost, and test names added and removed, no bodies. From it and the run's reply,
+   write down the design, sharing and doc findings before reading any body. Then `git log
+   origin/main..grit/<run>` and `git diff origin/main...grit/<run>`, read where the surface or the
+   reply points, not top to bottom: `surface` shows no bodies, and a change only the compiler sees
+   (an inferred type that moved with no line of its definition changed) is not listed. Write the
+   task, the reply, the surface, the check's verdict and the manager's first findings to a scratch
+   file; the diff goes beside it, not in it. The finder and the verifiers read that file, never a
+   summary of it.
 3. **Find.** One `general-purpose` agent on Opus, read-only, given the scratch file, the task and
-   the worktree to read (`git worktree list` names the run's copy). It reports findings as a list:
-   file, line, what is wrong, the concrete input or state that shows it, and how sure it is. It
-   checks the change against the task, CLAUDE.md's style rules (including tests seen red first,
-   capture and separation, replay), and what the change broke elsewhere (`scripts/scout uses`). It
-   writes nothing.
+   the copy to read. It reads the surface and the reply first, then the bodies the surface points
+   at, and the diff only where those leave a question. It reports findings as a list: file, line,
+   what is wrong, the concrete input or state that shows it, and how sure it is. It checks the
+   change against the task, CLAUDE.md's style rules (including tests seen red first, capture and
+   separation, replay), and what the change broke elsewhere (`scripts/scout uses`). It writes
+   nothing.
 4. **Challenge each finding.** One verifier agent per finding, in parallel, told to refute it: read
    the code at that line, try to show the claim false, and answer `real`, `plausible` or `not real`
    with the evidence. The verifier is given the finding and the code, never the finder's reasoning.
@@ -34,8 +43,8 @@ run's manager, given the run as `delegate` answered it (`<repository>/<run>`).
 5. **Decide.** Keep `real` findings, and `plausible` ones the manager confirms by reading the code.
    - **None left:** go to step 6.
    - **Some, and the run has turns left** (3 in all): send them back as its next turn
-     (`delegate_findings`, once it exists; until then, a new `delegate` run whose task names the
-     findings and tells it to `git merge grit/<run>` first). Each finding is specific enough to check.
+     (`delegate_findings`; where the commands edge does not serve it yet, a new `delegate` run whose
+     task names the findings and tells it to `git merge grit/<run>` first). Each finding is specific enough to check.
      Then start again at step 1.
    - **Some, and no turns left, or a finding the coder cannot fix** (design, or a repeat of a fixed
      one): the manager takes it over, fixing in the fixer worktree on a branch from `grit/<run>`.
