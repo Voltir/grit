@@ -171,9 +171,14 @@ object SqlInboxContractTests extends InboxContract, caps.SharedCapability {
       engine.db
         .read(Subject.Public)(engine.conversations.find(origin))
         .fold(e => sys.error(e.toString), _.nonEmpty)
+    // A spawned child's entries are read as its room may read them, as the fake reads them
+    // above Public; anything else, as a public reader.
     def written(origin: Origin): Vector[(Payload, Option[String])] =
       engine.db
-        .read(Subject.Public)(for {
+        .read(origin match {
+          case Origin.Spawned(_, _, room) => Subject.Room(room)
+          case _ => Subject.Public
+        })(for {
           found <- engine.conversations.find(origin)
           all <- found.fold(Right(Vector.empty): Either[StoreError, Vector[Entry]])(c =>
             engine.entries.list(c.id)
