@@ -286,7 +286,7 @@ object SqlDesk {
       val conn = config.connect("grit-desk")
       try {
         val key = (PrincipalId
-          .value(principal) +: identity.machine +: places.toVector.map(_.written).sorted)
+          .value(principal) +: identity.host +: places.toVector.map(_.written).sorted)
           .mkString("|")
         // clock-check: a desk holds no capability but its connection (the engine's proof for
         // keeping it rests on that), so it takes no Fresh; Postgres only compares the session
@@ -369,7 +369,7 @@ object SqlDesk {
     ) { ps =>
       ps.setString(1, key)
       ps.setString(2, PrincipalId.value(principal))
-      ps.setString(3, identity.machine)
+      ps.setString(3, identity.host)
       ps.setLong(4, identity.pid)
       ps.setInt(5, ToolRequest.Protocol)
       Using.resource(ps.executeQuery()) { rs =>

@@ -46,7 +46,7 @@ final class EngineLock private (lock: AdvisoryLock^) extends caps.SharedCapabili
             |  started_at = EXCLUDED.started_at, heartbeat_at = EXCLUDED.heartbeat_at""".stripMargin
         )
       ) { ps =>
-        ps.setString(1, identity.machine)
+        ps.setString(1, identity.host)
         ps.setLong(2, identity.pid)
         ps.setString(3, epoch)
         build match {
@@ -57,7 +57,7 @@ final class EngineLock private (lock: AdvisoryLock^) extends caps.SharedCapabili
             ps.setNull(4, java.sql.Types.VARCHAR)
             ps.setNull(5, java.sql.Types.BOOLEAN)
         }
-        ps.setString(6, identity.machine)
+        ps.setString(6, identity.host)
         ps.setLong(7, identity.pid)
         ps.setString(8, epoch)
         ps.executeUpdate()
