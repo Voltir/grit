@@ -55,7 +55,7 @@ In dependency order, each with the core packages it imports:
 - **`store`**: what is kept, and the transaction it is kept under: `Tx` is opened for a subject,
   at the clearance it resolves to (ADRs 0030, 0031); the stores, each a trait `grit.dbos`
   implements. ← `id`, `place`, `identity`, `visibility`, `message`, `agenda`, `model`, `period`,
-  `retention`, `prompt`, `occasion`
+  `retention`, `prompt`, `occasion`, `host`
 - **`route`**: which of a role's pairs a call is made with (ADR 0031): the pins cleared for what
   a transaction knows, the pin a wanted grade picks among them, the narrowing to a day's ceiling
   and the raising to a room's baseline, and what a turn says when none is. ← `model`, `store`,
