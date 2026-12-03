@@ -62,10 +62,9 @@ enum Delegated extends caps.Pure {
 
 object Delegated {
 
-  /** What a caller is told of a run of `agent` that came to `came`: `Done` holding its reply
-    * fenced in `<reply>`, its branch, its diff stat, its check's verdict, the `git diff` command
-    * that shows its change, and its cost in cents ([[Cost.cents]]) when every call was priced, believed at
-    * [[believedAt]]; `Failed` saying why no reply came, where the caller can act on it.
+  /** What a caller is told of a run of `agent` that came to `came`: `Done` holding its reply and
+    * what grit read of its branch, believed at [[believedAt]]; `Failed` saying why no reply
+    * came, where the caller can act on it.
     */
   def said(agent: AgentType, came: Delegated): Outcome =
     told(s"The ${AgentType.value(agent)} run", came, None)
@@ -80,9 +79,8 @@ object Delegated {
     case Refused(_) | OverLimit(_) | Unspawned(_) | OverDailyCap => said(agent, came)
   }
 
-  /** [[said]] as a status of `run` reads it: the run named `<repository>/<run>` rather than by
-    * its type; `Unspawned` saying there is no such run to report, and `Failed` naming the
-    * branch its work would be on.
+  /** [[said]] as a status of `run`, named [[written]]; `Unspawned` says there is no such run to
+    * report, and `Failed` names the branch its work would be on.
     */
   def said(run: Origin.Work, came: Delegated): Outcome =
     told(s"The run ${written(run)}", came, Some(run))
