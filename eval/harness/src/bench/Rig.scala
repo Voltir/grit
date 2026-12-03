@@ -11,7 +11,7 @@ import scala.util.matching.Regex
 
 import grit.assembly.linear.LinearAssembler
 import grit.core.clock.Clock
-import grit.core.host.{Argv, Handing, Memory, Processes, Ran, RelPath, Variables}
+import grit.core.host.{Argv, Handing, Memory, Processes, Ran, RelPath, Shutdown, Variables}
 import grit.core.id.{Harness, SessionId}
 import grit.core.message.{Cost, SpendCap, Tokens, Usage}
 import grit.core.model.{
@@ -826,6 +826,20 @@ object Rig {
     */
   val GritCompile: Vector[String] = Vector("./mill", "--ticker", "false", "__.compile")
 
+  /** `./mill shutdown` in a copy whose `out/mill-daemon` is there: what [[tidied]] and
+    * [[Completion.of]] stop a copy's builds with.
+    */
+  val MillShutdown: Shutdown = Shutdown(
+    Argv
+      .of("./mill", "shutdown")
+      .fold(why => throw new IllegalArgumentException(s"the shutdown's command: $why"), identity),
+    Some(
+      RelPath
+        .of("out/mill-daemon")
+        .fold(why => throw new IllegalArgumentException(s"the shutdown's path: $why"), identity)
+    )
+  )
+
   /** 60 minutes: the longest the checkout's compile before the coder may take. */
   val Warming: FiniteDuration = 60.minutes
 
@@ -1363,9 +1377,7 @@ object Rig {
     try result
     finally {
       // A checkout that built nothing has no daemon; shutting one down there would start Mill.
-      if (Clone.ran(work, dir, "test", "-d", "out/mill-daemon").isRight) {
-        val _ = Clone.ran(work, dir, "./mill", "shutdown")
-      }
+      val _ = Shutdown.ran(MillShutdown, work, dir)
       val _ = Clone.ran(work, dir, "rm", "-rf", "out")
       saved.foreach { (base, log) =>
         val _ = written(log, append = true)(

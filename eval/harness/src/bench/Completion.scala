@@ -7,7 +7,7 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
-import grit.core.host.{Processes, RelPath}
+import grit.core.host.{Processes, RelPath, Shutdown}
 
 /** What a finished trial must leave beyond green checks: at least `commits` commits since the
   * base; a clean tree (`out/` aside); every commit before HEAD compiling, as [[Rig.GritCompile]]
@@ -177,9 +177,7 @@ object Completion {
               }
             )
           finally {
-            if (Clone.ran(work, tree, "test", "-d", "out/mill-daemon").isRight) {
-              val _ = Clone.ran(work, tree, "./mill", "shutdown")
-            }
+            val _ = Shutdown.ran(Rig.MillShutdown, work, tree)
             val _ = git(work, dir, "worktree", "remove", "--force", s"$root/${RelPath.value(tree)}")
             val _ = Clone.ran(work, RelPath.Root, "rm", "-rf", RelPath.value(tree))
             val _ = git(work, dir, "worktree", "prune")
