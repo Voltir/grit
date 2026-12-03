@@ -463,23 +463,28 @@ object WorkTests extends TestSuite {
           val _ =
             Work.checked(work, TestWentOn.command("echo $$ > shell.pid; sleep 20"), 30.seconds)
         }
-        val began = System.nanoTime()
-        while (
-          (!Files.exists(shell) || Files.readString(shell).isBlank) &&
-          System.nanoTime() - began < 3.seconds.toNanos
-        ) Thread.sleep(20)
-        val pid = Files.readString(shell).trim
         val runs = root.resolve(".grit/runs")
-        val recorded =
+        def records(): Vector[String] =
           if (!Files.isDirectory(runs)) Vector.empty
           else {
             val walk = Files.walk(runs)
             try
               walk.iterator.asScala.toVector
                 .filter(_.getFileName.toString.endsWith(".pid"))
-                .map(Files.readString(_).trim.takeWhile(_ != ' '))
+                .map(Files.readString(_).trim)
             finally walk.close()
           }
+        // The shell writes shell.pid as soon as it runs, but the run's .pid is written by this
+        // JVM only after the shell has started, so both are waited for: on a loaded machine the
+        // shell can win by many milliseconds.
+        val began = System.nanoTime()
+        while (
+          (!Files.exists(shell) || Files.readString(shell).isBlank ||
+            !records().exists(_.contains(' '))) &&
+          System.nanoTime() - began < 10.seconds.toNanos
+        ) Thread.sleep(20)
+        val pid = Files.readString(shell).trim
+        val recorded = records().map(_.takeWhile(_ != ' '))
         work.close()
         checking.join(5000)
         recorded ==> Vector(pid)
