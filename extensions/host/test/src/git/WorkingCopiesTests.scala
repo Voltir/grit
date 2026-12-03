@@ -52,6 +52,20 @@ object WorkingCopiesTests extends TestSuite {
     tip
   }
 
+  /** `grit/{name}` in `repo`'s clone merged into main with a merge commit of its own, main pushed
+    * to origin and fetched: origin's default branch holds all of it, its tip none of it alone.
+    */
+  private def landed(repo: Repo^, name: String): Unit = {
+    val commit = Seq("-c", "user.name=g", "-c", "user.email=g@example.invalid")
+    val _ = git(
+      repo,
+      repo.source,
+      (commit ++ Seq("merge", "--quiet", "--no-ff", "-m", s"landed $name", s"grit/$name"))*
+    )
+    val _ = git(repo, repo.source, "push", "--quiet", "origin", "main")
+    val _ = git(repo, repo.source, "fetch", "--quiet", "origin")
+  }
+
   /** `grit/{name}` in `repo`'s clone, one commit past main committed at `epoch` seconds: its tip.
     */
   private def dated(repo: Repo^, name: String, epoch: Long): String = {
@@ -624,6 +638,123 @@ object WorkingCopiesTests extends TestSuite {
         clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
         val _ = made(copies(), "c")
         (present(repo), recorded(record)) ==> (Vector("c"), Vector("left"))
+      }
+    }
+
+    test(
+      "the sweep removes a copy unused past Abandoned whose branch is done with, and that branch once it has no copy"
+    ) {
+      inRepository { repo =>
+        val clock = new SetClock(start)
+        val _ = branched(repo, "done", 1)
+        val _ = made(over(repo, clock), "done")
+        landed(repo, "done")
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(over(repo, clock), "next")
+        (present(repo), hasBranch(repo, repo.source, "grit/done")) ==> (Vector("next"), false)
+      }
+    }
+
+    test("the sweep keeps a copy unused past Abandoned whose branch holds commits of its own") {
+      inRepository { repo =>
+        val clock = new SetClock(start)
+        val _ = branched(repo, "open", 1)
+        val _ = made(over(repo, clock), "open")
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(over(repo, clock), "next")
+        (present(repo), hasBranch(repo, repo.source, "grit/open")) ==>
+          (Vector("next", "open"), true)
+      }
+    }
+
+    test(
+      "the sweep keeps a copy unused past Abandoned whose pull request was merged at its tip when it holds changes never committed, asking nothing"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val clock = new SetClock(start)
+        val tip = branched(repo, "merged", 1)
+        leftIn(made(over(repo, clock), "merged"), "left.txt", start)
+        val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(swept(repo, remote, clock), "next")
+        (present(repo), hasBranch(repo, repo.source, "grit/merged"), remote.asked.size) ==>
+          (Vector("merged", "next"), true, 0)
+      }
+    }
+
+    test(
+      "the sweep keeps a copy unused past Abandoned whose pull request was merged at its tip while a process holds it, asking nothing"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val clock = new SetClock(start)
+        val tip = branched(repo, "merged", 1)
+        val _ = made(over(repo, clock), "merged")
+        val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val sweep = swept(repo, remote, clock)
+        val inside = sweep.held(work("merged")) { copy =>
+          // Opening the copy used it now; a copy unused since start is past Abandoned all the same.
+          val _ = Files.setLastModifiedTime(copy, java.nio.file.attribute.FileTime.from(start))
+          val _ = made(swept(repo, remote, clock), "next")
+          (present(repo), remote.asked.size)
+        }
+        inside ==> Right((Vector("merged", "next"), 0))
+      }
+    }
+
+    test(
+      "with branches, the sweep removes a copy unused past Abandoned whose pull request was merged at its tip"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val clock = new SetClock(start)
+        val tip = branched(repo, "merged", 1)
+        val _ = made(over(repo, clock), "merged")
+        val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(swept(repo, remote, clock), "next")
+        (
+          present(repo),
+          hasBranch(repo, repo.source, "grit/merged"),
+          hasBranch(repo, repo.origin, "grit/merged")
+        ) ==> (Vector("next"), false, false)
+      }
+    }
+
+    test(
+      "the sweep keeps a copy unused past Abandoned when its remote repository gives no answer"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        remote.answers.set(0)
+        val clock = new SetClock(start)
+        val _ = branched(repo, "merged", 1)
+        val _ = made(over(repo, clock), "merged")
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(swept(repo, remote, clock), "next")
+        (present(repo), hasBranch(repo, repo.source, "grit/merged")) ==>
+          (Vector("merged", "next"), true)
+      }
+    }
+
+    test(
+      "the sweep keeps a copy unused past Abandoned nothing was committed to: its branch is never done with"
+    ) {
+      inRepository { repo =>
+        val clock = new SetClock(start)
+        val _ = made(over(repo, clock), "fresh")
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(over(repo, clock), "next")
+        (present(repo), hasBranch(repo, repo.source, "grit/fresh")) ==>
+          (Vector("fresh", "next"), true)
       }
     }
 

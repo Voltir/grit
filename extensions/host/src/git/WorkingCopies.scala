@@ -42,20 +42,24 @@ import grit.host.checkout.LocalTree
   * its lock; a copy holding such changes goes too, unless held, said through `note` first: with
   * `leftovers` [[Leftovers.Committed]], once unused for [[Abandoned]], its changes committed to
   * its branch first, and also when room is wanted at [[Most]]; else once unused for
-  * [[Unpublished]], its changes discarded. With no `branches`, the sweep deletes here each
-  * `grit/{work}` branch with no copy that origin's default branch, as last fetched, holds all of,
-  * or whose tip was committed past [[Unpublished]] ago, said through `note` first. With `branches`, a
-  * new branch is cut only when the clone's origin is their target's remote
-  * ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no copy or branch made. With
-  * `branches`, and the clone's origin their remote, the sweep also deletes each `grit/{work}`
-  * branch with no copy that is done with, on the remote first and here once it is gone there,
-  * said through `note` first: one origin's default branch holds all of; one whose pull request
-  * was merged or closed with the branch's tip its head; one with none opened whose tip was
-  * committed past [[Unpublished]] ago. One someone pushed to since, or whose remote refuses
-  * its deletion, is kept, there and here, said. It goes oldest first, on from where the last
-  * sweep stopped, at most [[SweepAsks]] calls to the remote a sweep (so every branch is reached
-  * within ceil(branches / floor([[SweepAsks]] / 3)) sweeps); the first answer the remote cannot
-  * give ends it.
+  * [[Unpublished]], its changes discarded. A copy unused past [[Abandoned]] that no process
+  * holds and that holds nothing never committed goes too once its branch is done with: origin's
+  * default branch, as last fetched, holds all of it, or, with `branches`, its pull request was
+  * merged or closed with its tip its head; a branch nothing was committed to is never done with.
+  * Its branch, with no copy left, the sweep below then deletes. With no `branches`, the sweep
+  * deletes here each `grit/{work}` branch with no copy that origin's default branch, as last
+  * fetched, holds all of, or whose tip was committed past [[Unpublished]] ago, said through
+  * `note` first. With `branches`, a new branch is cut only when the clone's origin is their
+  * target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no copy or branch
+  * made. With `branches`, and the clone's origin their remote, the sweep also deletes each
+  * `grit/{work}` branch with no copy that is done with, on the remote first and here once it is
+  * gone there, said through `note` first: one origin's default branch holds all of; one whose
+  * pull request was merged or closed with the branch's tip its head; one with none opened whose
+  * tip was committed past [[Unpublished]] ago. One someone pushed to since, or whose remote
+  * refuses its deletion, is kept, there and here, said. It goes oldest first, on from where the
+  * last sweep stopped, at most [[SweepAsks]] calls to the remote a sweep (so every branch is
+  * reached within ceil(branches / floor([[SweepAsks]] / 3)) sweeps); the first answer the remote
+  * cannot give ends it.
   */
 final class WorkingCopies(
     val repository: Repository,
@@ -437,14 +441,28 @@ final class WorkingCopies(
       val cutoff = now - Kept.toMillis
       val abandoned = now - Unpublished.toMillis
       val idle = now - Abandoned.toMillis
+      var asked = 0
+      // A `match`, not `filter`: a lambda over the field's reach capability does not compile
+      // (docs/capture-checking.md).
+      val offered = branches match {
+        case Some(b) if offeredTo(b) => Some(b)
+        case _ => None
+      }
       names().foreach { all =>
         val dirs = all.toVector
         val gone = dirs.filter { name =>
           val dir = dirOf(name)
           if (Files.exists(lockOf(dir))) {
             val last = lastUsed(name)
-            (last < cutoff && free(name)) || committedAway(name, now) ||
-            (last < abandoned && discarded(name))
+            val kept = (last < cutoff && free(name)) || committedAway(name, now)
+            val done =
+              if (kept || last >= idle) false
+              else {
+                val (removed, spent) = doneAway(name, offered, asked)
+                asked = spent
+                removed
+              }
+            kept || done || (last < abandoned && discarded(name))
           } else { stoppedIn(name); LocalTree.removed(dir).isEmpty }
         }
         // Those kept unused past [[Abandoned]] stop what their builds left running, unless a
@@ -456,7 +474,7 @@ final class WorkingCopies(
         if (gone.nonEmpty) pruned()
       }
       branches match {
-        case Some(b) => branchesSwept(b)
+        case Some(b) => branchesSwept(b, asked)
         case None => branchesSweptHere()
       }
     }
@@ -485,6 +503,44 @@ final class WorkingCopies(
       }
     }
   }
+
+  /** Whether `name`'s copy was removed because its branch is done with, and what of [[SweepAsks]]
+    * that judgement spent: only when it is a copy holding nothing never committed, no process
+    * holds, and its branch `grit/{name}` holds commits of its own and is done with
+    * ([[doneWith]]). A branch nothing was committed to is never done with, and one no pull
+    * request was ever opened for is left to the age rules.
+    */
+  private def doneAway(name: String, offered: Option[Branches^], asked: Int): (Boolean, Int) = {
+    val dir = dirOf(name)
+    val branch = s"grit/$name"
+    val tip =
+      if (isCopy(dir) && clean(dir) && unheld(lockOf(dir)))
+        ran(home, "rev-parse", "--verify", "--quiet", s"refs/heads/$branch").toOption
+          .filter((_, r) => r.exit == 0)
+          .map((_, r) => r.output.text.trim)
+      else None
+    (tip, WorkName.of(name)) match {
+      case (Some(t), Right(w)) if !neverCommitted(t) =>
+        doneWith(offered, branch, w, t, asked) match {
+          case Done.Contained(spent) => (free(name), spent)
+          case Done.Merged(_, spent) => (free(name), spent)
+          case Done.Closed(_, spent) => (free(name), spent)
+          case Done.Not(spent) => (false, spent)
+          case Done.NeverOffered(spent) => (false, spent)
+          case Done.Unanswered => (false, asked)
+        }
+      case _ => (false, asked)
+    }
+  }
+
+  /** Whether `tip` is origin's default branch's own, as last fetched: a branch nothing was
+    * committed to. `false` when the clone names no default branch of origin.
+    */
+  private def neverCommitted(tip: String): Boolean =
+    defaultBranch().toOption.flatten.exists { default =>
+      ran(home, "rev-parse", "--verify", "--quiet", default).toOption
+        .exists((_, r) => r.exit == 0 && r.output.text.trim == tip)
+    }
 
   /** Each `grit/{work}` branch here, oldest commit first, with its run, tip and its tip's commit
     * time in epoch seconds, but those of a copy there is.
@@ -588,13 +644,13 @@ final class WorkingCopies(
       .map(_.output.text.linesIterator.nextOption().getOrElse("").trim)
       .exists(b.target.remote.fetchedBy)
 
-  /** At the sweep, with `branches`: the deletion of runs' branches the class's doc names. Each
-    * branch costs at most three calls, its pull request's read (none when origin's default holds
-    * all of it) and its deletion's one or two, and no deletion is begun without two left. The
-    * cursor moves past a branch once it is handled, so the one whose answer ended a sweep is the
-    * next sweep's first.
+  /** At the sweep, with `branches`: the deletion of runs' branches the class's doc names.
+    * `asked` is what the sweep's copies' own asking spent. Each branch costs at most three
+    * calls, its pull request's read (none when origin's default holds all of it) and its
+    * deletion's one or two, and no deletion is begun without two left. The cursor moves past a
+    * branch once it is handled, so the one whose answer ended a sweep is the next sweep's first.
     */
-  private def branchesSwept(b: Branches^): Unit = {
+  private def branchesSwept(b: Branches^, asked: Int): Unit = {
     if (offeredTo(b)) {
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
       val swept = copyless()
@@ -663,7 +719,7 @@ final class WorkingCopies(
             }
           case Nil => ()
         }
-      each((swept.drop(from) ++ swept.take(from)).toList, 0)
+      each((swept.drop(from) ++ swept.take(from)).toList, asked)
     }
   }
 
