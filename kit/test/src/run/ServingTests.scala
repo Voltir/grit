@@ -255,5 +255,51 @@ object ServingTests extends TestSuite {
         (before, advertising) ==> (true, false)
       }
     }
+
+    test(
+      "a repository held on another machine is served by that machine's edge, not the engine's"
+    ) {
+      import grit.core.agent.{SubagentFixtures, Subagents}
+      import grit.core.either.Got.got
+      import grit.core.host.MachineName
+      val desktop = got(MachineName.of("desktop"))
+      val laptop = got(MachineName.of("laptop"))
+      val scratch = SubagentFixtures.scratch
+      val subagents = SubagentFixtures.ok(
+        Subagents.of(
+          Vector(
+            SubagentFixtures.ok(
+              SubagentFixtures.subagent(
+                SubagentFixtures.coder,
+                SubagentFixtures.coding,
+                grit.core.visibility.Integrity.Member
+              )
+            )
+          )
+        )
+      )
+      val clone = grit.kit.deployment.RepositoryClone(
+        scratch,
+        java.nio.file.Path.of("/clones/scratch"),
+        java.nio.file.Path.of("/copies"),
+        None
+      )
+      val deployment = grit.kit.deployment.Deployments
+        .of(
+          subagents = subagents,
+          repositories = Vector(clone),
+          machine = desktop,
+          holding = Vector(scratch -> laptop),
+          runs = Map(laptop -> 1)
+        )
+        .fold(r => sys.error(r.message), identity)
+      val secrets = grit.kit.environment.Secrets
+        .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+        .fold(r => sys.error(r.toString), identity)
+      (
+        Kit.hostedOn(desktop, deployment, secrets).map(_.name),
+        Kit.hostedOn(laptop, deployment, secrets).map(_.name)
+      ) ==> (Vector.empty, Vector(grit.kit.deployment.Deployment.edgeOf(scratch)))
+    }
   }
 }

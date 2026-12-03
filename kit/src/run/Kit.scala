@@ -569,7 +569,7 @@ object Kit {
   }
 
   /** An edge serving each repository `deployment` hosts on `machine` ([[LocalEdge.served]]). */
-  private def hostedOn(
+  private[run] def hostedOn(
       machine: MachineName,
       deployment: Deployment,
       secrets: Secrets
