@@ -567,9 +567,8 @@ object Deployment {
     * until the next start. What `speaking` spends is counted in `budget` as well as against its
     * own cap ([[grit.core.speech.Limits.spend]]). `machine` names the engine's machine, `holding`
     * the machine holding each repository it names (the engine's for the rest), each a repository
-    * `repositories` declares a clone of, and `runs` how many
-    * runs each other machine takes at once ([[Machines.of]]). Refused with the first
-    * [[DeploymentRefusal]] that holds.
+    * `repositories` declares a clone of, and `runs` how many runs each other machine takes at
+    * once ([[Machines.of]]). Refused with the first [[DeploymentRefusal]] that holds.
     */
   def of(
       edges: Vector[ServedEdge] = Vector.empty,
