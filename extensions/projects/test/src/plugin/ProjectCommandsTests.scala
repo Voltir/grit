@@ -412,12 +412,20 @@ object ProjectCommandsTests extends TestSuite {
       )
     }
 
+    test(
+      "a superseded version is kept for the raw window, 30 days, and the newest 20 of a live key whatever their age"
+    ) {
+      (
+        Projects.Terms.retention,
+        Projects.Terms.retention == grit.core.period.Windows.Default.retention,
+        Projects.Terms.keepLast
+      ) ==> (30.days, true, 20)
+    }
+
     test("a write past 20,000 documents is refused") {
       val terms = Projects.Terms
       assert(
         terms.bound == 20_000,
-        terms.keepLast == 20,
-        terms.retention == 180.days,
         terms.full == DocumentTerms.Full.Refuse
       )
       val projects = plugin()

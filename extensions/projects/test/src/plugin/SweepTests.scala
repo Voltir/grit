@@ -128,7 +128,7 @@ object SweepTests extends TestSuite {
               "p/6 f (note, closed): Title f · withdrawn\n" +
               "p/7 e (note, closed): Title e · withdrawn\n" +
               "p/9 h (note, closed): Title h · withdrawn\n" +
-              "Their history stays readable for 180 days: project_show with an `at` before now, " +
+              "Their history stays readable for 30 days: project_show with an `at` before now, " +
               "and project_history."
           ),
           Vector("p/1", "p/2", "p/3", "p/4", "p/5", "p/8"),
@@ -191,7 +191,7 @@ object SweepTests extends TestSuite {
       done(swept(projects, store)) ==>
         "Withdrew 1: note 1 (closed 1).\n" +
         "p/1 x (note, closed): Title x · withdrawn\n" +
-        "Their history stays readable for 180 days: project_show with an `at` before now, and " +
+        "Their history stays readable for 30 days: project_show with an `at` before now, and " +
         "project_history."
     }
 
@@ -262,7 +262,7 @@ object SweepTests extends TestSuite {
           43,
           Vector(
             "2 more not shown.",
-            "Their history stays readable for 180 days: project_show with an `at` before now, " +
+            "Their history stays readable for 30 days: project_show with an `at` before now, " +
               "and project_history."
           )
         )

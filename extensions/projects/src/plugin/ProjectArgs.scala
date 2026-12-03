@@ -353,7 +353,10 @@ private[plugin] object ProjectArgs {
   /** `project_history`'s arguments: the two version numbers to diff, from and to, if any. */
   final case class Recalling(key: ArtifactRef, diff: Option[(Long, Long)]) extends caps.Pure
 
-  /** 50: the most versions `project_history` lists, and reads to find the two it diffs. */
+  /** 50: the most versions `project_history` lists, and reads to find the two it diffs. Only
+    * the newest 20 of a live key are kept whatever their age ([[Projects.Terms]]); more show
+    * only while younger than the raw window.
+    */
   private[plugin] val HistoryMost: Int = 50
 
   /** `text` as an ISO-8601 instant, or why not. */

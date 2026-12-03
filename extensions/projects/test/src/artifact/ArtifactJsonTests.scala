@@ -174,8 +174,8 @@ object ArtifactJsonTests extends TestSuite {
       )
     }
 
-    // A pin of the stored form: projects' documents are kept 180 days, and each is read back
-    // through these keys.
+    // A pin of the stored form: a stored version outlives the code that wrote it (a key's newest
+    // 20 are kept whatever their age), and each is read back through these keys.
     test("an artifact is stored as its head and its body, under these keys") {
       val a = Artifact(
         head("a", Vector(key("b"))).copy(parent = Some(key("p0"))),

@@ -99,7 +99,7 @@ object WithdrawTests extends TestSuite {
         done(ask(projects, store, "project_list", "project" -> "p"))
       ) ==> (
         (
-          "Withdrawn: p/1\nTheir history stays readable for 180 days: project_show with an `at` " +
+          "Withdrawn: p/1\nTheir history stays readable for 30 days: project_show with an `at` " +
             "before now, and project_history.",
           "refused: project p has no artifact named a",
           "One.",
@@ -161,7 +161,7 @@ object WithdrawTests extends TestSuite {
         (
           CommandOutcome.Done(
             "Withdrawn: p/1, p/2, p/3\nCitations of them dropped from: p/4\nTheir history " +
-              "stays readable for 180 days: project_show with an `at` before now, and " +
+              "stays readable for 30 days: project_show with an `at` before now, and " +
               "project_history."
           ),
           Vector("cites: []", s"by: \"$otherBy\""),

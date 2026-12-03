@@ -6,8 +6,10 @@ Context: ADR 0011 gives a plugin cache and ledger documents. A knowledge index n
 ledger: short documents (a summary pointing to where the full text lives, a topic, a rule)
 that outlive their closings, change as their sources change, are drawn on by windows as
 entries are, and are let go when unused. Updating a document in place was turned down: a window
-could then not be rebuilt as it was, which replay and the eval need. So was counting use from
-searches: a hit is a candidate, not a use.
+could then not be rebuilt as it was, which the eval and a person reading a past turn need while
+its entries are kept. A document's own history (what an artifact said last month) is a second,
+separate need, the plugin's to declare. So was counting use from searches: a hit is a
+candidate, not a use.
 
 Decision:
 
@@ -25,10 +27,13 @@ Decision:
   because a second index has statistics of its own (ADR 0005). The model is shown them as
   documents under their plugin's label, never as turns.
 - **A plugin declares its ledger's retention window, bound and what a full ledger does**
-  (`DocumentTerms`). A superseded or withdrawn version is kept for the retention window, so a
-  window rebuilt as of a past turn shows what that turn saw, then deleted through a tombstone
-  (ADR 0014); a key still current keeps its newest `keepLast` superseded versions whatever their
-  age. Over the bound, counted over every label, current documents are withdrawn least recently
+  (`DocumentTerms`). A superseded or withdrawn version is kept for the retention window, then
+  deleted through a tombstone (ADR 0014); a key still current keeps its newest `keepLast`
+  superseded versions whatever their age. The two answer different needs. Rebuilding a window
+  needs a version only until the raw purge (`Windows.retention`) deletes the records naming it,
+  so a retention of the raw window serves it, and a window rebuilt within it may lack a version
+  collected meanwhile. A document's history past that is `keepLast`'s; a withdrawn key, which
+  has no current version, keeps its history for the retention window alone. Over the bound, counted over every label, current documents are withdrawn least recently
   placed first, a document counting as placed when written; a ledger of records no bound may
   forget refuses a new key instead (`StoreError.Full`). A version holds at most 64 KiB of
   text, 32 KiB of data.

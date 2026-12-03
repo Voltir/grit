@@ -1,10 +1,9 @@
 package grit.projects.plugin
 
-import scala.concurrent.duration.*
-
 import grit.core.document.{DocLabel, DocWeight, DocumentTerms}
 import grit.core.edge.{WatchFor, Watched}
 import grit.core.id.{DocKey, PluginName}
+import grit.core.period.Windows
 import grit.core.plugin.{DocumentPosting, Documents, Plugin, PluginCommand}
 import grit.core.visibility.Label
 import grit.projects.artifact.ArtifactJson
@@ -39,17 +38,21 @@ object Projects {
   /** `projects`: the plugin's name, which keys its documents. */
   val Name: PluginName = PluginName.literal("projects")
 
-  /** Retention 180 days; the last 20 versions of each live key kept whatever their age; at most
-    * 20,000 current documents, a write of a new key past them refused.
+  /** A superseded or withdrawn version kept for the raw window (`Windows.Default.retention`, 30
+    * days): a window names a version by id only until its entries are purged, and one rebuilt
+    * within it may lack the version, as [[DocumentTerms]] allows. History beyond it is
+    * `keepLast`'s: the newest 20 versions of each live key kept whatever their age, so a
+    * withdrawn key's history lasts the raw window alone. At most 20,000 current documents, a
+    * write of a new key past them refused.
     */
   val Terms: DocumentTerms =
-    // 180 days is a minute or more, 20,000 at least 1 and 20 at least 0: DocumentTerms.of
+    // The raw window is a minute or more, 20,000 at least 1 and 20 at least 0: DocumentTerms.of
     // takes them.
     Proven.right(
       DocumentTerms.of(
         DocLabel.literal("project artifacts"),
         DocWeight.Unscaled,
-        180.days,
+        Windows.Default.retention,
         bound = 20_000,
         keepLast = 20,
         full = DocumentTerms.Full.Refuse
