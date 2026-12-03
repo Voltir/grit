@@ -1,5 +1,6 @@
 package grit.host.git
 
+import java.net.URI
 import java.nio.channels.FileChannel
 import java.nio.file.attribute.FileTime
 import java.nio.file.{Files, Path, StandardOpenOption}
@@ -517,25 +518,60 @@ final class WorkingCopies(
     val _ = git(home, "branch", "--quiet", "-D", branch)
   }
 
+  /** Whether the branch `branch` of `w`, at tip `tip`, is done with: `askedOf`, a remote
+    * repository, says origin's default branch holds all of it, and then whether its pull request
+    * was merged or closed with `tip` its head; with none, only what the clone's own default
+    * branch, as last fetched, holds. `asked` counts the calls one sweep has made to a remote
+    * repository, and each answer adds to it. `Unanswered` when that repository gives none, or the
+    * sweep has none of [[SweepAsks]] left.
+    */
+  private def doneWith(
+      askedOf: Option[Branches^],
+      branch: String,
+      w: WorkName,
+      tip: String,
+      asked: Int
+  ): Done = askedOf match {
+    case Some(b) =>
+      if (b.of(w).ahead() == Right(false)) Done.Contained(asked)
+      else if (asked >= SweepAsks) Done.Unanswered
+      else
+        b.target.repository.pullRequest(branch) match {
+          case Left(_) => Done.Unanswered
+          case Right(Some(RemoteRepository.PullRequest.Merged(url, head))) if head == tip =>
+            Done.Merged(url, asked + 1)
+          case Right(Some(RemoteRepository.PullRequest.Closed(url, head))) if head == tip =>
+            Done.Closed(url, asked + 1)
+          case Right(Some(_)) => Done.Not(asked + 1)
+          case Right(None) => Done.NeverOffered(asked + 1)
+        }
+    case None =>
+      val held = defaultBranch().toOption.flatten.exists { default =>
+        ran(home, "rev-list", "--count", s"$default..$tip").toOption
+          .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
+      }
+      if (held) Done.Contained(asked) else Done.Not(asked)
+  }
+
   /** At the sweep, with no `branches`: each `grit/{work}` branch with no copy deleted here, said
     * through `note` first, once origin's default branch, as the clone last fetched it, holds all
     * of it, or once its tip was committed past [[Unpublished]] ago. Nothing is asked of origin;
     * a clone naming no default branch of origin keeps every branch.
     */
   private def branchesSweptHere(): Unit = defaultBranch() match {
-    case Right(Some(default)) =>
+    case Right(Some(_)) =>
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
-      copyless().foreach { (branch, _, tip, at) =>
-        val held = ran(home, "rev-list", "--count", s"$default..$tip").toOption
-          .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
-        val line =
-          if (held) Some(s"[main] deleting $branch here: origin's default branch holds all of it")
-          else if (at < cutoff)
+      copyless().foreach { (branch, w, tip, at) =>
+        val line = doneWith(None, branch, w, tip, 0) match {
+          case Done.Contained(_) =>
+            Some(s"[main] deleting $branch here: origin's default branch holds all of it")
+          case _ if at < cutoff =>
             Some(
               s"[main] deleting $branch here, its last commit $tip made " +
                 s"${java.time.Instant.ofEpochSecond(at)}, past $Unpublished unpublished"
             )
-          else None
+          case _ => None
+        }
         line.foreach { l =>
           note(l)
           deleted(branch)
@@ -544,6 +580,14 @@ final class WorkingCopies(
     case _ => ()
   }
 
+  /** Whether the clone's origin is `b`'s target's remote ([[Remote.fetchedBy]]): the only case a
+    * sweep asks `b`'s repository about a branch.
+    */
+  private def offeredTo(b: Branches^): Boolean =
+    git(home, "remote", "get-url", "origin").toOption
+      .map(_.output.text.linesIterator.nextOption().getOrElse("").trim)
+      .exists(b.target.remote.fetchedBy)
+
   /** At the sweep, with `branches`: the deletion of runs' branches the class's doc names. Each
     * branch costs at most three calls, its pull request's read (none when origin's default holds
     * all of it) and its deletion's one or two, and no deletion is begun without two left. The
@@ -551,9 +595,7 @@ final class WorkingCopies(
     * next sweep's first.
     */
   private def branchesSwept(b: Branches^): Unit = {
-    val origin = git(home, "remote", "get-url", "origin").toOption
-      .map(_.output.text.linesIterator.nextOption().getOrElse("").trim)
-    if (origin.exists(b.target.remote.fetchedBy)) {
+    if (offeredTo(b)) {
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
       val swept = copyless()
       def handled(branch: String): Unit = { val _ = attempt(Files.writeString(cursor, branch)) }
@@ -567,27 +609,27 @@ final class WorkingCopies(
             // What is said before deleting it, `None` when it is not done with, and the calls
             // asked so far; `None` outside when the sweep ends here.
             val judged: Option[(Option[String], Int)] =
-              if (one.ahead() == Right(false))
-                Some((Some(s"$here: origin's default branch holds all of it"), asked))
-              else if (asked >= SweepAsks) None
-              else
-                b.target.repository.pullRequest(branch) match {
-                  case Left(_) => None
-                  case Right(pull) =>
-                    val line = pull match {
-                      case Some(RemoteRepository.PullRequest.Merged(url, head)) if head == tip =>
-                        Some(s"$here: its pull request $url was merged at its tip")
-                      case Some(RemoteRepository.PullRequest.Closed(url, head)) if head == tip =>
-                        Some(s"$here: its pull request $url was closed at its tip")
-                      case None if at < cutoff =>
-                        Some(
-                          s"[main] deleting $branch, never offered, its last commit $tip " +
-                            s"made ${java.time.Instant.ofEpochSecond(at)}, past $Unpublished unpublished"
-                        )
-                      case _ => None
-                    }
-                    Some((line, asked + 1))
-                }
+              doneWith(Some(b), branch, w, tip, asked) match {
+                case Done.Unanswered => None
+                case Done.Contained(spent) =>
+                  Some((Some(s"$here: origin's default branch holds all of it"), spent))
+                case Done.Merged(url, spent) =>
+                  Some((Some(s"$here: its pull request $url was merged at its tip"), spent))
+                case Done.Closed(url, spent) =>
+                  Some((Some(s"$here: its pull request $url was closed at its tip"), spent))
+                case Done.NeverOffered(spent) if at < cutoff =>
+                  Some(
+                    (
+                      Some(
+                        s"[main] deleting $branch, never offered, its last commit $tip " +
+                          s"made ${java.time.Instant.ofEpochSecond(at)}, past $Unpublished unpublished"
+                      ),
+                      spent
+                    )
+                  )
+                case Done.NeverOffered(spent) => Some((None, spent))
+                case Done.Not(spent) => Some((None, spent))
+              }
             judged match {
               case None => ()
               case Some((None, spent)) =>
@@ -731,6 +773,30 @@ object WorkingCopies {
 
     /** It is kept at `at`, as another process holds it. */
     case Held(at: Path)
+  }
+
+  /** What asking whether one `grit/{work}` branch is done with came to, and the calls to a remote
+    * repository it took.
+    */
+  private[git] enum Done derives CanEqual {
+
+    /** Origin's default branch, as last fetched, holds all of it. */
+    case Contained(asked: Int)
+
+    /** Its pull request at `url` was merged, its tip its head. */
+    case Merged(url: URI, asked: Int)
+
+    /** Its pull request at `url` was closed, its tip its head. */
+    case Closed(url: URI, asked: Int)
+
+    /** It is not done with. */
+    case Not(asked: Int)
+
+    /** No pull request was ever opened for it, so only the age of its tip ends it. */
+    case NeverOffered(asked: Int)
+
+    /** A remote repository gave no answer, or the sweep had none of [[SweepAsks]] left. */
+    case Unanswered
   }
 
   /** 20: the most calls one sweep makes to the remote repository, its pull-request reads and its
