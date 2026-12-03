@@ -1269,6 +1269,19 @@ object DeploymentTests extends TestSuite {
       )
     }
 
+    test("a repository held on a machine with no clone of it declared is refused, naming both") {
+      import SubagentFixtures.scratch
+      Deployments
+        .of(holding = Vector(scratch -> laptop), runs = Map(laptop -> 1))
+        .map(_ => ()) ==> Left(DeploymentRefusal.HoldingUncloned(scratch, laptop))
+    }
+
+    test("a refusal of a held repository with no clone says which machine holds which") {
+      import SubagentFixtures.scratch
+      DeploymentRefusal.HoldingUncloned(scratch, laptop).message ==>
+        "the machine laptop is declared to hold scratch, and no clone of it is declared"
+    }
+
     test("each hosted repository is on the machine it is held on, the engine's when none") {
       import SubagentFixtures.{coder, coding, ok, scholar, scratch}
       val subagents = ok(

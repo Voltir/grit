@@ -383,6 +383,11 @@ enum DeploymentRefusal {
     */
   case CloneUndeclared(agent: AgentType, repository: Repository)
 
+  /** `machine` is declared to hold `repository`, and no clone of it is declared among its
+    * repositories, so no machine could serve it.
+    */
+  case HoldingUncloned(repository: Repository, machine: MachineName)
+
   /** The coding subagent types `agents` work in `repository` under different allowlists: the
     * repository's one edge runs one.
     */
@@ -471,6 +476,8 @@ enum DeploymentRefusal {
       s"two clones of the repository ${repository.name} are declared"
     case CloneUndeclared(agent, repository) =>
       s"the coding subagent ${AgentType.value(agent)} works in ${repository.name}, and no clone of it is declared"
+    case HoldingUncloned(repository, machine) =>
+      s"the machine ${MachineName.value(machine)} is declared to hold ${repository.name}, and no clone of it is declared"
     case AllowlistsDiffer(repository, agents) =>
       s"the coding subagents ${agents.map(AgentType.value).mkString(", ")} work in ${repository.name} under different allowlists"
     case EdgeReserved(name) =>
@@ -559,7 +566,8 @@ object Deployment {
     * database's settings on every start, so a change made while grit runs (`/set`, SQL) holds
     * until the next start. What `speaking` spends is counted in `budget` as well as against its
     * own cap ([[grit.core.speech.Limits.spend]]). `machine` names the engine's machine, `holding`
-    * the machine holding each repository it names (the engine's for the rest), and `runs` how many
+    * the machine holding each repository it names (the engine's for the rest), each a repository
+    * `repositories` declares a clone of, and `runs` how many
     * runs each other machine takes at once ([[Machines.of]]). Refused with the first
     * [[DeploymentRefusal]] that holds.
     */
@@ -829,8 +837,8 @@ object Deployment {
   /** What `repositories` hosts for `subagents`' coding types, by repository name, each on the
     * machine `machines` gives its place; refused when an
     * edge takes a hosted edge's name, a repository is declared twice, a coding type's has no clone,
-    * two types at one differ in allowlist, or a hosted repository's compile is not on its
-    * allowlist.
+    * a machine is declared to hold a repository it has no clone of, two types at one differ in
+    * allowlist, or a hosted repository's compile is not on its allowlist.
     */
   private def hosting(
       edges: Vector[ServedEdge],
@@ -859,6 +867,13 @@ object Deployment {
         .collectFirst {
           case (t, r, _) if !repositories.exists(_.repository == r) =>
             DeploymentRefusal.CloneUndeclared(t, r)
+        }
+        .toLeft(())
+      _ <- machines.holding.toVector
+        .sortBy((r, _) => r.name)
+        .collectFirst {
+          case (r, m) if !repositories.exists(_.repository == r) =>
+            DeploymentRefusal.HoldingUncloned(r, m)
         }
         .toLeft(())
       byRepository = coding.groupBy(_._2)
