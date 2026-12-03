@@ -307,9 +307,21 @@ object TurnPrompt {
         s"reply with exactly: $Pass"
     )
 
-  def occasionShown(text: String): String =
-    Fenced.noted(Vector("The document this post is about.")) + "\n\n" +
-      Fenced.in(Tag.Document, text).rendered
+  /** The message showing an occasion's document `text` under grit's note, or, when that version
+    * is no longer kept, the note saying so alone.
+    */
+  def occasionShown(text: Option[String]): String = text match {
+    case Some(t) =>
+      Fenced.noted(Vector("The document this post is about.")) + "\n\n" +
+        Fenced.in(Tag.Document, t).rendered
+    case None =>
+      Fenced.noted(
+        Vector(
+          "The document this post is about is no longer kept, so it cannot be shown. Write " +
+            s"it from the occasion alone, or reply with exactly: $Pass"
+        )
+      )
+  }
 
   /** What a turn rooted on a heard message whose draft goes in its thread is told: nobody
     * asked it; add what the thread lacks from what it knows (a record, another conversation),

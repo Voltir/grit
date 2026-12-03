@@ -166,7 +166,7 @@ object TurnJudge {
     * not show whole (some cut whole or cut inside, or none in it), then each of the turn's own
     * tool results but a failed one, under its call as a person is shown it: a strand is context,
     * not recall. `atTop` when the draft goes at its room's top level. For an occasion's, the message
-    * is its brief and recalled begins with its document.
+    * is its brief and recalled begins with its document, when it is still kept.
     */
   private[turn] def state(
       all: Vector[Entry],
@@ -211,7 +211,7 @@ object TurnJudge {
         s"$call:\n${Shown.result(r).content}"
     }
     val recalled =
-      showing.occasion.map(_._2).toVector ++
+      showing.occasion.flatMap(_._2).toVector ++
         (sections ++ documents ++ pieces ++ records).collect { case Message.User(text) => text } ++
         read
     showing.occasion match {

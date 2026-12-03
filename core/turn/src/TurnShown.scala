@@ -247,10 +247,8 @@ private[turn] object TurnShown {
 
   /** What a request for `turn` over `seen` can show, read from `records`: each part of its
     * window, oldest first ([[Part]]), the turn's own entries, who said each, and, for a turn
-    * rooted on an occasion, its document's text; nothing else of the conversation. `Invalid`
-    * when `seen.after` is not read back as a chain of window records, and `Invalid("its
-    * document is gone")` when an occasion's document is not kept or not read by the
-    * transaction.
+    * rooted on an occasion, its brief and its document's text; nothing else of the
+    * conversation. `Invalid` when `seen.after` is not read back as a chain of window records.
     */
   def shown(records: TurnRecords, turn: TurnRef, seen: Seen)(using
       Tx^
@@ -317,17 +315,16 @@ private[turn] object TurnShown {
 
   private def occasionOf(documents: DocumentSearch, mine: Vector[Entry])(using
       Tx^
-  ): Either[StoreError, Option[(OccasionBrief, String)]] =
+  ): Either[StoreError, Option[(OccasionBrief, Option[String])]] =
     mine.minByOption(e => EntrySeq.value(e.seq)).map(_.payload) match {
       case Some(Payload.Occasion(brief, about, _)) =>
         documents
           .read(Vector(about))
-          .flatMap(
-            _.headOption
-              .map(d => (brief, DocText.value(d.text).take(Occasion.DocumentChars)))
-              .toRight(StoreError.Invalid("its document is gone"))
+          .map(read =>
+            Some(
+              (brief, read.headOption.map(d => DocText.value(d.text).take(Occasion.DocumentChars)))
+            )
           )
-          .map(Some(_))
       case _ => Right(None)
     }
 
@@ -355,13 +352,14 @@ private[turn] object TurnShown {
 
   /** What [[shown]] read: `parts`, the window's, oldest first, the turn's own last; `mine`,
     * the turn's own entries; `named`, the speakers of all of them; `occasion`, when `mine`
-    * begins with an occasion, its brief and its document's head.
+    * begins with an occasion, its brief and its document's head, `None` when that version is
+    * no longer kept or not read by the transaction.
     */
   final case class Showing(
       parts: Vector[Part],
       mine: Vector[Entry],
       named: Speakers,
-      occasion: Option[(OccasionBrief, String)] = None
+      occasion: Option[(OccasionBrief, Option[String])] = None
   ) {
 
     /** Every part's entries, each carried part's followed by its turn's own. */
@@ -394,7 +392,8 @@ private[turn] object TurnShown {
     * ([[TurnVerdict.taggedWith]]). The turn's own follow: when it has an own entry,
     * [[dated]] of its first, in `zoned` (its offer's, [[TurnOffer.Recorded]]), in a direct
     * message when `place`, its conversation's ([[placeOf]]), is one's, as one user message, then,
-    * for an occasion, its document under grit's note ([[TurnPrompt.occasionShown]]), then its
+    * for an occasion, its document under grit's note, or the note that it is no longer kept
+    * ([[TurnPrompt.occasionShown]]), then its
     * own, its tool loop's exchange among them in order. A summary is not shown to the model yet.
     * `system` is sent as it is given, and the request's cache key is the digest of `place`
     * written ([[Place.written]]): TUI sessions in one directory share it. A part's seq with no

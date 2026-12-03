@@ -392,14 +392,24 @@ object TurnSpeechTests extends TestSuite {
     }
 
     test(
-      "an occasion whose document is gone fails before any model is asked, its decision settled failed"
+      "an occasion whose document is gone is drafted under grit's note that it is no longer kept, and not posted: its judge has nothing recalled"
     ) {
       val w = occasionWorld(document = false)
       val judge = new Judge(Some((0.9, 0.9)))
       val drafting = new Scripted((_, _) => Right(said("Planning call Thursday at 10.")))
       runOccasion(w, judge, drafting = drafting)
-      (outcome(w.speech), drafting.requests.size, judge.calls, awaited(w.speech)) ==>
-        (Some(Outcome.Failed("Store(its document is gone)")), 0, 0, Vector.empty)
+      (
+        outcome(w.speech).map(SpeechJson.outcomeName),
+        drafting.requests.headOption.flatMap(_.messages.lastOption)
+      ) ==> (
+        Some("nothing_recalled"),
+        Some(
+          Message.User(
+            "<grit_note>\nThe document this post is about is no longer kept, so it cannot be " +
+              "shown. Write it from the occasion alone, or reply with exactly: pass\n</grit_note>"
+          )
+        )
+      )
     }
 
     test(

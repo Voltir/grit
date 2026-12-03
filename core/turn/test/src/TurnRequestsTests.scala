@@ -74,16 +74,19 @@ object TurnRequestsTests extends TestSuite {
         )
       )
 
-  /** The fixture turn's stores as a reader sees them, its entries `entries`. */
+  /** The fixture turn's stores as a reader sees them, its entries `entries`, its documents
+    * `documents`.
+    */
   private def reads(
       entries: EntryStore,
-      profiles: ModelProfileStore = profilesKept()
+      profiles: ModelProfileStore = profilesKept(),
+      documents: InMemoryDocuments = new InMemoryDocuments
   ): TurnRecord.Reads =
     TurnRecord.Reads(
       hosting().conversations,
       entries,
       new InMemoryPrincipals,
-      new InMemoryDocuments,
+      documents,
       new InMemoryPieces,
       Prompts,
       ToolSets,
@@ -530,6 +533,53 @@ object TurnRequestsTests extends TestSuite {
       val purged = new Purged(w.entries, Set(EntrySeq(0)))
       TurnRecord.requests(w.turn, steps(durable, w.turn.workflowId), reads(purged)) ==>
         Left("window names unknown entries at seqs: 0")
+    }
+
+    test(
+      "a finished occasion's turn whose document is gone since is rebuilt with grit's note that it is no longer kept in its place"
+    ) {
+      val w = occasionWorld()
+      val durable = new InMemoryDurable
+      val provider = new RecordingProvider
+      durable.run(w.turn.workflowId)(
+        turnBodyWith(
+          w.speech.entries,
+          provider,
+          new Before(w.speech.entries),
+          w.speech.ledger,
+          new Judge(Some((0.9, 0.9))),
+          TurnSpeech(
+            Speaking.Within(
+              speechLimits.copy(occasions =
+                Some(grit.core.speech.Occasions(grit.core.speech.Occasions.Suggested))
+              )
+            ),
+            w.speech.store,
+            w.speech.deliveries
+          ),
+          documents = w.documents
+        )
+      )
+      w.speech.entries.list(w.turn.conversationId).toOption.toVector.flatten.collect {
+        case Entry(_, _, _, _, _, Payload.Occasion(_, about, _), _, _) =>
+          w.documents.forget(about)(using TestTx.fake)
+      }
+      val sent = provider.requests.headOption.map(_.messages)
+      TurnRecord
+        .requests(
+          w.turn,
+          steps(durable, w.turn.workflowId),
+          reads(w.speech.entries, documents = w.documents)
+        )
+        .map(c => this.sent(c).headOption.map(_.messages)) ==>
+        Right(
+          sent.map(
+            _.init :+ Message.User(
+              "<grit_note>\nThe document this post is about is no longer kept, so it cannot be " +
+                "shown. Write it from the occasion alone, or reply with exactly: pass\n</grit_note>"
+            )
+          )
+        )
     }
 
     test("a turn whose call failed is rebuilt up to it, its calls before it as sent") {

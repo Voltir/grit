@@ -17,8 +17,11 @@ Decision:
   constant in its code (`OccasionBrief.literal`): core names no kind of occasion. It is
   recorded and decided by speech's limits, and the turn it drafts is started, as a heard
   message's is; that turn drafts from the document's head alone, its prompt carrying the
-  brief, and its draft is judged and posted, or shadowed under the deployment's speaking, at
-  the room's top level at the address its decision kept. Its precedent is grit's own
+  brief. A document collected before the turn reads it is no failure: the turn is told the
+  document is no longer kept and drafts from the brief alone, and its judge recalls no
+  document, so a draft grounded in nothing else is held; a turn read back after the collection
+  is rebuilt the same way. Its draft is judged and posted, or shadowed under the deployment's
+  speaking, at the room's top level at the address its decision kept. Its precedent is grit's own
   continuation note (ADR 0058).
 - **It is a move, `Keeping.occasion`: spawn's first form (ADR 0068).** It starts a turn in
   another conversation, charged to the speech accounts, at most once per key, recorded as
