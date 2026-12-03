@@ -1642,12 +1642,10 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
-    test("a run that has had three turns is Spent") {
+    test("a run that has had six turns is Spent") {
       withInbox(Uncapped) { (_, store) =>
         val ana = TestAccounts.account("task:ana-reviewed-spent")
         val work = InboxContract.work("reviewed_spent", "w-reviewed-spent")
-        val findings = TestWentOn.findings("the tests do not run")
-        val again = TestWentOn.findings("the tests still do not run")
         val more = TestWentOn.findings("the branch is not pushed")
         def began(next: Either[InboxError, NextTurn]): TurnRef = next match {
           case Right(NextTurn.Started(turn)) => turn
@@ -1667,16 +1665,17 @@ abstract class InboxContract extends TestSuite {
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
-        val second = began(review(first, findings))
-        store.end(second)
-        val third = began(review(second, again))
-        store.end(third)
+        // Each turn's findings differ: the same findings sent again begin no new turn.
+        val sixth = (2 to 6).foldLeft(first) { (last, n) =>
+          val next = began(review(last, TestWentOn.findings(s"the tests do not run ($n)")))
+          store.end(next)
+          next
+        }
         (
-          second.turnSeq,
-          third.turnSeq,
-          review(third, more),
+          sixth.turnSeq,
+          review(sixth, more),
           store.written(work).size
-        ) ==> (TurnSeq.First.next, TurnSeq(2), Right(NextTurn.Spent(3)), 3)
+        ) ==> (TurnSeq(5), Right(NextTurn.Spent(6)), 6)
       }
     }
 

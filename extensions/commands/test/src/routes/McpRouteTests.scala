@@ -185,7 +185,7 @@ object McpRouteTests extends TestSuite {
         .filter(_("name").str == "delegate_findings")
         .map(ujson.write(_)) ==>
         Vector(
-          """{"name":"delegate_findings","description":"Send findings to a run that has ended, as its next turn on the same branch and copy; it answers at once, and delegate_status gives the new reply. A run takes at most 3 turns.","inputSchema":{"type":"object","additionalProperties":false,"required":["run","findings"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it."},"findings":{"type":"string","description":"What must change, each finding specific enough to check: the run reads these and nothing else of your review."}}},"annotations":{"readOnlyHint":false}}"""
+          """{"name":"delegate_findings","description":"Send findings to a run that has ended, as its next turn on the same branch and copy; it answers at once, and delegate_status gives the new reply. A run takes at most 6 turns.","inputSchema":{"type":"object","additionalProperties":false,"required":["run","findings"],"properties":{"run":{"type":"string","description":"The run, as delegate answered it."},"findings":{"type":"string","description":"What must change, each finding specific enough to check: the run reads these and nothing else of your review."}}},"annotations":{"readOnlyHint":false}}"""
         )
     }
 
@@ -234,7 +234,7 @@ object McpRouteTests extends TestSuite {
     }
 
     test(
-      "delegate_findings tells a run still working to be sent findings once it has replied, and one that has had its three turns that it takes no more"
+      "delegate_findings tells a run still working to be sent findings once it has replied, and one that has had its six turns that it takes no more"
     ) {
       def told(onReview: Either[InboxError, NextTurn]) =
         findings(routed(spawns = spawning(onReview = onReview)), Finding)
@@ -243,7 +243,7 @@ object McpRouteTests extends TestSuite {
         told(Right(NextTurn.Spent(grit.core.inbox.SpawnInbox.Turns)))
       ) ==> (
         Right(("scratch/fix-typo is still working; send findings once it has replied.", true)),
-        Right(("scratch/fix-typo has had its 3 turns; it takes no more.", true))
+        Right(("scratch/fix-typo has had its 6 turns; it takes no more.", true))
       )
     }
 

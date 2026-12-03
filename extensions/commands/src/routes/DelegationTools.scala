@@ -7,7 +7,7 @@ import grit.core.act.Delegated
 import grit.core.edge.{EdgeSpawns, EdgeWatch}
 import grit.core.host.Argv
 import grit.core.id.AgentType
-import grit.core.inbox.{InboxError, NextTurn}
+import grit.core.inbox.{InboxError, NextTurn, SpawnInbox}
 import grit.core.place.{Repository, WorkName}
 import grit.core.provider.ToolSchema
 import grit.core.store.{Origin, PayloadJson, WentOn}
@@ -207,7 +207,8 @@ private[commands] object DelegationTools {
 
   private val Sends =
     "Send findings to a run that has ended, as its next turn on the same branch and copy; it " +
-      "answers at once, and delegate_status gives the new reply. A run takes at most 3 turns."
+      "answers at once, and delegate_status gives the new reply. A run takes at most " +
+      s"${SpawnInbox.Turns} turns."
 
   private val Sending: ujson.Obj =
     ujson.Obj(

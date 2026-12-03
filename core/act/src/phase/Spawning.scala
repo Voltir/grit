@@ -135,7 +135,7 @@ object Spawning {
     * children run only after it returns, `Unanswered`. [[PerTurn]] and the cap count hold only
     * while one turn's spawns run one after another: each is counted in one step and made in the
     * next, so two run at once both count the children before either. A run is given at most
-    * [[SpawnInbox.Turns]] turns, so a parent turn's children have at most two next turns each.
+    * [[SpawnInbox.Turns]] turns, so a parent turn's children have at most `Turns - 1` next turns each.
     */
   def spawn[I](steps: SpawnSteps[I], asked: I -> Request): Flow[SpawnEnv, I, Nothing, Delegated] = {
     val narrow =
