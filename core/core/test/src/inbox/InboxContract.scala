@@ -1566,7 +1566,7 @@ abstract class InboxContract extends TestSuite {
         store.end(first)
         val next = TurnRef(first.conversationId, TurnSeq.First.next)
         (
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, Some(waiter)),
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, Some(waiter)),
           store.started(next),
           store.written(work)
         ) ==> (
@@ -1601,7 +1601,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
         def review =
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, None)
         val next = TurnRef(first.conversationId, TurnSeq.First.next)
         val once = review
         val recorded = store.written(work).size
@@ -1636,7 +1636,7 @@ abstract class InboxContract extends TestSuite {
           .continued(work, SourceId("w:2"), TurnSeq.First, 2, WentOn.AtLimit, Unread, ana)
           .fold(e => throw new java.lang.AssertionError(e), identity)
         (
-          store.spawns.reviewed(waiting, findings, ana, Integrity.Member, Label.Public, None),
+          store.spawns.sentBack(waiting, findings, ana, Integrity.Member, Label.Public, None),
           store.written(work).size
         ) ==> (Right(NextTurn.Running), 2)
       }
@@ -1654,7 +1654,7 @@ abstract class InboxContract extends TestSuite {
           case other => throw new java.lang.AssertionError(s"no turn began: $other")
         }
         def review(run: TurnRef, why: WentOn.Findings) =
-          store.spawns.reviewed(run, why, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(run, why, ana, Integrity.Member, Label.Public, None)
         val first = store.spawns
           .spawned(
             work,
@@ -1699,7 +1699,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
         (
-          store.spawns.reviewed(first, findings, bo, Integrity.Member, Label.Public, None),
+          store.spawns.sentBack(first, findings, bo, Integrity.Member, Label.Public, None),
           store.written(work).size
         ) ==> (Left(InboxError.NotAsker(bo)), 1)
       }
@@ -1713,7 +1713,7 @@ abstract class InboxContract extends TestSuite {
           .ingest(here, SourceId("m"), said("fix it"), ana, None)
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.spawns
-          .reviewed(
+          .sentBack(
             message,
             TestWentOn.findings("the tests do not run"),
             ana,
@@ -1742,7 +1742,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
         (
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Internal, None),
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Internal, None),
           store.written(work).size
         ) ==> (Left(InboxError.Above(Internal, Label.Public)), 1)
       }
@@ -1767,7 +1767,7 @@ abstract class InboxContract extends TestSuite {
         store.end(first)
         (
           store.spawns
-            .reviewed(first, findings, ana, Integrity.Authority, Label.Public, None),
+            .sentBack(first, findings, ana, Integrity.Authority, Label.Public, None),
           store.believed(work)
         ) ==> (
           Right(NextTurn.Started(TurnRef(first.conversationId, TurnSeq(1)))),
@@ -1806,7 +1806,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
         val next = InboxContract.began(
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, Some(waited))
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, Some(waited))
         )
         (store.spawns.returned(next, TurnEnding.Answered), store.rung(waited, next)) ==> (
           Right(()),
@@ -1843,7 +1843,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
         val next = InboxContract.began(
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, None)
         )
         (store.spawns.returned(next, TurnEnding.Answered), store.rung(stood, next)) ==> (
           Right(()),
@@ -1872,7 +1872,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.branch(first, Some(branch))
         store.end(first)
-        val _ = store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+        val _ = store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, None)
         InboxContract.checkouts(store.written(work)) ==> Vector(
           CheckoutState(Some(branch), None)
         )
@@ -1912,7 +1912,7 @@ abstract class InboxContract extends TestSuite {
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.branch(first, Some(branch))
         store.end(first)
-        val _ = store.spawns.reviewed(first, findings, ana, Integrity.Member, Internal, None)
+        val _ = store.spawns.sentBack(first, findings, ana, Integrity.Member, Internal, None)
         InboxContract.checkouts(store.written(child)) ==> Vector(
           CheckoutState(Some(branch), None)
         )
@@ -1941,11 +1941,11 @@ abstract class InboxContract extends TestSuite {
         store.branch(first, Some(diffA))
         store.end(first)
         val second = InboxContract.began(
-          store.spawns.reviewed(first, findings, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, None)
         )
         store.end(second)
         store.branch(second, Some(diffB))
-        val _ = store.spawns.reviewed(second, again, ana, Integrity.Member, Label.Public, None)
+        val _ = store.spawns.sentBack(second, again, ana, Integrity.Member, Label.Public, None)
         InboxContract.checkouts(store.written(work)) ==> Vector(
           CheckoutState(Some(diffA), None),
           CheckoutState(Some(diffB), None)
@@ -1975,13 +1975,13 @@ abstract class InboxContract extends TestSuite {
         val quiet = start(unanswered)
         store.end(quiet)
         val nextQuiet = InboxContract.began(
-          store.spawns.reviewed(quiet, findings, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(quiet, findings, ana, Integrity.Member, Label.Public, None)
         )
         val blank = start(empty)
         store.branch(blank, None)
         store.end(blank)
         val nextBlank = InboxContract.began(
-          store.spawns.reviewed(blank, findings, ana, Integrity.Member, Label.Public, None)
+          store.spawns.sentBack(blank, findings, ana, Integrity.Member, Label.Public, None)
         )
         (
           InboxContract.checkouts(store.written(unanswered)),

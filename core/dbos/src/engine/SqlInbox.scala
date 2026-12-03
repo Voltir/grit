@@ -383,7 +383,7 @@ final class SqlInbox(
   /** [[Recorder.review]] in a transaction of its own, then the run's newest turn's end, or its
     * next turn recorded and started after that commits.
     */
-  def reviewed(
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,

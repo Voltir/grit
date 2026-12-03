@@ -134,7 +134,7 @@ final class Rehearsing private (
       .flatMap(turn => startTurn(turn).map(_ => turn))
 
   /** Always `Invalid`: a rehearsal reviews no run, so no turn of one runs in its session. */
-  def reviewed(
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,

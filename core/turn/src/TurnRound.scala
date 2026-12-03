@@ -270,7 +270,7 @@ private[turn] object TurnRound {
       StepName.keyed[OfCall]("call")(c => Step.Read(n(c), j(c)).key)
     )
 
-    /** The steps of a call that sends findings back to a run ([[Spawning.review]]):
+    /** The steps of a call that sends findings back to a run ([[Spawning.sendBack]]):
       * `call:n:j:narrow`, `call:n:j:next`, `call:n:j:await` (a label never recorded) and
       * `call:n:j:read`.
       */
@@ -662,7 +662,7 @@ private[turn] object TurnRound {
 
   /** A call that hands its task to a child, or sends findings back to one: its child spawned and
     * waited for as [[Spawning.spawn]] says, or its run given findings and waited for as
-    * [[Spawning.review]] says, by its parent acting for the turn's asker, admitted, at the turn's
+    * [[Spawning.sendBack]] says, by its parent acting for the turn's asker, admitted, at the turn's
     * gates and believed at the turn's level, its brief believed so too and read within the
     * turn's route; then what it came to answered in `call:n:j`.
     */
@@ -675,8 +675,8 @@ private[turn] object TurnRound {
       .over[Env](r => r.spawning)
       .keeping
       .map((r, came) => Came(r.delegation, came))
-    val reviewed = Spawning
-      .review[Reviewing](Names.reviewing[Reviewing], _.review)
+    val sentBack = Spawning
+      .sendBack[Reviewing](Names.reviewing[Reviewing], _.review)
       .over[Env](r => r.spawning)
       .keeping
       .map((r, came) => Came(r.delegation, came))
@@ -687,7 +687,7 @@ private[turn] object TurnRound {
       reviewOf(d).map(Reviewing(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
     )
     val start = Flow.attempt(requested.andThen(spawned).andThen(Flow.step(answered))).map(_.merge)
-    val onward = Flow.attempt(found.andThen(reviewed).andThen(Flow.step(answered))).map(_.merge)
+    val onward = Flow.attempt(found.andThen(sentBack).andThen(Flow.step(answered))).map(_.merge)
     Flow.branch((d: Delegation) =>
       d.asked match {
         case _: Delegate.Start => Left(d)

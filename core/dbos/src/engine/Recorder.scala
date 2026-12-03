@@ -378,7 +378,7 @@ private[engine] final class Recorder(
         }
     }
 
-  /** `found`'s next turn recorded at `at` as [[grit.core.inbox.SpawnInbox.reviewed]] records
+  /** `found`'s next turn recorded at `at` as [[grit.core.inbox.SpawnInbox.sentBack]] records
     * it: grit's note of `findings`, carrying `checkout`, written through `by`, believed at
     * `found`'s spawn note met with `believed` and then as [[WentOn.believed]] allows, `waiter`
     * the turn rung once it ends.

@@ -727,7 +727,7 @@ final class InMemoryInbox(
       again: Boolean
   )
 
-  def reviewed(
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
@@ -786,7 +786,7 @@ final class InMemoryInbox(
       case _ => Left(InboxError.Invalid(InboxError.NotARun))
     }
 
-  /** The next turn of the run `found` reads, recorded as [[SpawnInbox.reviewed]] records it,
+  /** The next turn of the run `found` reads, recorded as [[SpawnInbox.sentBack]] records it,
     * carrying the branch its newest turn read, and started. The read is made in the fake's
     * transaction at the run's label, as the inbox reads it: a run kept above Public still
     * continues with the branch its turn read.

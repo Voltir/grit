@@ -2,7 +2,7 @@ package grit.core.inbox
 
 import grit.core.id.TurnRef
 
-/** What [[SpawnInbox.reviewed]] did. */
+/** What [[SpawnInbox.sentBack]] did. */
 enum NextTurn extends caps.Pure {
 
   /** Recorded and started `turn`, or found it already recorded for the same findings. */

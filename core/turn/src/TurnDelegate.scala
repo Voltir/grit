@@ -12,7 +12,7 @@ import grit.core.visibility.Integrity
 
 /** The `delegate` tool, which hands one task to a run of a type the deployment declares, a child
   * turn its turn starts and waits for ([[Spawning.spawn]]), or sends findings back to a run its
-  * conversation started, as that run's next turn ([[Spawning.review]]). Its words call that
+  * conversation started, as that run's next turn ([[Spawning.sendBack]]). Its words call that
   * child a run, and what it gives back a reply.
   */
 object TurnDelegate {

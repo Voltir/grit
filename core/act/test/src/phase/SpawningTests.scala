@@ -140,7 +140,7 @@ object SpawningTests extends TestSuite {
           c
         }
       }
-      override def reviewed(
+      override def sentBack(
           run: TurnRef,
           findings: WentOn.Findings,
           by: Account,
@@ -148,7 +148,7 @@ object SpawningTests extends TestSuite {
           classification: Label,
           waiter: Option[TurnRef]
       ): Either[InboxError, NextTurn] =
-        inbox.reviewed(run, findings, by, believed, classification, waiter).map {
+        inbox.sentBack(run, findings, by, believed, classification, waiter).map {
           case next @ NextTurn.Started(t) =>
             if (!made.contains(t)) {
               val does = nexts.lift(made.count(_.conversationId == t.conversationId) - 1)
@@ -250,7 +250,7 @@ object SpawningTests extends TestSuite {
 
   private val reviewing = {
     def key(r: Spawning.Review): String = s"${r.call.round}:${r.call.index}"
-    Spawning.review(
+    Spawning.sendBack(
       ReviewSteps[Spawning.Review](
         StepName.keyed[Spawning.Review]("narrow")(key),
         StepName.keyed[Spawning.Review]("next")(key),

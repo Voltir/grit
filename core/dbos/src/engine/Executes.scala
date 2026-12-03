@@ -80,8 +80,8 @@ private[engine] abstract class Executing(
   ): Either[InboxError, TurnRef] =
     sqlInbox.spawned(origin, agent, brief, spendCap, believed, classification)
 
-  /** [[grit.core.inbox.SpawnInbox.reviewed]], through this executor's inbox. */
-  def reviewed(
+  /** [[grit.core.inbox.SpawnInbox.sentBack]], through this executor's inbox. */
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
@@ -89,7 +89,7 @@ private[engine] abstract class Executing(
       classification: Label,
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] =
-    sqlInbox.reviewed(run, findings, by, believed, classification, waiter)
+    sqlInbox.sentBack(run, findings, by, believed, classification, waiter)
 
   /** [[grit.core.inbox.SpawnInbox.child]], through this executor's inbox. */
   def child(

@@ -91,7 +91,7 @@ object Delegated {
   def continued(name: WorkName, came: Delegated): Outcome = {
     val run = s"The run ${WorkName.value(name)}"
     came match {
-      // What `reviewed` answered: its newest turn still runs, or it takes no next one.
+      // What `sentBack` answered: its newest turn still runs, or it takes no next one.
       case Unanswered(_) =>
         Outcome.Failed(s"$run is still working; send findings once it has replied.")
       case OverLimit(turns) => Outcome.Failed(s"$run has had its $turns turns; it takes no more.")

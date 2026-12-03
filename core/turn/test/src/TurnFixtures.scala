@@ -2934,7 +2934,7 @@ object TurnFixtures {
           }
           c
         }
-      override def reviewed(
+      override def sentBack(
           run: TurnRef,
           findings: WentOn.Findings,
           by: Account,
@@ -2942,7 +2942,7 @@ object TurnFixtures {
           classification: Label,
           waiter: Option[TurnRef]
       ): Either[InboxError, NextTurn] =
-        inbox.reviewed(run, findings, by, believed, classification, waiter).map {
+        inbox.sentBack(run, findings, by, believed, classification, waiter).map {
           case next @ NextTurn.Started(t) =>
             if (children && !made.contains(t)) {
               made = made :+ t

@@ -38,7 +38,7 @@ final case class SpawnSteps[I](
     read: StepName[I]
 )
 
-/** The steps a call that sends findings back to a run ([[Spawning.review]]) is recorded by. */
+/** The steps a call that sends findings back to a run ([[Spawning.sendBack]]) is recorded by. */
 final case class ReviewSteps[I](
     narrow: StepName[I],
     next: StepName[I],
@@ -203,7 +203,7 @@ object Spawning {
     * read is taken as [[spawn]] takes it; then its run is found by name (`Unspawned` when no
     * turn of this conversation spawned one of that name), refused as [[Delegation.below]]
     * refuses its type at what the parent is believed at, and given the findings as its next
-    * turn ([[SpawnInbox.reviewed]]) through the account its spawn note was written through,
+    * turn ([[SpawnInbox.sentBack]]) through the account its spawn note was written through,
     * believed as the parent's is, refused above what the parent's model has read, and with this
     * turn as its waiter: a run still working answers `Unanswered`, one that has had its turns
     * `OverLimit`. Its end is taken from its ring, waited for in each [[Every]] up to [[Within]];
@@ -211,7 +211,7 @@ object Spawning {
     * `Unanswered`. Its reply and spend are read in the parent's transaction. In a rehearsal,
     * which reviews no run, `Unspawned`.
     */
-  def review[I](
+  def sendBack[I](
       steps: ReviewSteps[I],
       asked: I -> Review
   ): Flow[SpawnEnv, I, Nothing, Delegated] = {
@@ -287,7 +287,7 @@ object Spawning {
     bound.fold(Tx.classification.label)(Tx.locked(_).label)
 
   /** `r`'s run's next turn begun, as `child` and its `cap`, or why not, as
-    * [[SpawnInbox.reviewed]] answered, refused above `at`; each read in the inbox's own
+    * [[SpawnInbox.sentBack]] answered, refused above `at`; each read in the inbox's own
     * transaction.
     */
   private def nexting(inbox: SpawnInbox^, subagents: Subagents, r: Review, at: Label): Nexted = {
@@ -303,8 +303,8 @@ object Spawning {
               case Left(why) => Nexted.Refused(why)
               case Right(()) =>
                 // This conversation spawned it, which authorises the review; its spawn note's
-                // writer keeps `reviewed`'s own check of who asks true.
-                inbox.reviewed(
+                // writer keeps `sentBack`'s own check of who asks true.
+                inbox.sentBack(
                   child.turn,
                   r.findings,
                   child.by,

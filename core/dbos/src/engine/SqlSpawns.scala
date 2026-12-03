@@ -82,7 +82,7 @@ final class SqlSpawns private[dbos] (
             why => InboxError.Unavailable(why)
           )((_, tx) => Right(Tx.roomLabel(run.room)(using tx)))
           .flatMap(classification =>
-            inbox.reviewed(turn, findings, by, believed, classification, None)
+            inbox.sentBack(turn, findings, by, believed, classification, None)
           )
     }
 

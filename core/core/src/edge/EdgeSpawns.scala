@@ -43,7 +43,7 @@ trait EdgeSpawns extends caps.SharedCapability {
     */
   def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated
 
-  /** [[grit.core.inbox.SpawnInbox.reviewed]] for `run`'s newest turn, as `by` believed at
+  /** [[grit.core.inbox.SpawnInbox.sentBack]] for `run`'s newest turn, as `by` believed at
     * `believed`, classified at the label of the room the run is served in, ringing no one.
     */
   def reviewed(

@@ -33,7 +33,7 @@ class ForwardingSpawnInbox(to: SpawnInbox^) extends SpawnInbox {
   ): Either[InboxError, TurnRef] =
     to.spawned(origin, by, agent, brief, check, spendCap, believed)
 
-  def reviewed(
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
@@ -41,7 +41,7 @@ class ForwardingSpawnInbox(to: SpawnInbox^) extends SpawnInbox {
       classification: Label,
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] =
-    to.reviewed(run, findings, by, believed, classification, waiter)
+    to.sentBack(run, findings, by, believed, classification, waiter)
 
   def child(
       conversation: ConversationId,

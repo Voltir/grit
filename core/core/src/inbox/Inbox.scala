@@ -103,7 +103,7 @@ trait SpawnInbox extends caps.SharedCapability {
     * `classification`; [[InboxError.Invalid]] for a conversation with no spawn note. A refusal
     * records nothing.
     */
-  def reviewed(
+  def sentBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
