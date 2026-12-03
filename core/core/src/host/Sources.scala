@@ -6,7 +6,9 @@ package grit.core.host
 final case class Sources private (language: String, suffixes: Vector[String]) extends caps.Pure {
 
   /** Whether `path` is one of these sources' files. */
-  def holds(path: RelPath): Boolean = suffixes.exists(RelPath.value(path).endsWith)
+  def holds(path: RelPath): Boolean = named(RelPath.value(path))
+
+  private def named(name: String): Boolean = suffixes.exists(name.endsWith)
 
   /** `argv` as a shell read of these sources: `Reading`, a `cat`, `head`, `tail` or `sed -n`
     * naming one of their files; `Searching`, a `grep` naming one or searching a directory
@@ -14,16 +16,10 @@ final case class Sources private (language: String, suffixes: Vector[String]) ex
     */
   def read(argv: Argv): Option[Sources.Read] = {
     val words = argv.args.toVector
-    // A word of a command may be an absolute path, which no RelPath names: its suffix alone
-    // then decides, as `holds` decides a path inside the checkout.
-    def source(w: String): Boolean = RelPath.of(w) match {
-      case Right(path) => holds(path)
-      case Left(_) => suffixes.exists(w.endsWith)
-    }
     argv.program match {
-      case "cat" | "head" | "tail" if words.exists(w => !w.startsWith("-") && source(w)) =>
+      case "cat" | "head" | "tail" if words.exists(w => !w.startsWith("-") && named(w)) =>
         Some(Sources.Read.Reading)
-      case "sed" if words.headOption.contains("-n") && words.drop(2).exists(source) =>
+      case "sed" if words.headOption.contains("-n") && words.drop(2).exists(named) =>
         Some(Sources.Read.Reading)
       case "grep" =>
         val paths = ShellReads.pathWords(argv).filterNot(_.startsWith("-"))
@@ -33,8 +29,8 @@ final case class Sources private (language: String, suffixes: Vector[String]) ex
             (w.startsWith("-") && !w.startsWith("--") && w.exists(c => c == 'r' || c == 'R'))
         )
         Option.when(
-          paths.exists(source) ||
-            (recursive && (includes.isEmpty || includes.exists(source)))
+          paths.exists(named) ||
+            (recursive && (includes.isEmpty || includes.exists(named)))
         )(Sources.Read.Searching)
       case _ => None
     }

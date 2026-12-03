@@ -1157,6 +1157,28 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
+    test("a read that left lines out for a line too long to show ends with the line") {
+      // A read leaves lines out whenever it has a hint, whatever the hint says: a line too long
+      // to show names no range of lines.
+      val runs = Allowlisted.over(new Noting(scripts), allowlist(2.minutes))
+      val scala = SourceTools
+        .of(Sources.Scala, "`show` for a definition", "`uses` for every use")
+        .toOption
+      val long =
+        "Line 1 is over 32 KB, too long to show. Read part of it with a command, such as: " +
+          "sed -n '1p' a/B.scala | cut -c1-2000"
+      settle(
+        new CodingTests.Scripted(lines = Some(2), note = Some(long)),
+        runs,
+        "read",
+        ujson.Obj("path" -> "a/B.scala"),
+        sources = scala
+      ).toOption.map(_._2) ==>
+        Some(
+          Outcome.Done(s"text\n\n[$long]\n[Answered in fewer tokens by `show` for a definition.]")
+        )
+    }
+
     test("run's description lists every command the allowlist permits, and how long it waits") {
       val run = described("run")
       assert(

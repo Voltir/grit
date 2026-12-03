@@ -21,13 +21,14 @@ object CodingTests extends TestSuite {
 
   /** A host that notes each call and answers as scripted. A fake of stateful capabilities,
     * so it may hold its log (STYLE rule 7). `lines`, when given, is the line count of every file
-    * it reads, answered as `LocalWorkspace` answers a paged read of one; otherwise a read answers
-    * `text` with the hint `hint`, and `gone` is not found.
+    * it reads, answered as `LocalWorkspace` answers a paged read of one, its hint `note` when
+    * given; otherwise a read answers `text` with the hint `hint`, and `gone` is not found.
     */
   final class Scripted(
       edited: Either[EditError, Edited] = Right(Edited(Vector(3))),
       ran: Either[HostError, Ran] = Right(Ran(0, Clipped.tail("ok\n", _ => None))),
-      lines: Option[Int] = None
+      lines: Option[Int] = None,
+      note: Option[String] = None
   ) extends Workspace,
         Edits,
         Shell {
@@ -46,8 +47,10 @@ object CodingTests extends TestSuite {
             Clipped.head(
               "text",
               _ =>
-                Option.when(limit < total)(
-                  s"Showing lines 1-$limit of $total. Use offset=${limit + 1} to continue."
+                note.orElse(
+                  Option.when(limit < total)(
+                    s"Showing lines 1-$limit of $total. Use offset=${limit + 1} to continue."
+                  )
                 )
             )
           )

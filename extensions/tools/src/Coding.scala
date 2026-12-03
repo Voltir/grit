@@ -213,7 +213,7 @@ object Coding {
       read: Clipped,
       sources: Option[SourceTools]
   ): Option[String] =
-    if (a.limit.nonEmpty || !read.hint.exists(_.startsWith("Showing "))) None
+    if (a.limit.nonEmpty || read.hint.isEmpty) None
     else sources.flatMap(_.paged(a.path))
 
   /** `list` as the engine offers it: an edge runs it ([[list]]). */
