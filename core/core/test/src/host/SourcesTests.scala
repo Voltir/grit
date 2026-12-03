@@ -10,9 +10,22 @@ object SourcesTests extends TestSuite {
   private def argv(words: String*): Argv =
     Argv.of(words.head, words.tail*).fold(e => throw new java.lang.AssertionError(e), identity)
 
+  private def path(s: String): RelPath =
+    RelPath.of(s).fold(e => throw new java.lang.AssertionError(e), identity)
+
   private val scala = Sources.Scala
 
   val tests = Tests {
+    test("a path is one of these sources' files by its suffix alone") {
+      Vector(
+        path("core/src/Turn.scala"),
+        path("a/B.scala"),
+        path("README.md"),
+        path("scala"),
+        path("a.scala.md")
+      ).map(scala.holds) ==> Vector(true, true, false, false, false)
+    }
+
     test(
       "a read names a source file, a search names one or recurses into its kind; no other is one"
     ) {
