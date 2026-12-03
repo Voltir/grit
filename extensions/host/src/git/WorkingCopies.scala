@@ -33,8 +33,9 @@ import grit.host.checkout.LocalTree
 /** Working copies of `repository`'s clone at `clone`, each at `root/{repository}/{work}` on the
   * branch `grit/{work}`, git run through `processes`, each copy's builds stopped by `shutdown`
   * through `inCopies`, rooted where the copies are: run in the copy before grit removes it or a
-  * hold on it ends, and once a turn's `branch_state` has read it, a failure said through `note`
-  * and nothing else changed. Its first call sweeps, and so does its first
+  * hold on it ends, once a turn's `branch_state` has read it, and, at a sweep, for one unused
+  * past [[Abandoned]] that it keeps and no process holds, a failure said through `note` and
+  * nothing else changed. Its first call sweeps, and so does its first
   * after [[SweepEvery]] since: every copy unused for [[Kept]] that is neither held nor holding
   * changes never committed is removed, its branch kept, and so is every directory there without
   * its lock; a copy holding such changes goes too, unless held, said through `note` first: with

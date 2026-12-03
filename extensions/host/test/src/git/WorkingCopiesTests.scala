@@ -552,13 +552,26 @@ object WorkingCopiesTests extends TestSuite {
     test("a run's copy removed stops its builds in it before the directory goes") {
       inRepository { repo =>
         val record = recordingTo()
-        val copies = over(repo, new SetClock(start), recording(record))
-        val done = made(copies, "fix-a")
-        (copies.removed(work("fix-a")), recorded(record), Files.exists(done)) ==> (
-          WorkingCopies.Removed.Gone,
-          Vector("fix-a"),
-          false
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val copies = new WorkingCopies(
+          repository,
+          repo.source,
+          repo.root,
+          repo.processes,
+          repo.inCopies,
+          new SetClock(start),
+          None,
+          noted += _,
+          WorkingCopies.Leftovers.Kept,
+          Some(recording(record))
         )
+        val done = made(copies, "fix-a")
+        (
+          copies.removed(work("fix-a")),
+          recorded(record),
+          Files.exists(done),
+          noted.toVector
+        ) ==> (WorkingCopies.Removed.Gone, Vector("fix-a"), false, Vector.empty)
       }
     }
 

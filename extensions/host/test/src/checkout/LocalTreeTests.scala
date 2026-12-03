@@ -38,6 +38,27 @@ object LocalTreeTests extends TestSuite {
       } finally { val _ = LocalTree.removed(dir) }
     }
 
+    test("a lock is unheld when no process holds it, and not while this one does") {
+      val dir = Files.createTempDirectory("grit-unheld")
+      try {
+        Files.writeString(dir.resolve("free.lock"), "")
+        Files.writeString(dir.resolve("held.lock"), "")
+        val channel = java.nio.channels.FileChannel
+          .open(dir.resolve("held.lock"), java.nio.file.StandardOpenOption.WRITE)
+        val whileHeld =
+          try {
+            val _ = channel.lock()
+            (LocalTree.unheld(dir.resolve("free.lock")), LocalTree.unheld(dir.resolve("held.lock")))
+          } finally channel.close()
+        (
+          whileHeld,
+          LocalTree.unheld(dir.resolve("held.lock")),
+          LocalTree.unheld(dir.resolve("gone.lock"))
+        ) ==>
+          ((true, false), true, false)
+      } finally { val _ = LocalTree.removed(dir) }
+    }
+
     test("a tree's removal carries on past an entry it cannot delete, and answers what it left") {
       val dir = Files.createTempDirectory("grit-tree")
       val locked = dir.resolve("locked")
