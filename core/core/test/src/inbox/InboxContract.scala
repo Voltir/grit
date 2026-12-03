@@ -1724,6 +1724,19 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
+    test("a conversation that does not exist is not reviewed") {
+      withInbox(Uncapped) { (_, store) =>
+        store.spawns.sentBack(
+          TurnRef(ConversationId("0190a000-0000-7000-8000-0000000000ff"), TurnSeq.First),
+          TestWentOn.findings("the tests do not run"),
+          TestAccounts.account("task:ana-reviewed-missing"),
+          Integrity.Member,
+          Label.Public,
+          None
+        ) ==> Left(InboxError.Invalid(InboxError.NotARun))
+      }
+    }
+
     test("a classification above the run's room is refused") {
       withInbox(Uncapped) { (_, store) =>
         val ana = TestAccounts.account("task:ana-reviewed-above")
