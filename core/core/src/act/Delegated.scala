@@ -85,6 +85,14 @@ object Delegated {
   def said(run: Origin.Work, came: Delegated): Outcome =
     told(s"The run ${written(run)}", came, Some(run))
 
+  /** `run`, as its caller names it, is still working, so findings are not taken yet. */
+  def stillWorking(run: String): String =
+    s"$run is still working; send findings once it has replied."
+
+  /** `run`, as its caller names it, has had `turns` turns, so findings are not taken. */
+  def hadTurns(run: String, turns: Int): String =
+    s"$run has had its $turns turns; it takes no more."
+
   /** What a caller is told of findings it sent back to the run `name`: what [[said]] tells of
     * `came`, naming that run; a run still working, or one that has had its turns, is told so.
     */
@@ -92,9 +100,8 @@ object Delegated {
     val run = s"The run ${WorkName.value(name)}"
     came match {
       // What `sentBack` answered: its newest turn still runs, or it takes no next one.
-      case Unanswered(_) =>
-        Outcome.Failed(s"$run is still working; send findings once it has replied.")
-      case OverLimit(turns) => Outcome.Failed(s"$run has had its $turns turns; it takes no more.")
+      case Unanswered(_) => Outcome.Failed(stillWorking(run))
+      case OverLimit(turns) => Outcome.Failed(hadTurns(run, turns))
       case other => told(run, other, None)
     }
   }

@@ -153,11 +153,9 @@ private[commands] object DelegationTools {
                     "its reply."
                 )
               case Right(NextTurn.Running) =>
-                CallResult.Failed(s"${Delegated.written(run)} is still working.")
+                CallResult.Failed(Delegated.stillWorking(Delegated.written(run)))
               case Right(NextTurn.Spent(turns)) =>
-                CallResult.Failed(
-                  s"${Delegated.written(run)} has had its $turns turns; it takes no more."
-                )
+                CallResult.Failed(Delegated.hadTurns(Delegated.written(run), turns))
               case Left(InboxError.Invalid(why)) => CallResult.Failed(why)
               case Left(InboxError.NotAsker(_)) => CallResult.Failed(EdgeSpawns.NoRun)
               case Left(e) => CallResult.Failed(InboxError.told(e))

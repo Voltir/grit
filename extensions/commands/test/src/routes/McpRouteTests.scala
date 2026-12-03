@@ -233,14 +233,16 @@ object McpRouteTests extends TestSuite {
       )
     }
 
-    test("delegate_findings says a run is still working, and one that has had its three turns") {
+    test(
+      "delegate_findings tells a run still working to be sent findings once it has replied, and one that has had its three turns that it takes no more"
+    ) {
       def told(onReview: Either[InboxError, NextTurn]) =
         findings(routed(spawns = spawning(onReview = onReview)), Finding)
       (
         told(Right(NextTurn.Running)),
         told(Right(NextTurn.Spent(grit.core.inbox.SpawnInbox.Turns)))
       ) ==> (
-        Right(("scratch/fix-typo is still working.", true)),
+        Right(("scratch/fix-typo is still working; send findings once it has replied.", true)),
         Right(("scratch/fix-typo has had its 3 turns; it takes no more.", true))
       )
     }

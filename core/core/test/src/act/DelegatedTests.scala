@@ -77,5 +77,20 @@ object DelegatedTests extends TestSuite {
         )
       )
     }
+    test(
+      "findings for a run still working, or one that has had its turns, are worded as the run is named"
+    ) {
+      (
+        Delegated.continued(run.work, Delegated.Unanswered(turn)),
+        Delegated.continued(run.work, Delegated.OverLimit(3)),
+        Delegated.stillWorking(Delegated.written(run)),
+        Delegated.hadTurns(Delegated.written(run), 3)
+      ) ==> (
+        Outcome.Failed("The run fix-parse is still working; send findings once it has replied."),
+        Outcome.Failed("The run fix-parse has had its 3 turns; it takes no more."),
+        "scratch/fix-parse is still working; send findings once it has replied.",
+        "scratch/fix-parse has had its 3 turns; it takes no more."
+      )
+    }
   }
 }
