@@ -403,6 +403,11 @@ enum DeploymentRefusal {
     */
   case CompileUnlisted(repository: Repository, compile: Argv)
 
+  /** `repository` declares the shutdown `shutdown`, which no rule of the allowlist hosting it
+    * clears: it runs a script in a copy the run may edit.
+    */
+  case ShutdownUncleared(repository: Repository, shutdown: Argv)
+
   /** Its engine's machine, the machines holding its repositories and their run limits are
     * refused by [[Machines.of]], saying `why`.
     */
@@ -484,6 +489,8 @@ enum DeploymentRefusal {
       s"an edge is named ${EdgeName.value(name)}, as grit names the edge serving a repository"
     case CompileUnlisted(repository, compile) =>
       s"the repository ${repository.name} declares the compile `${compile.written}`, which the allowlist its coding subagents run under does not permit"
+    case ShutdownUncleared(repository, shutdown) =>
+      s"the repository ${repository.name} declares the shutdown `${shutdown.written}`, which the allowlist its coding subagents run under does not clear"
     case MachinesMisdeclared(why) => why
   }
 }
@@ -837,7 +844,8 @@ object Deployment {
     * machine `machines` gives its place; refused when an
     * edge takes a hosted edge's name, a repository is declared twice, a coding type's has no clone,
     * a machine is declared to hold a repository it has no clone of, two types at one differ in
-    * allowlist, or a hosted repository's compile is not on its allowlist.
+    * allowlist, a hosted repository's compile is not on its allowlist, or its shutdown is not a rule
+    * its allowlist clears.
     */
   private def hosting(
       edges: Vector[ServedEdge],
@@ -896,6 +904,15 @@ object Deployment {
           h.cloned.compile
             .filterNot(h.allowlist.permits)
             .map(DeploymentRefusal.CompileUnlisted(h.cloned.repository, _))
+        )
+        .headOption
+        .toLeft(())
+      _ <- hosted
+        .flatMap(h =>
+          h.cloned.shutdown
+            .map(_.command)
+            .filterNot(c => h.allowlist.cleared.exists(_.permits(c)))
+            .map(DeploymentRefusal.ShutdownUncleared(h.cloned.repository, _))
         )
         .headOption
         .toLeft(())

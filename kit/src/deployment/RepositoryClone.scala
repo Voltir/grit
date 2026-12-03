@@ -2,7 +2,7 @@ package grit.kit.deployment
 
 import java.nio.file.Path
 
-import grit.core.host.Argv
+import grit.core.host.{Argv, Shutdown}
 import grit.core.place.Repository
 import grit.tools.SourceTools
 
@@ -17,12 +17,16 @@ import grit.tools.SourceTools
   * the command this repository's coding turns' commits must pass, exiting 0 at the checkout's
   * root; permitted by the allowlist hosting it. `None`: only the tree is checked. `sources`: the
   * tools its runs read its code with, named before a shell read of those sources answers; `None`:
-  * none named.
+  * none named. `shutdown`: the command that stops what a copy's builds leave running, run in the
+  * copy before grit removes or gives it up and once a turn's `branch_state` has read it; a
+  * deployment declares it only as a rule the allowlist hosting it clears, as it runs a script the
+  * copy's runs may edit. `None`: nothing is run.
   */
 final case class RepositoryClone(
     repository: Repository,
     at: Path,
     copies: Path,
     compile: Option[Argv],
-    sources: Option[SourceTools] = None
+    sources: Option[SourceTools] = None,
+    shutdown: Option[Shutdown] = None
 ) extends caps.Pure

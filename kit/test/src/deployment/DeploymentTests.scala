@@ -2,7 +2,7 @@ package grit.kit.deployment
 
 import scala.concurrent.duration.DurationInt
 
-import grit.core.agent.{SubagentFixtures, Subagents}
+import grit.core.agent.{Subagent, SubagentFixtures, Subagents}
 import grit.core.edge.ServedEdge
 import grit.core.files.PagedText
 import grit.core.id.{AttesterName, EdgeName}
@@ -99,13 +99,16 @@ object DeploymentTests extends TestSuite {
   private def clone(
       r: grit.core.place.Repository,
       at: String = "/clones",
-      compile: Option[grit.core.host.Argv] = None
+      compile: Option[grit.core.host.Argv] = None,
+      shutdown: Option[grit.core.host.Shutdown] = None
   ): RepositoryClone =
     RepositoryClone(
       r,
       java.nio.file.Path.of(at, r.name),
       java.nio.file.Path.of("/copies"),
-      compile
+      compile,
+      None,
+      shutdown
     )
 
   private def of(edges: Vector[grit.core.edge.ServedEdge], tools: Offered = Offered.Read) =
@@ -1221,6 +1224,53 @@ object DeploymentTests extends TestSuite {
             "its coding subagents run under does not permit"
         ),
         Right(Vector(Some(status)))
+      )
+    }
+
+    test(
+      "a hosted repository whose shutdown no rule of its allowlist clears is refused, naming both; " +
+        "one it clears is hosted with it"
+    ) {
+      import SubagentFixtures.{coder, ok, scratch}
+      val status = ok(grit.core.host.Argv.of("git", "status"))
+      val rule = grit.core.host.Allowlist.Rule.Exactly(status)
+      val clears = ok(grit.core.host.Allowlist.of(Vector(rule), 1.minute, Vector(rule)))
+      def hosted(allowlist: grit.core.host.Allowlist) =
+        ok(
+          Subagents.of(
+            Vector(
+              ok(
+                SubagentFixtures.subagent(
+                  coder,
+                  Subagent.Tools.Coding(Vector.empty, scratch, allowlist),
+                  Integrity.Member
+                )
+              )
+            )
+          )
+        )
+      val shutdown = grit.core.host.Shutdown(status, None)
+      val unlisted = hosted(SubagentFixtures.coding.allowlist)
+      val refused = Deployments.of(
+        subagents = unlisted,
+        repositories = Vector(clone(scratch, shutdown = Some(shutdown)))
+      )
+      (
+        refused.map(_ => ()),
+        refused.left.map(_.message),
+        Deployments
+          .of(
+            subagents = hosted(clears),
+            repositories = Vector(clone(scratch, shutdown = Some(shutdown)))
+          )
+          .map(_.hosted.map(_.cloned.shutdown))
+      ) ==> (
+        Left(DeploymentRefusal.ShutdownUncleared(scratch, status)),
+        Left(
+          "the repository scratch declares the shutdown `git status`, which the allowlist its " +
+            "coding subagents run under does not clear"
+        ),
+        Right(Vector(Some(shutdown)))
       )
     }
 
