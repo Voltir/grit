@@ -6,7 +6,7 @@ import java.time.Instant
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.SetClock
-import grit.core.host.HostError
+import grit.core.host.{Argv, HostError, Shutdown}
 import grit.host.git.GitFixture.*
 
 import utest.*
@@ -18,7 +18,7 @@ object WorkingCopiesTests extends TestSuite {
 
   /** Copies of `repo`'s clone on `clock`. */
   private def over(repo: Repo^, clock: SetClock): WorkingCopies^ =
-    new WorkingCopies(repository, repo.source, repo.root, repo.processes, clock)
+    new WorkingCopies(repository, repo.source, repo.root, repo.processes, repo.inCopies, clock)
 
   /** `copies`' copy of `name`, which must be made. */
   private def made(copies: WorkingCopies^, name: String): Path =
@@ -83,6 +83,7 @@ object WorkingCopiesTests extends TestSuite {
       repo.source,
       repo.root,
       repo.processes,
+      repo.inCopies,
       clock,
       Some(branchesOf(repo, remote)),
       note
@@ -148,6 +149,7 @@ object WorkingCopiesTests extends TestSuite {
       repo.source,
       repo.root,
       repo.processes,
+      repo.inCopies,
       clock,
       None,
       note,
@@ -159,6 +161,40 @@ object WorkingCopiesTests extends TestSuite {
     val _ = Files.writeString(copy.resolve(file), "unsaved")
     val _ = Files.setLastModifiedTime(copy, java.nio.file.attribute.FileTime.from(at))
   }
+
+  /** A shutdown that appends the name of the copy it runs in to `record`, exiting `exit`. */
+  private def recording(record: Path, exit: Int = 0): Shutdown =
+    shutdownOf(s"basename \"$$(pwd -P)\" >> $record; exit $exit")
+
+  /** The shutdown that runs `command` with `sh -c`, whatever the copy holds. */
+  private def shutdownOf(command: String): Shutdown = {
+    val argv = Argv
+      .of("sh", "-c", command)
+      .fold(why => throw new java.lang.AssertionError(why), identity)
+    Shutdown(argv, None)
+  }
+
+  /** What the shutdowns given `record` said of the copies they ran in, in order. */
+  private def recorded(record: Path): Vector[String] =
+    if (Files.exists(record)) Files.readAllLines(record).asScala.toVector else Vector.empty
+
+  /** A file path no copy holds, which a shutdown may append to. */
+  private def recordingTo(): Path = Files.createTempFile("grit-shutdown", ".txt")
+
+  /** Copies of `repo`'s clone on `clock`, their copies' builds stopped by `shutdown`. */
+  private def over(repo: Repo^, clock: SetClock, shutdown: Shutdown): WorkingCopies^ =
+    new WorkingCopies(
+      repository,
+      repo.source,
+      repo.root,
+      repo.processes,
+      repo.inCopies,
+      clock,
+      None,
+      _ => (),
+      WorkingCopies.Leftovers.Kept,
+      Some(shutdown)
+    )
 
   /** The files `branch`'s tip holds in `repo`'s clone, sorted. */
   private def filesOn(repo: Repo^, branch: String): Vector[String] =
@@ -215,6 +251,7 @@ object WorkingCopiesTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             clock,
             None,
             noted += _
@@ -428,6 +465,7 @@ object WorkingCopiesTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             new SetClock(start),
             Some(target)
           )
@@ -476,6 +514,7 @@ object WorkingCopiesTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             new SetClock(start),
             Some(target)
           )
@@ -508,6 +547,154 @@ object WorkingCopiesTests extends TestSuite {
           WorkingCopies.Removed.Uncommitted(dirty),
           true
         )
+      }
+    }
+    test("a run's copy removed stops its builds in it before the directory goes") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val copies = over(repo, new SetClock(start), recording(record))
+        val done = made(copies, "fix-a")
+        (copies.removed(work("fix-a")), recorded(record), Files.exists(done)) ==> (
+          WorkingCopies.Removed.Gone,
+          Vector("fix-a"),
+          false
+        )
+      }
+    }
+
+    test(
+      "the sweep discards a copy unused past Unpublished, its changes never committed, stopping its builds first"
+    ) {
+      inRepository { repo =>
+        val record = recordingTo()
+        val clock = new SetClock(start)
+        def copies(): WorkingCopies^ =
+          new WorkingCopies(
+            repository,
+            repo.source,
+            repo.root,
+            repo.processes,
+            repo.inCopies,
+            clock,
+            None,
+            _ => (),
+            WorkingCopies.Leftovers.Kept,
+            Some(recording(record))
+          )
+        leftIn(made(copies(), "draft"), "draft.txt", start)
+        clock.at = start.plusMillis(WorkingCopies.Unpublished.toMillis).plusSeconds(3600)
+        val _ = made(copies(), "b")
+        (present(repo), recorded(record)) ==> (Vector("b"), Vector("draft"))
+      }
+    }
+
+    test(
+      "with leftovers committed, the sweep commits away a copy past Abandoned, stopping its builds first"
+    ) {
+      inRepository { repo =>
+        val record = recordingTo()
+        val clock = new SetClock(start)
+        def copies(): WorkingCopies^ =
+          new WorkingCopies(
+            repository,
+            repo.source,
+            repo.root,
+            repo.processes,
+            repo.inCopies,
+            clock,
+            None,
+            _ => (),
+            WorkingCopies.Leftovers.Committed,
+            Some(recording(record))
+          )
+        leftIn(made(copies(), "left"), "left.txt", start)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(copies(), "c")
+        (present(repo), recorded(record)) ==> (Vector("c"), Vector("left"))
+      }
+    }
+
+    test("a directory the sweep finds without its lock stops its builds in it before it goes") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val clock = new SetClock(start)
+        val copies = over(repo, clock, recording(record))
+        val stray = made(copies, "stray")
+        val _ = Files.delete(stray.resolveSibling("stray.lock"))
+        clock.at = start.plusMillis(WorkingCopies.SweepEvery.toMillis).plusSeconds(60)
+        val _ = made(copies, "next")
+        (present(repo), recorded(record)) ==> (Vector("next"), Vector("stray"))
+      }
+    }
+
+    test("a copy the sweep keeps, past Abandoned and held by no process, stops its builds in it") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val clock = new SetClock(start)
+        val copies = over(repo, clock, recording(record))
+        leftIn(made(copies, "left"), "left.txt", start)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val _ = made(copies, "next")
+        (present(repo), recorded(record)) ==> (Vector("left", "next"), Vector("left"))
+      }
+    }
+
+    test("a copy held past Abandoned is not stopped by the sweep") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val clock = new SetClock(start)
+        val copies = over(repo, clock, recording(record))
+        leftIn(made(copies, "held"), "held.txt", start)
+        clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
+        val inside = copies.held(work("held")) { copy =>
+          // Opening the copy used it now; a run of this long is past Abandoned all the same.
+          val _ = Files.setLastModifiedTime(copy, java.nio.file.attribute.FileTime.from(start))
+          val _ = made(over(repo, clock, recording(record)), "next")
+          recorded(record)
+        }
+        (present(repo), inside) ==> (Vector("held", "next"), Right(Vector.empty))
+      }
+    }
+
+    test("held stops the copy's builds after body, also when body throws") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val copies = over(repo, new SetClock(start), recording(record))
+        val inside = copies.held(work("w1"))(_ => recorded(record))
+        val threw =
+          scala.util.Try(copies.held(work("w2"))(_ => throw new IllegalStateException("body")))
+        (inside, threw.isFailure, recorded(record)) ==> (
+          Right(Vector.empty),
+          true,
+          Vector("w1", "w2")
+        )
+      }
+    }
+
+    test("a shutdown that fails leaves what a method answers as it was, and is said through note") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val copies = new WorkingCopies(
+          repository,
+          repo.source,
+          repo.root,
+          repo.processes,
+          repo.inCopies,
+          new SetClock(start),
+          None,
+          noted += _,
+          WorkingCopies.Leftovers.Kept,
+          Some(recording(record, exit = 3))
+        )
+        val done = made(copies, "fix-a")
+        (
+          copies.removed(work("fix-a")),
+          Files.exists(done),
+          recorded(record),
+          noted.size,
+          noted.forall(_.startsWith(s"[main] stopping the builds in $done failed: "))
+        ) ==> (WorkingCopies.Removed.Gone, false, Vector("fix-a"), 1, true)
       }
     }
     test(
@@ -885,6 +1072,7 @@ object WorkingCopiesTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             clock,
             None,
             noted += _

@@ -329,6 +329,7 @@ object LocalBranchTests extends TestSuite {
           repo.source,
           repo.root,
           repo.processes,
+          repo.inCopies,
           new SetClock(java.time.Instant.EPOCH)
         )
         val copy = right(copies.opened(work("w1")))

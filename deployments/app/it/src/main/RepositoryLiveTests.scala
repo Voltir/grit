@@ -150,6 +150,7 @@ object RepositoryLiveTests extends TestSuite {
         clone,
         repo.root,
         repo.processes,
+        repo.inCopies,
         Clock.system()
       )
       val run = GitFixture.work("w1")
@@ -265,7 +266,14 @@ object RepositoryLiveTests extends TestSuite {
         GitFixture.git(repo, clone, "commit", "--quiet", "-m", "readme")
         GitFixture.git(repo, clone, "push", "--quiet", "origin", "main")
         val copies =
-          new WorkingCopies(GitFixture.repository, clone, repo.root, repo.processes, Clock.system())
+          new WorkingCopies(
+            GitFixture.repository,
+            clone,
+            repo.root,
+            repo.processes,
+            repo.inCopies,
+            Clock.system()
+          )
         val remoteRepository = new GitFixture.FakeRemoteRepository(repo.origin.toString)
         val pushing = Pushing.of(
           clone,
@@ -379,7 +387,14 @@ object RepositoryLiveTests extends TestSuite {
       val clone = repo.source
       val remotePlace = Place.under(Namespace.Service, Vector("github", "acme", "app"))
       val copies =
-        new WorkingCopies(GitFixture.repository, clone, repo.root, repo.processes, Clock.system())
+        new WorkingCopies(
+          GitFixture.repository,
+          clone,
+          repo.root,
+          repo.processes,
+          repo.inCopies,
+          Clock.system()
+        )
       val remoteRepository = new GitFixture.FakeRemoteRepository(repo.origin.toString)
       val pushing = right(
         Pushing.of(

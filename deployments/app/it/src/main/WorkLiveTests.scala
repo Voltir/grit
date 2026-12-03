@@ -439,6 +439,7 @@ object WorkLiveTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             clock
           )
           val run = GitFixture.work("w1")
@@ -584,6 +585,7 @@ object WorkLiveTests extends TestSuite {
         repo.source,
         repo.root,
         repo.processes,
+        repo.inCopies,
         clock,
         Some(pushing.branches)
       )

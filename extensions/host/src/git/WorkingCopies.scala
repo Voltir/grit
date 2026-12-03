@@ -21,6 +21,7 @@ import grit.core.host.{
   RelPath,
   RemoteRepository,
   RepositoryInstructions,
+  Shutdown,
   Started,
   Workspace
 }
@@ -30,7 +31,10 @@ import grit.host.checkout.Checkout.attempt
 import grit.host.checkout.LocalTree
 
 /** Working copies of `repository`'s clone at `clone`, each at `root/{repository}/{work}` on the
-  * branch `grit/{work}`, git run through `processes`. Its first call sweeps, and so does its first
+  * branch `grit/{work}`, git run through `processes`, each copy's builds stopped by `shutdown`
+  * through `inCopies`, rooted where the copies are: run in the copy before grit removes it or a
+  * hold on it ends, and once a turn's `branch_state` has read it, a failure said through `note`
+  * and nothing else changed. Its first call sweeps, and so does its first
   * after [[SweepEvery]] since: every copy unused for [[Kept]] that is neither held nor holding
   * changes never committed is removed, its branch kept, and so is every directory there without
   * its lock; a copy holding such changes goes too, unless held, said through `note` first: with
@@ -56,10 +60,12 @@ final class WorkingCopies(
     clone: Path,
     root: Path,
     processes: Processes^,
+    inCopies: Processes^,
     clock: Clock^,
     branches: Option[Branches^] = None,
     note: String -> Unit = _ => (),
-    leftovers: WorkingCopies.Leftovers = WorkingCopies.Leftovers.Kept
+    leftovers: WorkingCopies.Leftovers = WorkingCopies.Leftovers.Kept,
+    shutdown: Option[Shutdown] = None
 ) extends caps.SharedCapability {
   import WorkingCopies.*
 
@@ -92,14 +98,18 @@ final class WorkingCopies(
 
   /** `body` given `work`'s copy, as [[opened]] gives it, held while it runs: neither the bound
     * nor a sweep removes a held copy. The path outlives the hold; the copy may not. `Failed`
-    * when another process holds it.
+    * when another process holds it. Once `body` returns or throws, the copy's builds are stopped
+    * ([[stopped]]) before the hold is let go.
     */
   def held[A](work: WorkName)(body: Path => A): Either[HostError, A] = {
     val dir = dirOf(WorkName.value(work))
     val lock = lockOf(dir)
     hold(lock).flatMap { _ =>
       try opened(work).map(body)
-      finally release(lock, dir)
+      finally {
+        stoppedIn(WorkName.value(work))
+        release(lock, dir)
+      }
     }
   }
 
@@ -115,6 +125,11 @@ final class WorkingCopies(
       WorkingCopies.Removed.Gone
     } else WorkingCopies.Removed.Held(dir)
   }
+
+  /** `work`'s copy's builds stopped, when the clone declares a shutdown and its copy is there:
+    * what [[Shutdown.ran]] came to there, a failure said through `note`, and nothing else.
+    */
+  def stopped(work: WorkName): Unit = stoppedIn(WorkName.value(work))
 
   /** The repository's own instruction file: the first of [[Instructions.Names]] committed at its
     * root as a file on origin's default branch, as the clone last fetched it, never its working
@@ -302,24 +317,55 @@ final class WorkingCopies(
   }
 
   /** Whether `name`'s copy was removed: not when held, by this process or another, nor when it
-    * holds changes never committed.
+    * holds changes never committed. Its builds are stopped before its lock is taken: a shutdown
+    * may spend [[Shutdown.Longest]], and a lock held that long would refuse another process's.
     */
   private def free(name: String): Boolean = {
     val dir = dirOf(name)
     val lock = lockOf(dir)
     !Holds.containsKey(lock) && clean(dir) &&
-    (if (Files.exists(lock)) LocalTree.free(lock)(_ => ()) else LocalTree.removed(dir).isEmpty)
+    (if (Files.exists(lock)) {
+       stoppedUnheld(name, lock)
+       LocalTree.free(lock)(_ => ())
+     } else { stoppedIn(name); LocalTree.removed(dir).isEmpty })
   }
 
   /** Whether `name`'s copy was removed whatever it holds, said through `note` first: not when
-    * held, by this process or another.
+    * held, by this process or another. Its builds are stopped as [[free]] stops them.
     */
   private def discarded(name: String): Boolean = {
     val lock = lockOf(dirOf(name))
-    !Holds.containsKey(lock) &&
-    LocalTree.free(lock)(dir =>
-      note(s"[main] removing $dir, its changes never committed, unused past $Unpublished")
-    )
+    !Holds.containsKey(lock) && {
+      stoppedUnheld(name, lock)
+      LocalTree.free(lock)(dir =>
+        note(s"[main] removing $dir, its changes never committed, unused past $Unpublished")
+      )
+    }
+  }
+
+  /** Whether no process holds `lock`: this one ([[Holds]]), or another ([[LocalTree.unheld]]). */
+  private def unheld(lock: Path): Boolean = !Holds.containsKey(lock) && LocalTree.unheld(lock)
+
+  /** `name`'s copy's builds stopped, when `shutdown` is declared and no process holds `lock`.
+    */
+  private def stoppedUnheld(name: String, lock: Path): Unit =
+    if (shutdown.nonEmpty && unheld(lock)) stoppedIn(name)
+
+  /** `name`'s copy's builds stopped, when `shutdown` is declared and the copy is there: what
+    * [[Shutdown.ran]] came to there, a failure said through `note`, and nothing else.
+    */
+  private def stoppedIn(name: String): Unit = shutdown.foreach { stopping =>
+    val dir = dirOf(name)
+    // `Left` only for a name that leads out of the copies, and a repository's and a run's name
+    // are a service's: neither does.
+    if (isCopy(dir))
+      RelPath.of(s"${repository.name}/$name").foreach { at =>
+        Shutdown.ran(stopping, inCopies, at) match {
+          case Shutdown.Released.Failed(why) =>
+            note(s"[main] stopping the builds in $dir failed: ${why.message}")
+          case _ => ()
+        }
+      }
   }
 
   /** Whatever `work`'s copy holds never committed, untracked files git does not ignore among it,
@@ -388,14 +434,22 @@ final class WorkingCopies(
     ) {
       val cutoff = now - Kept.toMillis
       val abandoned = now - Unpublished.toMillis
+      val idle = now - Abandoned.toMillis
       names().foreach { all =>
-        val gone = all.toVector.filter { name =>
+        val dirs = all.toVector
+        val gone = dirs.filter { name =>
           val dir = dirOf(name)
           if (Files.exists(lockOf(dir))) {
             val last = lastUsed(name)
             (last < cutoff && free(name)) || committedAway(name, now) ||
             (last < abandoned && discarded(name))
-          } else LocalTree.removed(dir).isEmpty
+          } else { stoppedIn(name); LocalTree.removed(dir).isEmpty }
+        }
+        // Those kept unused past [[Abandoned]] stop what their builds left running, unless a
+        // process holds one: a run's own hold may still be building in it.
+        dirs.filterNot(gone.toSet).foreach { name =>
+          val lock = lockOf(dirOf(name))
+          if (lastUsed(name) < idle && Files.exists(lock)) stoppedUnheld(name, lock)
         }
         if (gone.nonEmpty) pruned()
       }

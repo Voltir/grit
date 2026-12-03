@@ -16,14 +16,16 @@ import grit.host.checkout.{LocalProcesses, LocalTree, Redaction}
   */
 object GitFixture {
 
-  /** The repository's clone, the root its copies are made under, and git run with the
-    * fixture's own home; `origin`, the bare repository the clone fetches from.
+  /** The repository's clone, the root its copies are made under, git run with the fixture's own
+    * home, and `inCopies`, the processes a command in a copy is run by, rooted where the copies
+    * are; `origin`, the bare repository the clone fetches from.
     */
   final class Repo(
       val source: Path,
       val root: Path,
       val processes: Processes^,
-      val environment: Map[String, String]
+      val environment: Map[String, String],
+      val inCopies: Processes^
   ) {
     val origin: Path = source.resolveSibling("origin.git")
   }
@@ -105,9 +107,16 @@ object GitFixture {
       val home = Files.createDirectories(dir.resolve("home"))
       val environment =
         Map("PATH" -> sys.env.getOrElse("PATH", "/usr/bin:/bin"), "HOME" -> home.toString)
+      val copies = Files.createDirectories(dir.resolve("copies"))
       val processes = new LocalProcesses(dir, environment, Redaction.of(Map.empty))
       val repo =
-        new Repo(clone, Files.createDirectories(dir.resolve("copies")), processes, environment)
+        new Repo(
+          clone,
+          copies,
+          processes,
+          environment,
+          new LocalProcesses(copies, environment, Redaction.of(Map.empty))
+        )
       val _ = git(repo, clone, "init", "--quiet", "-b", "main")
       val _ = git(
         repo,

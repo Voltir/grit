@@ -24,6 +24,7 @@ object PushingTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             Clock.system()
           )
         val work = GitFixture.work("w1")
@@ -86,6 +87,7 @@ object PushingTests extends TestSuite {
             repo.source,
             repo.root,
             repo.processes,
+            repo.inCopies,
             Clock.system()
           )
         val work = GitFixture.work("w1")

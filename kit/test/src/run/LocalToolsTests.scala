@@ -191,6 +191,7 @@ object LocalToolsTests extends TestSuite {
           repo.source,
           repo.root,
           repo.processes,
+          repo.inCopies,
           Clock.system()
         )
       offering(writing, Some(copies)) { tools =>
@@ -239,6 +240,7 @@ object LocalToolsTests extends TestSuite {
         repo.source,
         repo.root,
         repo.processes,
+        repo.inCopies,
         Clock.system()
       )
     val tools = new LocalTools(
@@ -666,6 +668,7 @@ object LocalToolsTests extends TestSuite {
           repo.source,
           repo.root,
           repo.processes,
+          repo.inCopies,
           Clock.system()
         )
         val w1 = GitFixture.work("w1")
@@ -767,6 +770,7 @@ object LocalToolsTests extends TestSuite {
           repo.source,
           repo.root,
           repo.processes,
+          repo.inCopies,
           Clock.system()
         )
         val (w1, w2) = (GitFixture.work("w1"), GitFixture.work("w2"))
@@ -810,6 +814,7 @@ object LocalToolsTests extends TestSuite {
           repo.source,
           repo.root,
           repo.processes,
+          repo.inCopies,
           Clock.system()
         )
         val other = right(Repository.of("other"))

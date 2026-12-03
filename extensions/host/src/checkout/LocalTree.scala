@@ -70,18 +70,34 @@ private[host] object LocalTree {
     * file this process holds lets go of its lock (POSIX locks): never call it on one's own.
     */
   def free(lock: Path)(before: Path => Unit): Boolean =
+    ifFree(lock)(false) { _ =>
+      val dir = lock.resolveSibling(lock.getFileName.toString.stripSuffix(".lock"))
+      before(dir)
+      val _ = removed(dir)
+      Files.deleteIfExists(lock)
+    }
+
+  /** Whether no process holds a lock on `lock`: taken and let go at once. A lock that cannot be
+    * opened answers false. Opening a lock file this process holds lets go of its lock (POSIX
+    * locks): never call it on one of its own.
+    */
+  def unheld(lock: Path): Boolean = ifFree(lock)(false)(_ => true)
+
+  /** `body` of `lock`'s channel when no process holds a lock on it, and `otherwise` when one
+    * does or `lock` cannot be opened. Opening a lock file this process holds lets go of its lock
+    * (POSIX locks): never call it on one of its own.
+    */
+  private def ifFree[A](lock: Path)(otherwise: A)(body: FileChannel => A): A =
     try {
       val channel = FileChannel.open(lock, StandardOpenOption.WRITE)
       try {
         val taken =
           try Option(channel.tryLock())
           catch { case _: OverlappingFileLockException => None }
-        taken.exists { _ =>
-          val dir = lock.resolveSibling(lock.getFileName.toString.stripSuffix(".lock"))
-          before(dir)
-          val _ = removed(dir)
-          Files.deleteIfExists(lock)
+        taken match {
+          case Some(_) => body(channel)
+          case None => otherwise
         }
       } finally channel.close()
-    } catch { case _: IOException => false }
+    } catch { case _: IOException => otherwise }
 }

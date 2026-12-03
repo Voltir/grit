@@ -121,7 +121,9 @@ object LocalEdge {
   /** `clone`'s working copies, git run in the process's own environment, the SSH agent's socket
     * included so a fetch reaches an SSH origin ([[LocalShell.Agent]]), with what it shows cleared
     * by `redaction`, their leftovers as `leftovers` says, deleting done branches on their
-    * remote with `branches` when given, and saying what a sweep removes to `note`.
+    * remote with `branches` when given, saying what a sweep removes to `note`, and, when the
+    * clone declares one, its shutdown run in each copy through the environment's own processes
+    * rooted where the copies are.
     */
   def copies(
       clone: RepositoryClone,
@@ -136,10 +138,12 @@ object LocalEdge {
       clone.at,
       clone.copies,
       new LocalProcesses(clone.at, sys.env, redaction, LocalShell.Agent),
+      new LocalProcesses(clone.copies, sys.env, redaction),
       clock,
       branches,
       note,
-      leftovers
+      leftovers,
+      clone.shutdown
     )
 
   /** The edge, named [[Deployment.edgeOf]] its repository, that serves `hosted`'s repository at
