@@ -236,7 +236,7 @@ enum ExecutorRefused extends caps.Pure {
 
   /** One line for a person. */
   def message: String = this match {
-    case Lock(NotTaken.Held(_)) =>
+    case Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
       "this machine's executor is already running on this database: quit it first"
     case Lock(NotTaken.Unreachable(why)) => s"the database cannot be reached: $why"
     case NoEngineYet =>

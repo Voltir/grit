@@ -129,7 +129,7 @@ object MachineExecutorLiveTests extends TestSuite {
           try {
             val second = MachineLock.take(config, Laptop)
             second.foreach(_.close())
-            second ==> Left(NotTaken.Held(None))
+            second ==> Left(NotTaken.HeldUnnamed)
           } finally first.close()
       }
     }

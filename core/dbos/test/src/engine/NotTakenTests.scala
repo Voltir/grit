@@ -18,7 +18,7 @@ object NotTakenTests extends TestSuite {
         Instant.parse("2026-09-27T14:02:11Z"),
         Instant.parse("2026-09-27T14:05:00Z")
       )
-      val said = NotTaken.Held(Some(holder)).message(Instant.parse("2026-09-27T14:05:04Z"))
+      val said = NotTaken.Held(holder).message(Instant.parse("2026-09-27T14:05:04Z"))
       assert(
         said.startsWith("grit is already running on this database: pid 41233 on cave, started ")
       )
@@ -30,7 +30,7 @@ object NotTakenTests extends TestSuite {
     }
 
     test("a holder that has not written its row is still a refusal, without a name") {
-      NotTaken.Held(None).message(Instant.EPOCH) ==>
+      NotTaken.HeldUnnamed.message(Instant.EPOCH) ==>
         "grit is already running on this database (it has not said where yet)."
     }
 
@@ -42,12 +42,28 @@ object NotTakenTests extends TestSuite {
         Instant.parse("2026-09-27T14:02:11Z"),
         Instant.parse("2026-09-27T14:05:00Z")
       )
-      val logged = NotTaken.Held(Some(holder)).logged(Instant.parse("2026-09-27T14:05:04Z"))
+      val logged = NotTaken.Held(holder).logged(Instant.parse("2026-09-27T14:05:04Z"))
       assert(logged.startsWith("held by pid 41233 on cave, started "))
       assert(logged.endsWith(", last heartbeat 4s ago"))
-      NotTaken.Held(None).logged(Instant.EPOCH) ==> "held by a process that has not said where yet"
+      NotTaken.HeldUnnamed.logged(Instant.EPOCH) ==> "held by a process that has not said where yet"
       NotTaken.Unreachable("refused").logged(Instant.EPOCH) ==>
         "the database cannot be reached: refused"
+    }
+
+    test("a refusal names its holder only when a row names one") {
+      val holder = Holder(
+        "cave",
+        41233,
+        "2026-09-27",
+        Instant.parse("2026-09-27T14:02:11Z"),
+        Instant.parse("2026-09-27T14:05:00Z")
+      )
+      (
+        NotTaken.Held(holder).named,
+        NotTaken.HeldUnnamed.named,
+        NotTaken.Unreachable("refused").named
+      ) ==>
+        (Some(holder), None, None)
     }
   }
 }

@@ -56,8 +56,8 @@ private[engine] final class AdvisoryLock private (
 private[engine] object AdvisoryLock {
 
   /** The lock under `key` on the database `config` names, on a connection named `name` in
-    * `pg_stat_activity`. `Held`, naming no holder, when another session has it; `Unreachable`
-    * when the database cannot be reached.
+    * `pg_stat_activity`. `HeldUnnamed` when another session has it; `Unreachable` when the
+    * database cannot be reached.
     */
   def take(
       config: DbConfig,
@@ -75,7 +75,7 @@ private[engine] object AdvisoryLock {
         if (got) Right(new AdvisoryLock(conn, key, beat))
         else {
           conn.close()
-          Left(NotTaken.Held(None))
+          Left(NotTaken.HeldUnnamed)
         }
       } catch {
         case NonFatal(e) =>

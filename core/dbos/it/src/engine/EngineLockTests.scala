@@ -123,10 +123,8 @@ object EngineLockTests extends TestSuite {
       val config = fresh("lock_second")
       val first = engine(config)
       try
-        EngineLock.take(config).left.map {
-          case NotTaken.Held(holder) => holder.map(h => (h.machine, h.pid, h.epoch))
-          case other => other
-        } ==> Left(Some(("test-machine", 4242L, "test")))
+        EngineLock.take(config).left.map(_.named.map(h => (h.machine, h.pid, h.epoch))) ==>
+          Left(Some(("test-machine", 4242L, "test")))
       finally first.close()
     }
 
@@ -166,7 +164,7 @@ object EngineLockTests extends TestSuite {
         case Right(lock) => lock
         case Left(refused) => sys.error(s"$refused")
       }
-      try EngineLock.take(config) ==> Left(NotTaken.Held(None))
+      try EngineLock.take(config) ==> Left(NotTaken.HeldUnnamed)
       finally next.close()
     }
 
@@ -194,10 +192,7 @@ object EngineLockTests extends TestSuite {
             | WHERE l.locktype = 'advisory' AND l.granted
             |   AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())""".stripMargin
         ) ==> Some("grit-lock")
-        EngineLock.take(config).left.map {
-          case NotTaken.Held(holder) => holder.map(_.pid)
-          case other => other
-        } ==> Left(Some(4242L))
+        EngineLock.take(config).left.map(_.named.map(_.pid)) ==> Left(Some(4242L))
       } finally held.close()
       assert(free(config))
     }

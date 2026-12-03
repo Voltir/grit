@@ -569,7 +569,7 @@ object Main {
         None
       } else
         Kit.open(config, deployment, clock) match {
-          case Left(Unopened.Lock(NotTaken.Held(_))) =>
+          case Left(Unopened.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed)) =>
             // Another grit runs the engine: its turns are sent to it, as a TUI's are.
             val link =
               Link.attach(

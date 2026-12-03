@@ -293,7 +293,8 @@ object Kit {
               Refusal(
                 KitFailure.Refused(r),
                 r match {
-                  case ExecutorRefused.Lock(NotTaken.Held(_)) => Some("held by another process")
+                  case ExecutorRefused.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
+                    Some("held by another process")
                   case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
                   case _ => None
                 }
@@ -886,9 +887,9 @@ object Kit {
                 }
             }
         })
-      case Left(NotTaken.Held(holder)) =>
+      case Left(held @ (NotTaken.Held(_) | NotTaken.HeldUnnamed)) =>
         Right(new Console.Opener {
-          def runner: Console.Runner = Console.Runner.Elsewhere(holder)
+          def runner: Console.Runner = Console.Runner.Elsewhere(held.named)
           def open(): Either[String, Console^] = {
             val link =
               Link.attach(

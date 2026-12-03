@@ -95,9 +95,9 @@ object EngineLock {
     */
   val Beat: FiniteDuration = 2.seconds
 
-  /** The lock on the database `config` names. `Held` when another process has it, naming
-    * that process once it has written its row; `Unreachable` when the database cannot be
-    * reached. Takes nothing else: the schema is applied by [[Engine.start]].
+  /** The lock on the database `config` names. `Held`, naming the process, when another process
+    * has it and has written its row; `HeldUnnamed` when it has not; `Unreachable` when the
+    * database cannot be reached. Takes nothing else: the schema is applied by [[Engine.start]].
     */
   private[grit] def take(config: DbConfig): Either[NotTaken, EngineLock^] = take(config, Beat)
 
@@ -105,11 +105,11 @@ object EngineLock {
   private[engine] def take(config: DbConfig, beat: FiniteDuration): Either[NotTaken, EngineLock^] =
     AdvisoryLock.take(config, Key, "grit-lock", beat) match {
       case Right(lock) => Right(new EngineLock(lock))
-      case Left(NotTaken.Held(_)) =>
+      case Left(NotTaken.HeldUnnamed) =>
         val holder =
           try Using.resource(config.connect("grit-lock"))(heldBy)
           catch { case NonFatal(_) => None }
-        Left(NotTaken.Held(holder))
+        Left(holder.fold[NotTaken](NotTaken.HeldUnnamed)(NotTaken.Held(_)))
       case Left(unreachable) => Left(unreachable)
     }
 
@@ -154,18 +154,29 @@ object EngineLock {
 /** Why a lock was not taken. */
 enum NotTaken {
 
-  /** Another process holds it: `holder`, once it has written its row. */
-  case Held(holder: Option[Holder])
+  /** Another process holds it, and its row names it: `holder`. */
+  case Held(holder: Holder)
+
+  /** Another process holds it, and no row names it: an engine's that has not written its row
+    * yet, or a machine's, which writes none.
+    */
+  case HeldUnnamed
 
   /** The database could not be reached: `why`, in the driver's words. */
   case Unreachable(why: String)
 
+  /** The process that holds it, when its row names one. */
+  def named: Option[Holder] = this match {
+    case Held(h) => Some(h)
+    case HeldUnnamed | Unreachable(_) => None
+  }
+
   /** One line for a person, saying who holds the lock and what to do, at `now`. */
   def message(now: Instant): String = this match {
-    case Held(Some(h)) =>
+    case Held(h) =>
       s"grit is already running on this database: ${NotTaken.holder(h, now)}. " +
         "Quit it, or set GRIT_DATABASE_URL to another database."
-    case Held(None) =>
+    case HeldUnnamed =>
       "grit is already running on this database (it has not said where yet)."
     case Unreachable(why) => s"the database cannot be reached: $why"
   }
@@ -174,8 +185,8 @@ enum NotTaken {
     * who holds it, or why the database cannot be reached, with no advice to a person.
     */
   def logged(now: Instant): String = this match {
-    case Held(Some(h)) => s"held by ${NotTaken.holder(h, now)}"
-    case Held(None) => "held by a process that has not said where yet"
+    case Held(h) => s"held by ${NotTaken.holder(h, now)}"
+    case HeldUnnamed => "held by a process that has not said where yet"
     case Unreachable(_) => message(now)
   }
 }

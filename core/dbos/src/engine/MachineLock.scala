@@ -26,8 +26,8 @@ final class MachineLock private (lock: AdvisoryLock^) extends caps.SharedCapabil
 
 object MachineLock {
 
-  /** The lock of `machine` on the database `config` names. `Held` when another process has
-    * it; `Unreachable` when the database cannot be reached.
+  /** The lock of `machine` on the database `config` names. `HeldUnnamed` when another process
+    * has it (a machine's lock writes no row); `Unreachable` when the database cannot be reached.
     */
   private[grit] def take(config: DbConfig, machine: MachineName): Either[NotTaken, MachineLock^] =
     AdvisoryLock.take(
