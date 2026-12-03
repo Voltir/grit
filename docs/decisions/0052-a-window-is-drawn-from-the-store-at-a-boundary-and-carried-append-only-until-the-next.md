@@ -59,7 +59,11 @@ Decision:
   on the last call) is refused when called, as a tool result, never withdrawn. A turn offers
   its whole tool set whatever its gates decide (`task_status` too on a tasked turn, ADR 0058),
   so turns of one conversation send the same tools. A gate's notes and stubs are kept in no window record yet,
-  so the turn after one whose gate hid an item or wrote a note draws a boundary.
+  so the turn after one whose gate hid an item or wrote a note draws a boundary. The one
+  exception: each round reads its window's documents again by version, so a version the
+  collector deletes between two rounds is absent from the later ones, and the turn goes on.
+  The next turn carries the window as that last call sent it, the document left out, since its
+  digest is the one the last call kept.
 
 Consequences: on every turn after a window's first, the request begins with the last one's
 prefix, so most of its input is a cache read. Right after a boundary the model sees about half
@@ -71,5 +75,5 @@ turn's sections are as of the boundary; a room's section (ADR 0060) grows, each 
 what the room said since the last part. A period's close clears the window, so the
 lifecycle's settle time is a chat's cache lifetime: a placer that judges nobody waiting during
 a person's pause clears it. Enforced by the assembly suites, `TurnPrefixTests` (a carried
-request begins with the last) and `TurnLoopTurnTests` (a cut turn's requests keep their tools;
+request begins with the last), `TurnDocumentsTests` (a document collected between rounds) and `TurnLoopTurnTests` (a cut turn's requests keep their tools;
 each cause above draws a boundary).

@@ -43,7 +43,7 @@ import grit.core.id.{
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens}
 import grit.core.place.Place
 import grit.core.prompt.Fenced
-import grit.core.provider.Provider
+import grit.core.provider.{ModelRequest, Provider, ProviderError}
 import grit.core.store.{
   Db,
   Entry,
@@ -205,6 +205,20 @@ object TurnDocumentsTests extends TestSuite {
 
   private def following(documents: InMemoryDocuments, versions: Vector[DocumentVersionId]) =
     ok(documents.read(versions)(using TestTx.fake)).map(_.following)
+
+  /** `script`, with `version` forgotten as its first call is made: the collector's delete, as
+    * it would land while a turn's first round waits on its model.
+    */
+  private def forgetting(
+      documents: InMemoryDocuments,
+      version: DocumentVersionId,
+      script: Scripted
+  ): Provider = new Provider {
+    def complete(request: ModelRequest): Either[ProviderError, Message.Assistant] = {
+      if (script.requests.isEmpty) ok(documents.forget(version)(using TestTx.fake))
+      script.complete(request)
+    }
+  }
 
   val tests = Tests {
     test(
@@ -682,6 +696,92 @@ object TurnDocumentsTests extends TestSuite {
         true,
         Vector(None)
       )
+    }
+
+    test(
+      "a version collected between two rounds of one turn is absent from the later round, and the turn replies"
+    ) {
+      // A round reads its window's documents again by id; one collected meanwhile is left out
+      // of the later request, which then differs from the earlier one in that message alone.
+      val entries = new InMemoryEntryStore
+      val documents = new InMemoryDocuments
+      documents.declare(Vector(digest -> terms("Weekly digest")))(using TestTx.fake)
+      val week = write(documents, digest, "Weekly digest", "week", "Deploys frozen until Friday.")
+      val script = calling("peek", "a.txt")
+      val turn = say(entries, "what is frozen?")
+      val output = new InMemoryDurable().run(turn.workflowId)(
+        followingBody(
+          entries,
+          documents,
+          Vector(week),
+          forgetting(documents, week, script),
+          succeeding
+        )
+      )
+      def isDoc(m: Message) = m match {
+        case Message.User(text) => text.startsWith("[doc]")
+        case _ => false
+      }
+      val earlier = script.requests.headOption.fold(Vector.empty[Message])(_.messages)
+      (
+        output.startsWith("replied:"),
+        earlier.filter(isDoc).size,
+        script.requests.lift(1).map(_.messages.take(earlier.size - 1))
+      ) ==> (true, 1, Some(earlier.filterNot(isDoc)))
+    }
+
+    test(
+      "the turn after one whose document was collected between its rounds carries its window as its last round sent it, the document left out"
+    ) {
+      val entries = new InMemoryEntryStore
+      val documents = new InMemoryDocuments
+      documents.declare(Vector(digest -> terms("Weekly digest")))(using TestTx.fake)
+      val week = write(documents, digest, "Weekly digest", "week", "Deploys frozen until Friday.")
+      val carrying = new Drawing {
+        def window(request: AssemblyRequest)(using Db^): Either[AssemblyError, Window] =
+          Right(Window(Vector.empty, Vector.empty, Vector.empty, Vector(week)))
+        override def assemble(request: AssemblyRequest, packing: grit.core.context.Packing)(using
+            Db^
+        ): Either[AssemblyError, Projection] =
+          if (request.carried == CarriedWindow.Empty) window(request).map(boundary)
+          else Right(Projection.Appended(Window(Vector.empty), Tokens.Zero))
+      }
+      val script = calling("peek", "a.txt")
+      val one = say(entries, "what is frozen?")
+      new InMemoryDurable().run(one.workflowId)(
+        turnBodyWith(
+          entries,
+          forgetting(documents, week, script),
+          carrying,
+          new InMemoryUsageLedger,
+          documents = documents,
+          tools = succeeding
+        )
+      )
+      val two = say(entries, "and now?")
+      val next = new RecordingProvider
+      val output = new InMemoryDurable().run(two.workflowId)(
+        turnBodyWith(
+          entries,
+          next,
+          carrying,
+          new InMemoryUsageLedger,
+          documents = documents,
+          tools = succeeding
+        )
+      )
+      val last = script.requests.lastOption.fold(Vector.empty[Message])(_.messages)
+      (
+        output.startsWith("replied:"),
+        windows(entries).collectFirst {
+          case (id, w) if id == Turn.windowId(two) => w.carry.map(_.after)
+        },
+        next.requests.headOption.map(_.messages.take(last.size)),
+        next.requests.headOption.exists(_.messages.exists {
+          case Message.User(text) => text.startsWith("[doc]")
+          case _ => false
+        })
+      ) ==> (true, Some(Some(Some(Turn.windowId(one)))), Some(last), false)
     }
   }
 }
