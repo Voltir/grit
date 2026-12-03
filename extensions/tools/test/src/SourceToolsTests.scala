@@ -1,5 +1,6 @@
 package grit.tools
 
+import grit.core.host.RelPath
 import grit.core.host.Sources
 import grit.core.host.Sources.Read
 
@@ -13,7 +14,17 @@ object SourceToolsTests extends TestSuite {
       .of(Sources.Scala, "`show` for a definition", "`uses` for every use")
       .fold(e => throw new java.lang.AssertionError(e), identity)
 
+  private def path(s: String): RelPath =
+    RelPath.of(s).fold(e => throw new java.lang.AssertionError(e), identity)
+
   val tests = Tests {
+    test("paged names what reads a source file, and nothing for another file") {
+      (scala.paged(path("a/B.scala")), scala.paged(path("README.md"))) ==> (
+        Some("Answered in fewer tokens by `show` for a definition."),
+        None
+      )
+    }
+
     test(
       "the line names what answers a read, and what a search, after the lead the readout counts"
     ) {

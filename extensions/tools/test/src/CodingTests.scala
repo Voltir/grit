@@ -20,11 +20,14 @@ import utest.*
 object CodingTests extends TestSuite {
 
   /** A host that notes each call and answers as scripted. A fake of stateful capabilities,
-    * so it may hold its log (STYLE rule 7).
+    * so it may hold its log (STYLE rule 7). `lines`, when given, is the line count of every file
+    * it reads, answered as `LocalWorkspace` answers a paged read of one; otherwise a read answers
+    * `text` with the hint `hint`, and `gone` is not found.
     */
   final class Scripted(
       edited: Either[EditError, Edited] = Right(Edited(Vector(3))),
-      ran: Either[HostError, Ran] = Right(Ran(0, Clipped.tail("ok\n", _ => None)))
+      ran: Either[HostError, Ran] = Right(Ran(0, Clipped.tail("ok\n", _ => None))),
+      lines: Option[Int] = None
   ) extends Workspace,
         Edits,
         Shell {
@@ -34,10 +37,23 @@ object CodingTests extends TestSuite {
 
     private def note(s: String): Unit = log = log :+ s
 
-    def read(path: RelPath, lines: Lines): Either[HostError, Clipped] = {
-      note(s"read ${RelPath.value(path)} ${lines.offset} ${lines.limit}")
-      if (RelPath.value(path) == "gone") Left(HostError.NotFound(path, None))
-      else Right(Clipped.head("text", _ => Some("hint")))
+    def read(path: RelPath, asked: Lines): Either[HostError, Clipped] = {
+      note(s"read ${RelPath.value(path)} ${asked.offset} ${asked.limit}")
+      lines match {
+        case Some(total) =>
+          val limit = asked.limit.getOrElse(total)
+          Right(
+            Clipped.head(
+              "text",
+              _ =>
+                Option.when(limit < total)(
+                  s"Showing lines 1-$limit of $total. Use offset=${limit + 1} to continue."
+                )
+            )
+          )
+        case None if RelPath.value(path) == "gone" => Left(HostError.NotFound(path, None))
+        case None => Right(Clipped.head("text", _ => Some("hint")))
+      }
     }
 
     def list(dir: RelPath, depth: Int): Either[HostError, Clipped] = {

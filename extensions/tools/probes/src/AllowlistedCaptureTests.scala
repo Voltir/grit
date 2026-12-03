@@ -26,7 +26,7 @@ object AllowlistedCaptureTests extends TestSuite {
   private def model(params: String, body: String): String =
     s"""def made(ws: Workspace^, e: Edits^, r: Allowlisted^$params): Either[SetRefusal, Toolbox[caps.CapSet^{ws, e, r}]] =
        |  Toolbox.of(
-       |    Coding.read(ws),
+       |    Coding.read(ws, None),
        |    Coding.edit(e),
        |    Hosted[Unit](
        |      ToolSpec(ToolName("run"), "d", Args.of(NamedTuple.Empty).map(_ => ())),

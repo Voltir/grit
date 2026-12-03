@@ -1115,6 +1115,48 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
+    test(
+      "a read of a source file that left lines out ends with the line naming its tools, unless it gave a limit, read the file whole, was of another file or had no source tools"
+    ) {
+      val runs = Allowlisted.over(new Noting(scripts), allowlist(2.minutes))
+      val scala = SourceTools
+        .of(Sources.Scala, "`show` for a definition", "`uses` for every use")
+        .toOption
+      def read(
+          path: String,
+          limit: Option[Int] = None,
+          total: Int = 2177,
+          sources: Option[SourceTools] = scala
+      ): Option[Outcome] = {
+        val args = limit match {
+          case Some(l) => ujson.Obj("path" -> path, "limit" -> l)
+          case None => ujson.Obj("path" -> path)
+        }
+        settle(
+          new CodingTests.Scripted(lines = Some(total)),
+          runs,
+          "read",
+          args,
+          sources = sources
+        ).toOption.map(_._2)
+      }
+      val note = "[Showing lines 1-200 of 2177. Use offset=201 to continue.]"
+      val line = "Answered in fewer tokens by `show` for a definition."
+      (
+        read("a/B.scala"),
+        read("a/B.scala", limit = Some(5)),
+        read("a/B.scala", total = 3),
+        read("README.md"),
+        read("a/B.scala", sources = None)
+      ) ==> (
+        Some(Outcome.Done(s"text\n\n$note\n[$line]")),
+        Some(Outcome.Done("text\n\n[Showing lines 1-5 of 2177. Use offset=6 to continue.]")),
+        Some(Outcome.Done("text")),
+        Some(Outcome.Done(s"text\n\n$note")),
+        Some(Outcome.Done(s"text\n\n$note"))
+      )
+    }
+
     test("run's description lists every command the allowlist permits, and how long it waits") {
       val run = described("run")
       assert(

@@ -1,7 +1,7 @@
 package grit.tools
 
 import grit.core.classify.Ask
-import grit.core.host.Sources
+import grit.core.host.{RelPath, Sources}
 
 /** The tools that read `sources` by name, which an allowlisted `run` names on the line it
   * answers a shell read of those files with ([[Coding.allowlisted]]): `reading` for a read of a
@@ -16,6 +16,12 @@ final case class SourceTools private (sources: Sources, reading: String, searchi
     case Sources.Read.Reading => s"${Sources.Lead}$reading."
     case Sources.Read.Searching => s"${Sources.Lead}$searching."
   }
+
+  /** What a `read` of `path` that left lines out ends with: [[line]] of a reading. `None` when
+    * `path` is not of `sources`.
+    */
+  def paged(path: RelPath): Option[String] =
+    Option.when(sources.holds(path))(line(Sources.Read.Reading))
 
   /** Whether `command` looks up these sources' code by name, as the machine guard's classifier
     * is asked it of a command it let start ([[MachineGuard.ask]]).

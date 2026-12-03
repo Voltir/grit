@@ -92,7 +92,7 @@ object Coding {
 
   /** `read`, `list` and `search`; `Left` names a tool that cannot be offered with the others. */
   def readOnly(ws: Workspace^): Either[SetRefusal, Toolbox[caps.CapSet^{ws}]] =
-    Toolbox.of(read(ws), list(ws), search(ws))
+    Toolbox.of(read(ws, None), list(ws), search(ws))
 
   /** Every tool: `read`, `list`, `search`, `write`, `edit` and `run`; `Left` names a tool
     * that cannot be offered with the others.
@@ -102,7 +102,7 @@ object Coding {
       edits: Edits^,
       shell: Shell^
   ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, shell}]] =
-    Toolbox.of(read(ws), list(ws), search(ws), write(edits), edit(edits), run(shell))
+    Toolbox.of(read(ws, None), list(ws), search(ws), write(edits), edit(edits), run(shell))
 
   /** `read`, `list`, `search`, `write`, `edit`, `run`, `tail` and `stop` as an allowlist offers
     * them, in that order: described, never run; an edge runs them ([[allowlisted]]). None asks
@@ -152,7 +152,7 @@ object Coding {
       clock: Clock^
   ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, runs, guard, refusals, tree, clock}]] =
     Toolbox.of(
-      read(ws),
+      read(ws, sources),
       list(ws),
       search(ws),
       writing(freeWrite, edits),
@@ -195,12 +195,26 @@ object Coding {
       Believed.At(Integrity.Member)
     ).logging((a, _, _) => Some(Unrecorded.read(Event.Shape.Path, RelPath.value(a.path))))
 
-  def read(ws: Workspace^): Tool[ReadArgs]^{ws} =
+  /** `read` over `ws`. A read that gave no `limit` and left lines out ends with `sources`'
+    * [[SourceTools.paged]], in brackets on its own line after the workspace's note.
+    */
+  def read(ws: Workspace^, sources: Option[SourceTools]): Tool[ReadArgs]^{ws} =
     readHosted.over(a =>
       outcome(ws.read(a.path, Lines.of(a.offset.getOrElse(1), Some(a.limit.getOrElse(ReadPage)))))(
-        c => c.show
+        c => c.show + sourceNote(a, c, sources).fold("")(line => s"\n[$line]")
       )
     )
+
+  /** What a read that gave no `limit` and left lines out, of one of `sources`' files, says after
+    * the workspace's note: [[SourceTools.paged]].
+    */
+  private def sourceNote(
+      a: ReadArgs,
+      read: Clipped,
+      sources: Option[SourceTools]
+  ): Option[String] =
+    if (a.limit.nonEmpty || !read.hint.exists(_.startsWith("Showing "))) None
+    else sources.flatMap(_.paged(a.path))
 
   /** `list` as the engine offers it: an edge runs it ([[list]]). */
   lazy val listHosted: Hosted[ListArgs] =
