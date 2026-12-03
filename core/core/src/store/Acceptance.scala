@@ -18,10 +18,13 @@ enum Acceptance extends caps.Pure {
 object Acceptance {
 
   /** How long a run's check runs as each of its turns ends before it is stopped and `Failed`
-    * with no exit: [[grit.core.host.Shell.Longest]], less 2 minutes kept for git's reads, so
-    * grit's call that runs it is answered within its wait (`grit.act.phase.Calling.RunWithin`).
+    * with no exit: [[grit.core.host.Shell.Longest]], less 2 minutes kept for git's reads and
+    * [[grit.core.host.Shutdown.Longest]] kept for the shutdown `branch_state` runs once a copy
+    * is read, so grit's call that runs it is answered within its wait
+    * (`grit.act.phase.Calling.RunWithin`).
     */
-  val Longest: FiniteDuration = grit.core.host.Shell.Longest - 2.minutes
+  val Longest: FiniteDuration =
+    grit.core.host.Shell.Longest - 2.minutes - grit.core.host.Shutdown.Longest
 
   /** 300: the most characters [[unrun]] keeps of why a check did not run, at most 1 KB of
     * UTF-8 with its `…`.

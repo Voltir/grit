@@ -148,7 +148,8 @@ final class LocalTools(
     * the copy left uncommitted committed first ([[WorkingCopies.committed]]), its diff against
     * origin's default branch, and the check `request` names run as any allowlisted command is,
     * judged by the copy's machine guard at the request's classification. A commit that fails
-    * leaves the diff read as the copy stands.
+    * leaves the diff read as the copy stands. The copy's builds are stopped once the answer is
+    * read, whatever it is ([[WorkingCopies.stopped]]), and the answer is not changed by it.
     */
   private def branchAt(
       kept: WorkingCopies^,
@@ -156,17 +157,19 @@ final class LocalTools(
       work: WorkName,
       request: ToolRequest
   ): Outcome =
-    BranchRequest
-      .checkOf(request.arguments)
-      .fold(
-        why => Outcome.Failed(s"The branch's check does not read: $why; nothing ran."),
-        check => {
-          val _ = kept.committed(work, request.slot.turn.turnSeq)
-          val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
-          val accepted = check.map(acceptance(copy, _, request.classification))
-          BranchRequest.answer(BranchState(work, diff, accepted))
-        }
-      )
+    try
+      BranchRequest
+        .checkOf(request.arguments)
+        .fold(
+          why => Outcome.Failed(s"The branch's check does not read: $why; nothing ran."),
+          check => {
+            val _ = kept.committed(work, request.slot.turn.turnSeq)
+            val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
+            val accepted = check.map(acceptance(copy, _, request.classification))
+            BranchRequest.answer(BranchState(work, diff, accepted))
+          }
+        )
+    finally kept.stopped(work)
 
   /** `check` run in `copy` as an allowlisted `run` starts a command: only what its allowlist
     * permits and its machine guard clears at `at`, given [[Acceptance.Longest]].

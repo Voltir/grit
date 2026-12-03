@@ -8,7 +8,7 @@ import scala.concurrent.duration.DurationInt
 import grit.core.agent.BranchState
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{BranchRequest, Edges, Permit, Registration, ToolRequest}
-import grit.core.host.{Allowlist, Argv, HostError}
+import grit.core.host.{Allowlist, Argv, HostError, Shutdown}
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
 import grit.core.place.{Directory, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{TestSecrets, Variable}
@@ -200,6 +200,55 @@ object LocalToolsTests extends TestSuite {
     }
 
   private def argv(words: String*): Argv = right(Argv.of(words.head, words.tail*))
+
+  /** The shutdown that runs `command` with `sh -c`, in whatever copy it is run in. */
+  private def shutdownOf(command: String): Shutdown = Shutdown(argv("sh", "-c", command), None)
+
+  /** `body` over `run`'s copy held in a fresh repository whose clone declares `shutdown`. */
+  private def inCopyStopping[A](shutdown: Shutdown)(run: WorkName)(
+      body: (LocalTools^, GitFixture.Repo^, Path) => A
+  ): A =
+    GitFixture.inRepository { repo =>
+      val copies = new WorkingCopies(
+        GitFixture.repository,
+        repo.source,
+        repo.root,
+        repo.processes,
+        repo.inCopies,
+        Clock.system(),
+        None,
+        _ => (),
+        WorkingCopies.Leftovers.Kept,
+        Some(shutdown)
+      )
+      offering(writing, Some(copies)) { tools =>
+        right(copies.held(run)(copy => body(tools, repo, copy)).left.map(_.message))
+      }
+    }
+
+  /** Whether `pid` is a live process, waited for up to 5 seconds to say no. */
+  private def alive(pid: Long): Boolean = {
+    def live: Boolean = {
+      val handle = ProcessHandle.of(pid)
+      handle.isPresent && handle.get().isAlive
+    }
+    val until = System.nanoTime() + 5000000000L
+    while (live && System.nanoTime() < until) Thread.sleep(50)
+    live
+  }
+
+  /** The pid `pidFile` comes to hold, waited for up to 5 seconds. */
+  private def waitedFor(pidFile: Path): Long = {
+    val until = System.nanoTime() + 5000000000L
+    def read: Option[Long] =
+      if (Files.exists(pidFile)) Files.readString(pidFile).trim.toLongOption else None
+    var pid = read
+    while (pid.isEmpty && System.nanoTime() < until) {
+      Thread.sleep(50)
+      pid = read
+    }
+    pid.getOrElse(throw new java.lang.AssertionError(s"no pid written to $pidFile"))
+  }
 
   private def made(text: String): ujson.Value =
     ujson.Obj("path" -> "made.txt", "content" -> text)
@@ -490,6 +539,37 @@ object LocalToolsTests extends TestSuite {
           )
         }
       } ==> Right((Some((CheckoutState.StatLines, Vector.empty)), true, true))
+    }
+
+    test(
+      "branch_state stops the builds its copy left running: a process setsid'd there is gone once it is answered"
+    ) {
+      val place = Files.createTempDirectory("grit-shutdown")
+      val pidFile = place.resolve("pid")
+      val w = GitFixture.work("w-stopped")
+      val shutdown = shutdownOf("kill -9 $(cat " + pidFile + ")")
+      inCopyStopping(shutdown)(w) { (tools, _, copy) =>
+        val _ = new ProcessBuilder(
+          "sh",
+          "-c",
+          "setsid -f sh -c 'echo $$ > " + pidFile + "; exec sleep 300'"
+        ).directory(copy.toFile).start()
+        val daemon = waitedFor(pidFile)
+        val answered = branchOf(tools, w, None)
+        (answered.isRight, alive(daemon)) ==> (true, false)
+      }
+    }
+
+    test("a shutdown that fails leaves the branch state as it is") {
+      val w = GitFixture.work("w-failing")
+      val record = Files.createTempFile("grit-shutdown", ".txt")
+      val without = inCopy(w) { (tools, _, _) => branchOf(tools, w, None) }
+      val failing = inCopyStopping(shutdownOf("echo stopped >> " + record + "; exit 7"))(w) {
+        (tools, _, _) =>
+          // Read inside the hold: the shutdown is the one branch_state ran, not the hold's end.
+          (branchOf(tools, w, None), Files.readString(record).trim)
+      }
+      (failing._1.isRight, failing._1, failing._2) ==> (true, without, "stopped")
     }
 
     test("tools once closed run nothing") {
