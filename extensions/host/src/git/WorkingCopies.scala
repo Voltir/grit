@@ -429,9 +429,7 @@ final class WorkingCopies(
         case _ => Right(pruned())
       }
 
-  /** At this instance's first call, and its first after [[SweepEvery]] since its last sweep, the
-    * sweep its doc names.
-    */
+  /** Runs at most once per [[SweepEvery]]. */
   private def sweep(): Unit = {
     val now = clock.now().toEpochMilli
     val last = lastSwept.get()
