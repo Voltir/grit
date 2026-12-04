@@ -46,8 +46,18 @@ object CommandsTests extends TestSuite {
         Commands.of(commit, Vector.empty).map(_.last),
         Commands.of(status, Vector(commit)).map(_.last),
         Commands.of(argv("git", "-C", "sub", "commit", "-m", "x"), Vector.empty).isRight,
-        Commands.of(status, Vector(argv("git", "log", "--commit"), status)).isRight
-      ) ==> (Right(commit), Right(commit), true, true)
+        Commands.of(status, Vector(argv("git", "log", "--commit"), status)).isRight,
+        Commands.of(argv("git", "-C", "sub", "commit", "-m", "x"), Vector(status))
+      ) ==> (
+        Right(commit),
+        Right(commit),
+        true,
+        true,
+        Left(
+          "`git commit` may only be the last command, and `git -C sub commit -m x` comes " +
+            "before `git status`."
+        )
+      )
     }
   }
 }

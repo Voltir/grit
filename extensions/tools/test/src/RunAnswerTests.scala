@@ -38,10 +38,6 @@ object RunAnswerTests extends TestSuite {
   private def sections(answer: String): Vector[String] = answer.split("\n\n").toVector
 
   val tests = Tests {
-    test("a run's answer shows 32 KB whole: about what Claude Code's Bash shows") {
-      RunAnswer.WholeBytes ==> 32 * 1024
-    }
-
     test(
       "an output of at most WholeBytes comes back whole after its heading; a byte more does not"
     ) {

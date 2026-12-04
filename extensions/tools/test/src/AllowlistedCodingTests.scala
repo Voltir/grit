@@ -137,8 +137,8 @@ object AllowlistedCodingTests extends TestSuite {
     }
   }
 
-  /** Runs that move `clock` on by `each` at every command they start and see end: as if each
-    * took `each` long.
+  /** Runs that move `clock` on by `each` at every command they start: as if each took `each`
+    * long.
     */
   private final class Lasting(runs: Runs^, clock: grit.core.clock.Clock^, each: FiniteDuration)
       extends Runs {
@@ -460,10 +460,12 @@ object AllowlistedCodingTests extends TestSuite {
         "args" -> ujson.Arr("commit", "-m", "x"),
         "then" -> ujson.Arr(ujson.Obj("program" -> "git", "args" -> ujson.Arr("status")))
       )
-      settle(host, runs, "run", chained).left.map(
-        _.contains("`git commit` may only be the last")
-      ) ==>
-        Left(true)
+      settle(host, runs, "run", chained) ==> Left(
+        "The call to `run` was not run: `git commit` may only be the last command, and " +
+          "`git commit -m x` comes before `git status`. You sent: " +
+          // The JSON the model sent, as the call echoes it.
+          """{"program":"git","args":["commit","-m","x"],"then":[{"program":"git","args":["status"]}]}"""
+      )
     }
 
     test("a call without then answers as one command did") {
@@ -504,11 +506,16 @@ object AllowlistedCodingTests extends TestSuite {
     }
 
     test("a sequence's answer shows each command's output within its share of WholeBytes") {
-      val lines = (RunAnswer.WholeBytes * 3) / (4 * 27)
-      val big = (1 to lines).map(n => f"line $n%04d went as it should").mkString("", "\n", "\n")
+      // An output about `percent` of WholeBytes: lines of 27 bytes, each with its newline.
+      def sized(percent: Int): String = {
+        val lines = (RunAnswer.WholeBytes * percent) / (100 * 28)
+        (1 to lines).map(n => f"line $n%04d went as it should").mkString("", "\n", "\n")
+      }
+      val under = sized(45)
+      val over = sized(55)
       val written = scripts ++ Map(
-        argv("./mill", "log") -> ScriptedRuns.Script(big, "", Some(Duration.Zero), 0),
-        argv("scripts/check", "grit.tools") -> ScriptedRuns.Script(big, "", Some(Duration.Zero), 0)
+        argv("./mill", "log") -> ScriptedRuns.Script(under, "", Some(Duration.Zero), 0),
+        argv("scripts/check", "grit.tools") -> ScriptedRuns.Script(over, "", Some(Duration.Zero), 0)
       )
       def answer(args: ujson.Value): String = {
         val runs = Allowlisted.over(new Noting(written), allowlist(2.minutes))
@@ -517,7 +524,9 @@ object AllowlistedCodingTests extends TestSuite {
           case other => throw new java.lang.AssertionError(other.toString)
         }
       }
-      val one = answer(ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("log")))
+      // One command may show 0.55 of WholeBytes whole; in a pair, each holds half of it: 0.45 is
+      // shown whole, 0.55 is cut and named by its file.
+      val one = answer(ujson.Obj("program" -> "scripts/check", "args" -> ujson.Arr("grit.tools")))
       val two = answer(
         ujson.Obj(
           "program" -> "./mill",
@@ -528,11 +537,13 @@ object AllowlistedCodingTests extends TestSuite {
         )
       )
       (
+        one.contains(over),
         one.linesIterator.exists(_.contains("too long to show whole")),
+        two.contains(under),
         two.linesIterator.count(_.contains("too long to show whole")),
-        two.contains(s".grit/runs/${nth(1)}.out"),
-        two.contains(s".grit/runs/${nth(2)}.out")
-      ) ==> (false, 2, true, true)
+        two.contains(s".grit/runs/${nth(2)}.out"),
+        two.contains(s".grit/runs/${nth(1)}.out")
+      ) ==> (true, false, true, 1, true, false)
     }
 
     test("write and edit run unasked") {
