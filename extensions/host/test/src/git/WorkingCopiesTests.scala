@@ -6,7 +6,7 @@ import java.time.Instant
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.SetClock
-import grit.core.host.{Argv, HostError, Shutdown}
+import grit.core.host.{HostError, Shutdown}
 import grit.host.git.GitFixture.*
 
 import utest.*
@@ -187,14 +187,6 @@ object WorkingCopiesTests extends TestSuite {
   /** A shutdown that appends the name of the copy it runs in to `record`, exiting `exit`. */
   private def recording(record: Path, exit: Int = 0): Shutdown =
     shutdownOf(s"basename \"$$(pwd -P)\" >> $record; exit $exit")
-
-  /** The shutdown that runs `command` with `sh -c`, whatever the copy holds. */
-  private def shutdownOf(command: String): Shutdown = {
-    val argv = Argv
-      .of("sh", "-c", command)
-      .fold(why => throw new java.lang.AssertionError(why), identity)
-    Shutdown(argv, None)
-  }
 
   /** What the shutdowns given `record` said of the copies they ran in, in order. */
   private def recorded(record: Path): Vector[String] =
@@ -742,14 +734,21 @@ object WorkingCopiesTests extends TestSuite {
     ) {
       inRepository { repo =>
         val remote = new FakeRemoteRepository(repo.origin.toString)
-        remote.answers.set(0)
         val clock = new SetClock(start)
-        val _ = branched(repo, "merged", 1)
+        val tip = branched(repo, "merged", 1)
         val _ = made(over(repo, clock), "merged")
+        val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        // Its pull request is merged at its tip, so only the question left unanswered keeps it.
+        remote.answers.set(0)
         clock.at = start.plusMillis(WorkingCopies.Abandoned.toMillis).plusSeconds(60)
         val _ = made(swept(repo, remote, clock), "next")
-        (present(repo), hasBranch(repo, repo.source, "grit/merged")) ==>
-          (Vector("merged", "next"), true)
+        (
+          present(repo),
+          hasBranch(repo, repo.source, "grit/merged"),
+          remote.asked.contains("grit/merged")
+        ) ==> (Vector("merged", "next"), true, true)
       }
     }
 
@@ -844,9 +843,16 @@ object WorkingCopiesTests extends TestSuite {
           copies.removed(work("fix-a")),
           Files.exists(done),
           recorded(record),
-          noted.size,
-          noted.forall(_.startsWith(s"[main] stopping the builds in $done failed: "))
-        ) ==> (WorkingCopies.Removed.Gone, false, Vector("fix-a"), 1, true)
+          noted.toVector
+        ) ==> (
+          WorkingCopies.Removed.Gone,
+          false,
+          Vector("fix-a"),
+          Vector(
+            s"[main] stopping the builds in $done failed: " +
+              s"`sh -c 'basename \"$$(pwd -P)\" >> $record; exit 3'` exited 3: "
+          )
+        )
       }
     }
     test(
@@ -1437,11 +1443,7 @@ object WorkingCopiesTests extends TestSuite {
         val _ = swept(repo, remote, new SetClock(start)).opened(work("a"))
         val first = remote.asked.asScala.toVector
         val _ = swept(repo, remote, new SetClock(start)).opened(work("b"))
-        (first.size, remote.asked.asScala.toSet, names.toSet) ==> (
-          WorkingCopies.SweepAsks,
-          names.toSet,
-          names.toSet
-        )
+        (first.size, remote.asked.asScala.toSet) ==> (WorkingCopies.SweepAsks, names.toSet)
       }
     }
   }

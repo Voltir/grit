@@ -5,7 +5,16 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
 
-import grit.core.host.{Argv, Handing, HostError, Processes, Ran, RelPath, RemoteRepository}
+import grit.core.host.{
+  Argv,
+  Handing,
+  HostError,
+  Processes,
+  Ran,
+  RelPath,
+  RemoteRepository,
+  Shutdown
+}
 import grit.core.place.{Repository, WorkName}
 import grit.core.secret.{Secret, TestSecrets, Variable}
 import grit.host.checkout.{LocalProcesses, LocalTree, Redaction}
@@ -178,6 +187,14 @@ object GitFixture {
       by,
       secret
     )
+
+  /** The shutdown that runs `command` with `sh -c`, in whatever copy it is run in. */
+  def shutdownOf(command: String): Shutdown = {
+    val argv = Argv
+      .of("sh", "-c", command)
+      .fold(why => throw new java.lang.AssertionError(why), identity)
+    Shutdown(argv, None)
+  }
 
   /** Whether `in` has the local branch `branch`. */
   def hasBranch(repo: Repo^, in: Path, branch: String): Boolean = {
