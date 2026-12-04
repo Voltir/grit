@@ -21,9 +21,15 @@
 #
 # The stock bootstrap is scripts/mill-bootstrap, unchanged, so a Mill upgrade replaces that
 # file alone.
+#
+# MALLOC_ARENA_MAX=2: glibc gives a process up to 8 malloc arenas per core (256 here) and keeps
+# what each one freed, so a compile worker's resident memory ran about 900 MB past what the JVM
+# accounts for (NMT); with two, about 240 MB, at the same speed. The daemon inherits it from this
+# environment when it starts, and the compile worker and test JVMs from the daemon and this client.
 boot="$(dirname "$0")/scripts/mill-bootstrap"
 export MILL_MAIN_CLI="${MILL_MAIN_CLI:-$0}"
 export MILL_SERVER_TIMEOUT_MILLIS="${MILL_SERVER_TIMEOUT_MILLIS:-600000}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 for a in "$@"; do
   case "$a" in -i | --interactive | --no-daemon | --no-server | -[!-]*i*) ;; *) continue ;; esac
   pid=$(cat "${MILL_OUTPUT_DIR:-out}/mill-daemon/processId" 2>/dev/null) || break

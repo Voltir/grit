@@ -52,15 +52,35 @@ trait GritModule extends ScalaModule {
    * uses objectFieldOffset, so the warning is spurious and not ours to fix. */
   def forkArgs = Seq("--sun-misc-unsafe-memory-access=allow")
 
+  /* The compile worker's JVM flags, so that one checkout's build fits in about 12 GB beside
+   * three others (the spike's FINDINGS.md has the measurements). Unset, the worker's heap may
+   * grow to a quarter of the machine's memory and keeps it. Mill 1.3.1 starts a Scala module's
+   * compile worker with the `-J` flags of `javacOptions`, stripped of the `-J`, and ignores
+   * `jvmOptions` there (ScalaModule.compileTask). Every module and its tests must pass the same
+   * flags: the worker is shared by key (javaHome, flags), so a module with others starts a
+   * second worker.
+   *   -Xmx5g: a clean `__.compile` peaks at 4-4.4 GB live; at 4 GB it sometimes falls to a
+   *     full GC and runs a third longer, at 5 GB as fast as uncapped.
+   *   UseCompactObjectHeaders: 8-byte object headers (JEP 519, product since JDK 25).
+   *   G1PeriodicGCInterval: an idle worker collects and returns heap to the OS (JEP 346);
+   *     otherwise it keeps its peak until the daemon exits. */
+  def javacOptions = Seq(
+    "-J-Xmx5g",
+    "-J-XX:+UseCompactObjectHeaders",
+    "-J-XX:G1PeriodicGCInterval=30000"
+  )
+
   /* The JDK every module compiles, tests and runs on, fetched by Mill through coursier's JVM
    * index on first use: Temurin 26.0.1+8. The scripts ask Mill for it (`javaHome`), so nothing
    * else names a JDK. The index is Mill's default, which Mill's version pins; a new jvmId is
    * checked in it (io.get-coursier.jvm.indices) first. */
   def jvmId = "temurin:26.0.1"
 
-  /* Every module's tests: utest, forked with the module's own JVM flags. */
+  /* Every module's tests: utest, forked with the module's own JVM flags and a heap cap. Mill
+   * forks up to `--jobs` test JVMs at once (one per core by default), and each, uncapped,
+   * grows its heap far past the 50-180 MB a unit or probe suite keeps live. */
   trait GritTests extends ScalaTests {
-    def forkArgs = Task { GritModule.this.forkArgs() }
+    def forkArgs = Task { GritModule.this.forkArgs() ++ Seq("-Xmx512m") }
     def testFramework = "utest.runner.Framework"
     def mvnDeps = Seq(mvn"com.lihaoyi::utest:0.9.5")
 
