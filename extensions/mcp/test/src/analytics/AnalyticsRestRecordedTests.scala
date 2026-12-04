@@ -13,4 +13,5 @@ object AnalyticsRestRecordedTests extends AnalyticsRestContract {
 
   protected def rest: AnalyticsRest^ = fake.rest(Clock.system())
   protected def opened: Opened = AnalyticsFixtures.opened
+  protected def property: Property = AnalyticsFixtures.site
 }

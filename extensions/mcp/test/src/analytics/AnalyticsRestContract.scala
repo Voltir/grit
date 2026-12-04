@@ -15,6 +15,9 @@ trait AnalyticsRestContract extends TestSuite {
   /** A web property, opened, offering at least the web menu and `itemName`. */
   protected def opened: Opened
 
+  /** The web property `opened` declares. */
+  protected def property: Property
+
   private def report(
       dimensions: Vector[String],
       metrics: Vector[String],
@@ -51,6 +54,18 @@ trait AnalyticsRestContract extends TestSuite {
     test("a report that matched any row totals each metric asked") {
       val read = report(Vector("pagePath"), Vector("screenPageViews", "activeUsers"), 3)
       read.map(r => if (r.rows.isEmpty) 2 else r.totals.size) ==> Right(2)
+    }
+
+    test("a web property opens as declared, offering the web menu's names") {
+      rest
+        .open(property)
+        .map(o =>
+          (
+            o.property,
+            property.dimensions.map(_.field).filterNot(o.dimensions),
+            property.metrics.map(_.field).filterNot(o.metrics)
+          )
+        ) ==> Right((property, Vector.empty, Vector.empty))
     }
 
     test("an item's name with a session count is refused as asked") {

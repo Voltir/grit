@@ -15,8 +15,9 @@ It also holds the server's side of that wire, both eras of it (below, "Serving")
 request a client posted and writing its answer, pure, for an edge that serves grit's own tools
 over MCP; nothing here listens or runs a tool.
 
-It also holds two clients that are not MCP's: Drive's REST API, until Drive's MCP server serves a
-service account (`drive`, below), and Search Console's (`searchconsole`), each sent through what
+It also holds three clients that are not MCP's: Drive's REST API, until Drive's MCP server serves a
+service account (`drive`, below), Search Console's (`searchconsole`) and the GA4 Data API
+(`analytics`), each sent through what
 Google's REST APIs share (`google`) with `client`'s credentials.
 
 In dependency order:
@@ -108,6 +109,14 @@ In dependency order:
   declares at the service's place. A deployment serves it by `ConsoleEdge.serving` with a
   `Credential.serviceAccount` made for `ConsoleRest.ReadOnly` alone, so its token reads nothing
   else, and declares that cap (the reference deployment's is member; `ServedEdges.console`). Imports `google` and `client`; nothing else in mcp imports it.
+- **`analytics`**: a GA4 property's reports over the Analytics Data API, read-only. A deployment
+  declares each `Property` it reads, with the dimensions and metrics that mean something on it
+  (`Properties.web` is an ordinary web property's). `AnalyticsRest.open` reads a property's
+  metadata, refusing it when it lacks a declared name, and learns its reporting zone from one
+  report of a row, since the metadata does not say it; `report` runs an `Asked`, which holds only
+  names that opened property offers. A `Report`'s values are Google's strings, its totals over
+  every row matched, and its `Flag`s say when rows were withheld, sampled or rolled into
+  "(other)". Imports `google` and `client`; nothing else in mcp imports it.
 - **`edge`**: `McpEdge`, the `ServedEdge` a deployment declares: it registers the service place,
   advertises there (with the instructions the deployment declared for the place, if any, as its
   Place layer), and runs each request by calling its server. A tool whose schema declares `to`

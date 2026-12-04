@@ -1,9 +1,9 @@
 package grit.mcp.analytics
 
-import java.time.LocalDate
+import java.time.{LocalDate, ZoneId}
 
 import grit.core.clock.Clock
-import grit.mcp.analytics.AnalyticsFixtures.{dimension, metric, opened, span, week}
+import grit.mcp.analytics.AnalyticsFixtures.{dimension, metric, opened, site, span, week}
 import grit.mcp.analytics.DateSpan.Day
 import grit.mcp.google.GoogleFailure
 
@@ -236,6 +236,81 @@ object AnalyticsRestRequestTests extends TestSuite {
         )
         read(fake)
       } ==> Left(AnalyticsError.Google(GoogleFailure.Hidden))
+    }
+
+    test("a property opens offering its metadata's names, at the zone its one-row report names") {
+      withFake(_.rest(Clock.system()).open(site)) ==> Right(
+        Opened(
+          site,
+          Set(
+            "date",
+            "pagePath",
+            "pageTitle",
+            "sessionSourceMedium",
+            "country",
+            "deviceCategory",
+            "itemName",
+            "customEvent:crawler"
+          ).map(dimension),
+          Set("screenPageViews", "activeUsers", "sessions", "engagementRate", "eventCount")
+            .map(metric),
+          ZoneId.of("America/New_York")
+        )
+      )
+    }
+
+    test("opening reads the metadata, then one row of yesterday's events") {
+      val (paths, bodies) = withFake { fake =>
+        fake.rest(Clock.system()).open(site)
+        (fake.paths, fake.reports)
+      }
+      (paths, bodies) ==> (
+        Vector("properties/1234/metadata", "properties/1234:runReport"),
+        Vector(
+          ujson.Obj(
+            "metrics" -> ujson.Arr(ujson.Obj("name" -> "eventCount")),
+            "dateRanges" -> ujson.Arr(
+              ujson.Obj("startDate" -> "yesterday", "endDate" -> "yesterday")
+            ),
+            "limit" -> "1"
+          )
+        )
+      )
+    }
+
+    test("a declared name the metadata lacks is Lacking, and no report is run") {
+      val declared = site.copy(
+        dimensions = site.dimensions :+ Meant(dimension("customEvent:missing"), "never registered"),
+        metrics = site.metrics :+ Meant(metric("fooCount"), "never registered")
+      )
+      withFake { fake =>
+        (fake.rest(Clock.system()).open(declared), fake.paths)
+      } ==> (
+        Left(
+          AnalyticsError
+            .Lacking(Vector(dimension("customEvent:missing")), Vector(metric("fooCount")))
+        ),
+        Vector("properties/1234/metadata")
+      )
+    }
+
+    test("a report naming no zone, or one no zone is, is malformed") {
+      Vector(
+        """{"metadata":{}}""",
+        """{"metadata":{"timeZone":"Mars/Olympus_Mons"}}"""
+      ).map(body =>
+        withFake { fake =>
+          fake.answeringReports(200, body)
+          fake.rest(Clock.system()).open(site)
+        }
+      ) ==> Vector(
+        Left(AnalyticsError.Google(GoogleFailure.Malformed("the report named no time zone"))),
+        Left(
+          AnalyticsError.Google(
+            GoogleFailure.Malformed("the report's time zone, Mars/Olympus_Mons, is not one")
+          )
+        )
+      )
     }
   }
 }

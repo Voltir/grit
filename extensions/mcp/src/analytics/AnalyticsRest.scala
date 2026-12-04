@@ -1,6 +1,7 @@
 package grit.mcp.analytics
 
 import java.net.URI
+import java.time.ZoneId
 
 import grit.core.clock.Clock
 import grit.mcp.client.Authorizer
@@ -10,6 +11,33 @@ import grit.mcp.google.{GoogleFailure, GoogleRequest, GoogleRest}
 final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
 
   private val google = new GoogleRest[AnalyticsError](authorizer, clock, AnalyticsRest.refined)
+
+  /** `property` opened: its metadata read, then its zone, by one report of a row.
+    * [[AnalyticsError.Lacking]] when it declares a name its metadata lacks.
+    */
+  def open(property: Property): Either[AnalyticsError, Opened] =
+    for {
+      metadata <- failed(
+        google.json(
+          GoogleRequest(
+            AnalyticsRest.Name,
+            api,
+            s"properties/${PropertyId.value(property.id)}/metadata"
+          )
+        )
+      )
+      offered <- AnalyticsRest.offeredOf(metadata)
+      (dimensions, metrics) = offered
+      lackedDimensions = property.dimensions.map(_.field).filterNot(dimensions)
+      lackedMetrics = property.metrics.map(_.field).filterNot(metrics)
+      _ <- Either.cond(
+        lackedDimensions.isEmpty && lackedMetrics.isEmpty,
+        (),
+        AnalyticsError.Lacking(lackedDimensions, lackedMetrics)
+      )
+      zoned <- run(property.id, AnalyticsRest.Zoned)
+      zone <- AnalyticsRest.zoneOf(zoned)
+    } yield Opened(property, dimensions, metrics, zone)
 
   /** The report `asked`, with totals. */
   def report(asked: Asked): Either[AnalyticsError, Report] =
@@ -52,6 +80,36 @@ object AnalyticsRest {
   /** Analytics' own reading of a refusal, before the table its APIs share. */
   private val refined: (Int, Vector[String]) -> Option[AnalyticsError] = (status, reasons) =>
     Option.when(status == 400)(AnalyticsError.Refused(reasons))
+
+  /** The report that learns a property's zone, which its metadata does not say: one row of
+    * yesterday's events.
+    */
+  private val Zoned: ujson.Obj = ujson.Obj(
+    "metrics" -> ujson.Arr(ujson.Obj("name" -> "eventCount")),
+    "dateRanges" -> ujson.Arr(ujson.Obj("startDate" -> "yesterday", "endDate" -> "yesterday")),
+    "limit" -> "1"
+  )
+
+  /** The dimensions and metrics a property's metadata offers, by their API names. */
+  private def offeredOf(v: ujson.Value): Either[AnalyticsError, (Set[Dimension], Set[Metric])] =
+    for {
+      dimensionNames <- strings(v, "dimensions", "apiName")
+      dimensions <- named(dimensionNames, Dimension.of)
+      metricNames <- strings(v, "metrics", "apiName")
+      metrics <- named(metricNames, Metric.of)
+    } yield (dimensions.toSet, metrics.toSet)
+
+  /** The reporting zone a report's metadata names. */
+  private def zoneOf(v: ujson.Value): Either[AnalyticsError, ZoneId] =
+    field(v, "metadata").flatMap(field(_, "timeZone")) match {
+      case None => Left(malformed("the report named no time zone"))
+      case Some(z) =>
+        z.strOpt
+          .flatMap(s => scala.util.Try(ZoneId.of(s)).toOption)
+          .toRight(
+            malformed(s"the report's time zone, ${z.strOpt.getOrElse(z.toString)}, is not one")
+          )
+    }
 
   /** An answer of a shape this reader does not read: `why`. */
   private def malformed(why: String): AnalyticsError =

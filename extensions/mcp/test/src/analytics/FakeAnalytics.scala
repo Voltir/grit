@@ -8,8 +8,10 @@ import grit.mcp.google.FakeGoogleServer
 /** The GA4 Data API over a [[FakeGoogleServer]], for the property [[FakeAnalytics.Id]], as its
   * reference says it answers:
   *
+  *   - its metadata with `metadata`: the web menu, `itemName` and `customEvent:crawler`;
   *   - a report of `pagePath` by `screenPageViews` and `activeUsers` with `report-by-page`'s rows,
   *     cut to its `limit`, its totals and `rowCount` as written;
+  *   - a report of `eventCount` alone with `report-zone`, at New York;
   *   - any other report, 400 `INVALID_ARGUMENT`, as Google answers names it finds incompatible.
   *
   * Filters, orders and dates are carried, not applied: a request's body is what a test reads of
@@ -17,6 +19,7 @@ import grit.mcp.google.FakeGoogleServer
   */
 final class FakeAnalytics private (google: FakeGoogleServer) {
 
+  google.answering(FakeAnalytics.metadataPath, 200, FakeAnalytics.text("metadata"))
   google.responding(FakeAnalytics.reportPath)(r => FakeAnalytics.reported(ujson.read(r.body)))
 
   /** A reader over this fake, reading `clock`. */
@@ -47,6 +50,9 @@ object FakeAnalytics {
   /** The path a report of [[Id]] is sent to, as Google takes it. */
   val reportPath: String = s"properties/$Id:runReport"
 
+  /** The path [[Id]]'s metadata is read from. */
+  val metadataPath: String = s"properties/$Id/metadata"
+
   /** `analytics/{name}.json` as written. */
   def text(name: String): String = {
     val in = Option(getClass.getResourceAsStream(s"/analytics/$name.json"))
@@ -71,5 +77,7 @@ object FakeAnalytics {
       val answer = ujson.read(text("report-by-page"))
       answer("rows") = ujson.Arr.from(answer("rows").arr.take(limit))
       (200, ujson.write(answer))
-    } else (400, Refused)
+    } else if (names(q, "dimensions").isEmpty && names(q, "metrics") == Vector("eventCount"))
+      (200, text("report-zone"))
+    else (400, Refused)
 }
