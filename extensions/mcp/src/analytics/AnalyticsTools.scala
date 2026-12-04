@@ -24,11 +24,7 @@ import grit.mcp.analytics.DateSpan.Day
 import grit.mcp.google.TableLines
 import grit.std.near.Near
 
-/** The requests an analytics edge is sent: [[AnalyticsTools.report]] of one of `properties`, each
-  * as `opened` holds it, read over `rest` with today's date in its zone from `clock`, answered as
-  * [[AnalyticsTools.answer]] says, or [[Outcome.Failed]] with [[AnalyticsTools.refused]]'s words
-  * or an [[AnalyticsError]]'s; `said` hears each failure's cause ([[AnalyticsError.logged]]).
-  */
+/** The one [[AnalyticsTools.report]] tool over `properties`, read through `rest`. */
 // `clock` is a parameter, rather than a capture-set parameter over `rest`, so the class's
 // captures are in its signature (docs/capture-checking.md, "A capset parameter a class's body
 // alone uses").
@@ -47,7 +43,7 @@ final class AnalyticsTools private (
         case None => Outcome.Failed(s"No property is named ${PropertyName.value(asking.property)}.")
         case Some(property) =>
           asking.against(property) match {
-            case Left(fault) => Outcome.Failed(AnalyticsTools.refused(property, fault))
+            case Left(fault) => Outcome.Failed(AnalyticsTools.faultWords(property, fault))
             case Right(asked) =>
               rest.report(asked) match {
                 case Left(e) =>
@@ -108,9 +104,8 @@ object AnalyticsTools {
       rows: Int
   ) {
 
-    /** The report asked of `opened`, the property this names as opened, its rows in time order
-      * by the first [[Dated]] dimension asked, else by the first metric, most first; or its
-      * fault, as [[Asked.of]] finds it.
+    /** The report asked of `opened`, the property this names as opened; or its fault, as
+      * [[Asked.of]] finds it.
       */
     def against(opened: Opened): Either[Asked.Fault, Asked] = {
       val order = dimensions
@@ -133,9 +128,7 @@ object AnalyticsTools {
   /** How many rows an answer holds when the call names no count: 25. */
   val RowsDefault: Int = 25
 
-  /** The dimensions whose values are dates or times, written in digits: the rows of a report
-    * asking one run in time order, and its values are not quoted.
-    */
+  /** The dimensions whose values are dates or times, written in digits. */
   val Dated: Set[Dimension] = Vector(
     "date",
     "dateHour",
@@ -150,7 +143,7 @@ object AnalyticsTools {
   ).flatMap(Dimension.of(_).toOption).toSet
 
   /** `analytics_report` of one of `properties`, its description listing each property and the
-    * dimensions and metrics declared for it, a menu shared by several printed once.
+    * dimensions and metrics declared for it.
     */
   def report(properties: Properties): Hosted[Asking] = new Hosted(
     ToolSpec(
@@ -302,7 +295,7 @@ object AnalyticsTools {
     val early = Option
       .when(!end.isBefore(yesterday) && !start.isAfter(today)) {
         val from = if (start.isAfter(yesterday)) start else yesterday
-        s"The counts from $from on are early: Google Analytics may still add to them over the " +
+        s"The counts from $from on are early: ${AnalyticsRest.Name} may still add to them over the " +
           "next day or two."
       }
       .toVector
@@ -317,7 +310,7 @@ object AnalyticsTools {
     }
     val rest =
       if (report.rowCount > report.rows.size)
-        s" Google Analytics has ${report.rowCount} rows in all; the totals count them all."
+        s" ${AnalyticsRest.Name} has ${report.rowCount} rows in all; the totals count them all."
       else ""
     val shown =
       if (report.rows.isEmpty) "No rows match this report."
@@ -328,7 +321,7 @@ object AnalyticsTools {
     )
     val header = if (report.rows.isEmpty) Vector.empty else table.header
     val head = (Vector(
-      s"Google Analytics property $name (${property.holds}), $start to $end, in its time zone, " +
+      s"${AnalyticsRest.Name} property $name (${property.holds}), $start to $end, in its time zone, " +
         s"${asked.property.zone}."
     ) ++ filtered ++ totals ++ flagged ++ early ++ Vector(shown) ++ header).mkString("\n")
     val bare = report.dimensions.map(Dated)
@@ -350,11 +343,8 @@ object AnalyticsTools {
     Outcome.Done(trimmed.head, parts = trimmed.parts)
   }
 
-  /** What the model is told of `fault`, of a report asked of `opened`: an unoffered name as one
-    * of the other kind, else with the [[NearestMost]] nearest names `opened` offers, those
-    * ending in `:` and the name first (`customEvent:crawler` for `crawler`).
-    */
-  def refused(opened: Opened, fault: Asked.Fault): String = fault match {
+  /** What the model is told of `fault`, of a report asked of `opened`. */
+  private[analytics] def faultWords(opened: Opened, fault: Asked.Fault): String = fault match {
     case Asked.Fault.Bad(why) => why
     case Asked.Fault.Unoffered(dimensions, metrics) =>
       val name = PropertyName.value(opened.declared.name)

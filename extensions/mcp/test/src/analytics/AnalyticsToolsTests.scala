@@ -229,7 +229,7 @@ object AnalyticsToolsTests extends TestSuite {
       "an unoffered name is refused as the other kind, else with the nearest names the property offers"
     ) {
       def refused(dimensions: Vector[String], metrics: Vector[String]): String =
-        AnalyticsTools.refused(
+        AnalyticsTools.faultWords(
           opened,
           Asked.Fault.Unoffered(dimensions.map(dimension), metrics.map(metric))
         )
@@ -238,7 +238,7 @@ object AnalyticsToolsTests extends TestSuite {
         refused(Vector("crawler"), Vector.empty),
         refused(Vector("pagepath"), Vector("activeUser")),
         refused(Vector("zzz"), Vector.empty),
-        AnalyticsTools.refused(opened, Asked.Fault.Bad("A filter needs some text to match."))
+        AnalyticsTools.faultWords(opened, Asked.Fault.Bad("A filter needs some text to match."))
       ) ==> (
         "sessions is a metric, not a dimension. country is a dimension, not a metric.",
         "site offers no dimension named crawler; the nearest it offers: customEvent:crawler.",

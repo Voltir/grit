@@ -70,9 +70,8 @@ object AnalyticsRest {
   /** The API's name in a person's words. */
   private[analytics] val Name: String = "Google Analytics"
 
-  /** The API's entry in a Google Cloud project's API library, which an older "Google Analytics
-    * API" is not.
-    */
+  /** The API's entry in a Google Cloud project's API library. */
+  // Not the older "Google Analytics API", a different entry.
   private[analytics] val Cloud: String = "Google Analytics Data API"
 
   /** Analytics' own reading of a refusal, before the table its APIs share. */

@@ -3,16 +3,14 @@ package grit.mcp.google
 import grit.prose.form.{Block, Cell, Column, Doc, Text}
 import grit.prose.markdown.Markdown
 
-/** A markdown table under `columns` whose rows an answer gives as parts of their own: each row
-  * one line, as Markdown writes a table's, so a pipe in a cell is escaped and a line break is a
-  * space, and no cell ends early.
+/** A markdown table's lines, a pipe in a cell escaped and a line break a space, so each row is one
+  * line and no cell ends early.
   */
 private[mcp] final class TableLines(columns: Vector[String]) {
 
   /** The header row and its rule, the lines an answer's head ends with. */
   def header: Vector[String] = lines(Vector.empty)
 
-  /** `cells`, in the columns' order, as one row's line. */
   def row(cells: Vector[String]): String = lines(Vector(cells)).drop(2).mkString(" ")
 
   private def lines(rows: Vector[Vector[String]]): Vector[String] =

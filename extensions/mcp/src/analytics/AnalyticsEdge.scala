@@ -58,7 +58,7 @@ object AnalyticsEdge {
         case Right(tools) => Right(tools)
         case Left((_, AnalyticsError.Google(failure: GoogleFailure.NoToken))) => Left(failure)
         case Left((property, why)) =>
-          val named = s"Google Analytics property ${PropertyName.value(property.name)} " +
+          val named = s"${AnalyticsRest.Name} property ${PropertyName.value(property.name)} " +
             s"(${PropertyId.value(property.id)})"
           Left(EdgeRefusal.Refused(why match {
             case Lacking(dimensions, metrics) =>
