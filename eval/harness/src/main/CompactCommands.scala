@@ -5,6 +5,7 @@ import java.time.Duration
 
 import grit.assembly.estimate.CharEstimate
 import grit.core.id.WorkflowId
+import grit.core.message.Tokens
 import grit.core.secret.Secret
 import grit.dbos.sql.DbConfig
 import grit.eval.harness.sent.{Compaction, TurnSent}
@@ -28,7 +29,8 @@ private[main] object CompactCommands {
       out <- need(f, "out").map(Path.of(_))
       config <- DbConfig.fromEnv(sys.env.updated(DbConfig.UrlVar, url)).left.map(_.message)
       sent <- opened(config)(TurnSent.read(_, workflow))
-      dumped = Compaction.dump(sent, CharEstimate)
+      floor = f.get("floor").flatMap(_.toLongOption).fold(Compaction.Floor)(Tokens(_))
+      dumped = Compaction.dump(sent, CharEstimate, floor)
       results = dumped("results").arr.toVector
       env <- DotEnv.loadDefault(sys.env)
       _ <-
@@ -36,12 +38,29 @@ private[main] object CompactCommands {
         else
           JevConfig.fromEnv(env).left.map(_.toString).map { c =>
             val jev = new JevClassifier(c)
-            results.filterNot(_("error").bool).foreach { r =>
-              Compaction.judged(jev, r) match {
-                case Right(j) => r("jev") = j
-                case Left(e) => r("jevError") = e.toString
+            // Read-only results only: `run` answers are capped since grit/897 D-B.
+            val own = dumped("own").num
+            val pool = results.filter(r =>
+              !r("error").bool && r("readOnly").bool && r("msg").num >= own &&
+                r("estimate").num >= Tokens.value(Compaction.Floor).toDouble
+            )
+            val cap = f.get("jev-max-tokens").flatMap(_.toLongOption).getOrElse(400000L)
+            var spent = 0L
+            val sizes = f
+              .get("jev-sizes")
+              .fold(Compaction.Sizes)(_.split(',').toVector.flatMap(_.toIntOption))
+            sizes.foreach { size =>
+              pool.foreach { r =>
+                if (spent < cap)
+                  Compaction.judged(jev, r, size) match {
+                    case Right(j) =>
+                      spent += j("input").num.toLong
+                      r(s"jev$size") = j
+                    case Left(e) => r(s"jevError$size") = e.toString
+                  }
               }
             }
+            println(s"jev: $spent input tokens")
           }
       _ <- f.get("flash").fold[Either[String, Unit]](Right(())) { raw =>
         for {

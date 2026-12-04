@@ -25,7 +25,7 @@ from collections import defaultdict
 
 JEV_USD_PER_M = 0.042
 MARKER = 20  # provider tokens a gap marker or a repeat stub costs
-THRESHOLDS = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+THRESHOLDS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95]
 
 
 def load(path):
@@ -36,7 +36,9 @@ def load(path):
     sizes = [c["messages"] for c in calls]
     # the call whose reply is assistant message j: its request held j messages
     d["callOfReply"] = {s: k for k, s in enumerate(sizes)}
+    own = d.get("own", calls[0]["messages"] if calls else 0)
     for r in d["results"]:
+        r["own_"] = r["msg"] >= own
         r["firstCall"] = next((k for k, s in enumerate(sizes) if s > r["msg"]), len(calls))
         r["tokens"] = r["estimate"] * d["scale"]
         r["chars"] = sum(len(l) + 1 for l in r["lines"])
@@ -46,8 +48,11 @@ def load(path):
 SCOPE = __import__("os").environ.get("SCOPE", "all")  # all | readonly | run
 
 
+FLOOR = 500  # estimated tokens a result must reach to be an arm's candidate
+
+
 def in_scope(r):
-    if r["error"]:
+    if r["error"] or r["estimate"] < FLOOR or not r.get("own_", True):
         return False
     if SCOPE == "readonly":
         return r["readOnly"]
@@ -155,10 +160,15 @@ def named(r):
     return {w for w in out if len(w) >= 3}
 
 
-def always(r):
+def chunks_of(r, size=40):
+    c = r["chunks"]
+    return c[str(size)] if isinstance(c, dict) else c
+
+
+def always(r, size=40):
     words = named(r)
     keep = {0}
-    for c_i, c in enumerate(r["chunks"]):
+    for c in chunks_of(r, size):
         text = "\n".join(r["lines"][c["from"]:c["until"]])
         if any(w in text for w in words):
             keep |= set(range(c["from"], c["until"]))
@@ -170,11 +180,11 @@ def kept_preview(r):
     return set(range(min(40, n))) | set(range(max(0, n - 20), n))
 
 
-def kept_oracle(r):
+def kept_oracle(r, size=40):
     """The ceiling of chunk-level compaction: exactly the chunks holding a pointed line."""
     hit = {k for k, _ in r["pointed"]}
     keep = {0}
-    for c in r["chunks"]:
+    for c in chunks_of(r, size):
         if any(c["from"] <= k < c["until"] for k in hit):
             keep |= set(range(c["from"], c["until"]))
     return keep
@@ -185,18 +195,19 @@ def kept_blocks(r, size):
     return {0} | {k for k in range(len(r["lines"])) if k // size in hit}
 
 
-def kept_jev(r, t):
-    if "jev" not in r:
+def kept_jev(r, t, size=40, named_too=True):
+    if f"jev{size}" not in r:
         return None
-    keep = always(r)
-    for p, c in zip(r["jev"]["probabilities"], r["chunks"]):
+    keep = always(r, size) if named_too else {0}
+    for p, c in zip(r[f"jev{size}"]["probabilities"], chunks_of(r, size)):
         if p >= t:
             keep |= set(range(c["from"], c["until"]))
     return keep
 
 
 def kept_flash(r):
-    if "flash" not in r:
+    # A reply with no range (the model spent its 1,024 output tokens reasoning) is no answer.
+    if "flash" not in r or not re.search(r"\d", r["flash"]["reply"]):
         return None
     keep = set()
     for a, b in re.findall(r"(\d+)\s*-\s*(\d+)", r["flash"]["reply"]):
@@ -289,11 +300,43 @@ def turn_input(d):
     return tokens, cost
 
 
+def shown_before(d):
+    """For each result, the indices of its lines in runs of 4 or more that repeat, verbatim
+    (line numbers and `path:line:` stripped), lines an earlier result of the turn showed:
+    lines of 24 characters or more seen before, and shorter ones between two such."""
+    seen = set()
+    out = {}
+    for a, r in enumerate(d["results"]):
+        bare = [STRIP.sub("", l).strip() for l in r["lines"]]
+        rep = [len(b) >= 24 and b in seen for b in bare]
+        marked = set()
+        k = 0
+        n = len(bare)
+        while k < n:
+            if not rep[k]:
+                k += 1
+                continue
+            g = k
+            while g < n and (rep[g] or (len(bare[g]) < 24 and g + 1 < n and rep[g + 1])):
+                g += 1
+            if g - k >= 4:
+                marked |= set(range(k, g))
+            k = g
+        if marked and r["own_"]:
+            out[a] = marked
+        seen |= {b for b in bare if len(b) >= 24}
+    return out
+
+
 def arms(d):
     rep = repeats(d)
     ov = overlaps(d)
+    dd = shown_before(d)
     out = defaultdict(Tally)
     for a, r in enumerate(d["results"]):
+        if r["own_"] and r["tool"] not in ("edit", "write") and not r["error"] and r["estimate"] >= 50:
+            dup = dd.get(a, set())
+            account(d, r, set(range(len(r["lines"]))) - dup, out["D (drop runs shown earlier)"], safe=dup)
         if not in_scope(r):
             continue
         if a in rep:
@@ -311,25 +354,27 @@ def arms(d):
             account(d, r, kept_blocks(r, size), out[f"O{size} (oracle {size}-line)"])
         account(d, r, always(r), out["A (named chunks)"])
         account(d, r, always(r) | kept_preview(r), out["A+P"])
-        for t in THRESHOLDS:
-            k = kept_jev(r, t)
-            if k is not None:
-                account(d, r, k, out[f"J@{t}"])
-                out[f"J@{t}"].own_cost += r["jev"]["input"] * JEV_USD_PER_M / 1e6
-                out[f"J@{t}"].ms.append(r["jev"]["ms"])
-                if a in rep:
-                    account(d, r, None, out[f"R+J@{t}"], stub=True)
-                else:
-                    account(d, r, k, out[f"R+J@{t}"])
-                out[f"R+J@{t}"].own_cost += r["jev"]["input"] * JEV_USD_PER_M / 1e6
+        for size in (10, 20, 40):
+            if f"jev{size}" not in r:
+                continue
+            jev = r[f"jev{size}"]
+            account(d, r, kept_oracle(r, size), out[f"Oc{size} (oracle, Jev's chunks)"])
+            for t in THRESHOLDS:
+                for named_too, tag in ((True, ""), (False, " bare")):
+                    name = f"J{size}{tag}@{t}"
+                    account(d, r, kept_jev(r, t, size, named_too), out[name])
+                    out[name].own_cost += jev["input"] * JEV_USD_PER_M / 1e6
+                    out[name].ms.append(jev["ms"])
         f = kept_flash(r)
         if f is not None:
             account(d, r, f, out["F"])
             out["F"].own_cost += r["flash"]["cost"] or 0
             out["F"].ms.append(r["flash"]["ms"])
-            k = kept_jev(r, 0.3)
-            if k is not None:
-                account(d, r, k, out["J@0.3 on F's sample"])
+            for size in (10, 20, 40):
+                k = kept_jev(r, 0.5, size)
+                if k is not None:
+                    account(d, r, k, out[f"J{size}@0.5 on F's sample"])
+            account(d, r, kept_oracle(r, 10), out["Oc10 on F's sample"])
             account(d, r, kept_preview(r), out["P on F's sample"])
     return out
 
@@ -378,7 +423,7 @@ def main(paths):
 
 def table(paths):
     """One line a turn: net % of input tokens (and of input cost) for each free arm."""
-    names = ["R", "Rp (R + overlap)", "P", "A+P", "O (oracle chunks)", "O20 (oracle 20-line)", "O10 (oracle 10-line)"]
+    names = ["R", "Rp (R + overlap)", "D (drop runs shown earlier)", "P", "A+P", "O (oracle chunks)", "O20 (oracle 20-line)", "O10 (oracle 10-line)"]
     print("turn | model | calls | input | carried | " + " | ".join(n.split(" ")[0] for n in names))
     for p in paths:
         d = load(p)
@@ -394,5 +439,198 @@ def table(paths):
         print(f"{d['workflow'][:8]}{d['workflow'][-2:]} | {model} | {len(d['calls'])} | {tin / 1e6:.2f}M | {carried:.0%} | " + " | ".join(cells))
 
 
+def census(paths):
+    """Each turn's reads, searches and runs of its own: how many, how many re-read a file read
+    before, of those how many follow an edit or write to it, and what an unchanged re-read
+    repeats (lines an earlier unchanged read already shows), in tokens and carried tokens."""
+    global FLOOR
+    FLOOR = 0
+    print("turn | calls | read/search/run | re-reads | after an edit | unchanged | repeated lines' tokens | carried | share of input")
+    tot = defaultdict(float)
+    for p in paths:
+        d = load(p)
+        tin, _ = turn_input(d)
+        writes = [
+            (v["msg"], path_of(v["args"]))
+            for v in d["invocations"]
+            if v["tool"] in ("edit", "write")
+        ]
+        own = [r for r in d["results"] if r["own_"] and r["tool"] in ("read", "search", "run")]
+        counts = defaultdict(int)
+        rep_tok = rep_carry = 0.0
+        last = {}
+        for r in own:
+            counts[r["tool"]] += 1
+            if r["tool"] != "read":
+                continue
+            path = path_of(r["args"])
+            prev = last.get(path)
+            if prev is not None:
+                counts["reread"] += 1
+                edited = any(prev["msg"] < m < r["msg"] and q == path for m, q in writes)
+                if edited:
+                    counts["after edit"] += 1
+                else:
+                    counts["unchanged"] += 1
+            last[path] = r
+        ov = overlaps(d)
+        for a, r in enumerate(d["results"]):
+            if a in ov and r["own_"]:
+                dup = ov[a]
+                tok = r["tokens"] * sum(len(r["lines"][k]) + 1 for k in dup) / r["chars"]
+                rep_tok += tok
+                rep_carry += tok * (len(d["calls"]) - r["firstCall"])
+        print(
+            f"{d['workflow'][:8]}{d['workflow'][-2:]} | {len(d['calls'])} | "
+            f"{counts['read']}/{counts['search']}/{counts['run']} | {counts['reread']} | "
+            f"{counts['after edit']} | {counts['unchanged']} | {rep_tok / 1e3:.1f}k | "
+            f"{rep_carry / 1e6:.2f}M | {rep_carry / tin:.1%}"
+        )
+        for k in ("read", "reread", "after edit", "unchanged"):
+            tot[k] += counts[k]
+        tot["carry"] += rep_carry
+        tot["in"] += tin
+    print(
+        f"all | | {int(tot['read'])} reads | {int(tot['reread'])} | {int(tot['after edit'])} | "
+        f"{int(tot['unchanged'])} | | {tot['carry'] / 1e6:.2f}M | {tot['carry'] / tot['in']:.1%}"
+    )
+
+
+STRIP = re.compile(r"^\s*\d+\t|^[^\s:]+:\d+:")
+REFUSED = re.compile(r"refused|not allowed|unknown option|no such file|not found|usage:|is not a|does not exist|denied|no match", re.I)
+
+
+def program(r):
+    a = r["args"] if isinstance(r["args"], dict) else {}
+    return str(a.get("program", ""))
+
+
+def kind(r):
+    """What a result holds, told from its tool, arguments and text."""
+    text = "\n".join(r["lines"])
+    tool = r["tool"]
+    if r["error"] or (len(r["lines"]) < 12 and REFUSED.search(text)):
+        return "refusal or error"
+    if tool in ("edit", "write"):
+        return "edit/write echo"
+    if tool == "read":
+        path = path_of(r["args"]) or ""
+        if "/test/" in path or path.endswith("Tests.scala"):
+            return "test file text"
+        if path.endswith(".scala") or path.endswith(".sh"):
+            return "source file text"
+        return "doc/other file text"
+    if tool == "search":
+        return "search hits"
+    if tool == "list":
+        return "listing"
+    if tool.startswith("scout") or "scout" in program(r):
+        return "scout output"
+    if tool == "run":
+        prog = program(r)
+        if prog == "git" or prog.endswith("git"):
+            return "git output"
+        if re.search(r"\[error\]|error:|\berror\b.*\.scala", text) and "exit code 0" not in text.lower():
+            return "compiler/check errors"
+        if re.search(r"passed|failed|Tests:|tests? (passed|run)", text):
+            return "test/check log"
+        return "other run output"
+    return "other: " + tool
+
+
+def passing(r):
+    text = "\n".join(r["lines"]).lower()
+    return r["tool"] == "run" and kind(r) in ("test/check log", "other run output", "compiler/check errors") and ("exit code 0" in text or ", 0 failed" in text) and "exit code 1" not in text and "exit code 2" not in text
+
+
+def composition(paths):
+    """Each part's share of input, summed over every call of every turn, and the waste
+    candidates' carried tokens as shares of the same total."""
+    parts = defaultdict(float)
+    waste = defaultdict(float)
+    total = 0.0
+    for p in paths:
+        d = load(p)
+        if "msgs" not in d:
+            print("no msgs in", p)
+            continue
+        calls = d["calls"]
+        scale = d["scale"]
+        res = {r["call"]: r for r in d["results"]}
+        # tokens of each message index, by part
+        msg_parts = []
+        for m in d["msgs"]:
+            t = m["tokens"] * scale
+            if m["role"] == "user":
+                msg_parts.append({"user/brief messages": t})
+            elif m["role"] == "assistant":
+                tot = m["text"] + m["reasoning"] + m["calls"] or 1
+                msg_parts.append({
+                    "assistant text": t * m["text"] / tot,
+                    "assistant reasoning": t * m["reasoning"] / tot,
+                    "assistant tool calls": t * m["calls"] / tot,
+                })
+            else:
+                r = res.get(m["call"])
+                msg_parts.append({"result: " + (kind(r) if r else "?"): t})
+        frag_total = sum(f["tokens"] for f in d["fragments"]) or 1
+        sys_parts = {}
+        for f in d["fragments"]:
+            src = f["source"]
+            name = ("system: " + (src.split("/")[-1] if "/" in src else src))
+            sys_parts[name] = sys_parts.get(name, 0) + d["system"] * scale * f["tokens"] / frag_total
+        for c in calls:
+            n = int(c["messages"])
+            for k, v in sys_parts.items():
+                parts[k] += v
+            parts["tool definitions"] += d["tools"] * scale
+            for mp in msg_parts[:n]:
+                for k, v in mp.items():
+                    parts[k] += v
+            total += c["input"]
+        # waste candidates: each result's tokens times the calls carrying it
+        seen_lines = set()
+        for r in d["results"]:
+            carry = len(calls) - r["firstCall"]
+            if not r["own_"] or carry <= 0:
+                for l in r["lines"]:
+                    seen_lines.add(STRIP.sub("", l).strip())
+                continue
+            tok = r["tokens"] * carry
+            k = kind(r)
+            if k == "refusal or error":
+                waste["failed or refused calls' answers"] += tok
+            if k == "edit/write echo":
+                waste["edit/write echoes"] += tok
+            if passing(r):
+                waste["passing run output carried whole"] += tok
+            if r["tool"] not in ("edit", "write") and not r["pointed"] and r["tokens"] > 50:
+                waste["results no later output points at (whole)"] += tok
+            if r["tool"] not in ("edit", "write") and r["tokens"] > 50 and r["chars"]:
+                hit = {k for k, _ in r["pointed"]}
+                unref = sum(len(l) + 1 for k2, l in enumerate(r["lines"]) if k2 not in hit)
+                waste["lines no later output points at (any result)"] += tok * unref / r["chars"]
+            rep = 0
+            for l in r["lines"]:
+                b = STRIP.sub("", l).strip()
+                if len(b) >= 24 and b in seen_lines:
+                    rep += len(l) + 1
+                seen_lines.add(b)
+            if r["chars"]:
+                waste["repeated lines (shown earlier in the turn)"] += tok * rep / r["chars"]
+                waste["  repeated lines in: " + k] += tok * rep / r["chars"]
+            if k == "compiler/check errors" or k == "test/check log":
+                waste["run: " + k + " (all)"] += tok
+    print(f"pooled input {total / 1e6:.2f}M tokens over {len(paths)} turns (estimate scaled to the provider's count)")
+    print("\npart | share of input")
+    for k, v in sorted(parts.items(), key=lambda x: -x[1]):
+        if v / total >= 0.002:
+            print(f"{k} | {v / total:.1%}")
+    print("\nwaste candidate | carried share of input")
+    for k, v in sorted(waste.items(), key=lambda x: -x[1]):
+        print(f"{k} | {v / total:.1%}")
+
+
 if __name__ == "__main__":
-    (table if __import__("os").environ.get("TABLE") else main)(sys.argv[1:])
+    env = __import__("os").environ
+    (composition if env.get("COMPOSITION") else census if env.get("CENSUS") else table if env.get("TABLE") else main)(sys.argv[1:])

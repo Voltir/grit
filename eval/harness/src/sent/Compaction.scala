@@ -28,15 +28,21 @@ object Compaction {
 
   private def indent(line: String): Int = bare(line).takeWhile(_.isWhitespace).length
 
-  /** `lines` cut into chunks of about 40 lines: a chunk ends after a blank line once it holds
-    * 30 lines, and at 60 lines whatever follows. Every line is in exactly one chunk.
+  /** The chunk sizes dumped: about 10, 20 and 40 lines. */
+  val Sizes: Vector[Int] = Vector(10, 20, 40)
+
+  /** `lines` cut into chunks of about `size` lines: a chunk ends after a blank line once it
+    * holds three quarters of `size`, and at one and a half `size` whatever follows. Every line
+    * is in exactly one chunk.
     */
-  def chunks(lines: Vector[String]): Vector[Chunk] = {
+  def chunks(lines: Vector[String], size: Int): Vector[Chunk] = {
+    val least = math.max(1, size * 3 / 4)
+    val most = math.max(least, size * 3 / 2)
     val out = Vector.newBuilder[Chunk]
     var i = 0
     while (i < lines.size) {
       var j = i + 1
-      while (j < lines.size && !(j - i >= 60 || (j - i >= 30 && blank(lines(j - 1))))) j += 1
+      while (j < lines.size && !(j - i >= most || (j - i >= least && blank(lines(j - 1))))) j += 1
       val first = lines.slice(i, j).find(!blank(_))
       val context = first.flatMap { f =>
         val at = indent(f)
@@ -61,7 +67,7 @@ object Compaction {
     * and each result of [[Floor]] or more with its lines, chunks, the call it answered,
     * what the coder said before it, and its lines pointed at.
     */
-  def dump(sent: TurnSent, estimator: TokenEstimator): ujson.Obj = {
+  def dump(sent: TurnSent, estimator: TokenEstimator, floor: Tokens = Floor): ujson.Obj = {
     val recorded = Stubbing.Recorded.of(sent)
     val calls = recorded.calls
     val last = calls.lastOption.map(_.request)
@@ -93,7 +99,7 @@ object Compaction {
     val byId = invocations.map(c => c._2 -> c).toMap
     val results = messages.zipWithIndex.collect {
       case (r: Message.ToolResult, i)
-          if Tokens.value(estimator.message(r)) >= Tokens.value(Floor) =>
+          if Tokens.value(estimator.message(r)) >= Tokens.value(floor) =>
         val lines = r.content.linesIterator.toVector
         val call = byId.get(r.callId)
         ujson.Obj(
@@ -106,12 +112,16 @@ object Compaction {
           "error" -> r.isError,
           "estimate" -> Tokens.value(estimator.message(r)).toDouble,
           "lines" -> ujson.Arr.from(lines.map(ujson.Str(_))),
-          "chunks" -> ujson.Arr.from(
-            chunks(lines).map(c =>
-              ujson.Obj(
-                "from" -> c.from.toDouble,
-                "until" -> c.until.toDouble,
-                "context" -> c.context.fold[ujson.Value](ujson.Null)(ujson.Str(_))
+          "chunks" -> ujson.Obj.from(
+            Sizes.map(size =>
+              size.toString -> ujson.Arr.from(
+                chunks(lines, size).map(c =>
+                  ujson.Obj(
+                    "from" -> c.from.toDouble,
+                    "until" -> c.until.toDouble,
+                    "context" -> c.context.fold[ujson.Value](ujson.Null)(ujson.Str(_))
+                  )
+                )
               )
             )
           ),
@@ -124,6 +134,7 @@ object Compaction {
       "workflow" -> grit.core.id.WorkflowId.value(sent.workflow),
       "rates" -> TurnRates.described(TurnRates.of(sent)),
       "replyMsg" -> messages.size.toDouble,
+      "own" -> recorded.own.toDouble,
       "calls" -> ujson.Arr.from(callsJson),
       "invocations" -> ujson.Arr.from(
         invocations.map((j, id, n, args, _) =>
@@ -131,7 +142,40 @@ object Compaction {
             .Obj("msg" -> j.toDouble, "call" -> ToolCallId.value(id), "tool" -> n, "args" -> args)
         )
       ),
-      "results" -> ujson.Arr.from(results)
+      "results" -> ujson.Arr.from(results),
+      "system" -> last.fold(0L)(r => Tokens.value(estimator.system(r.system))).toDouble,
+      "tools" -> last.fold(0L)(r => Tokens.value(estimator.tools(r.tools))).toDouble,
+      "fragments" -> ujson.Arr.from(
+        sent.prompt.map(f =>
+          ujson.Obj(
+            "layer" -> f.layer.toString,
+            "source" -> f.source,
+            "tokens" -> Tokens.value(estimator.system(f.text)).toDouble,
+            "head" -> f.text.linesIterator.find(_.trim.nonEmpty).getOrElse("").take(80)
+          )
+        )
+      ),
+      "msgs" -> ujson.Arr.from(messages.map {
+        case m: Message.User =>
+          ujson.Obj("role" -> "user", "tokens" -> Tokens.value(estimator.message(m)).toDouble)
+        case a: Message.Assistant =>
+          def chars(p: AssistantBlock => Boolean) =
+            a.blocks.filter(p).map(_.toString.length).sum.toDouble
+          ujson.Obj(
+            "role" -> "assistant",
+            "tokens" -> Tokens.value(estimator.message(a)).toDouble,
+            "text" -> chars(_.isInstanceOf[AssistantBlock.Text]),
+            "reasoning" -> chars(_.isInstanceOf[AssistantBlock.Reasoning]),
+            "calls" -> chars(_.isInstanceOf[AssistantBlock.ToolCall])
+          )
+        case r: Message.ToolResult =>
+          ujson.Obj(
+            "role" -> "result",
+            "call" -> ToolCallId.value(r.callId),
+            "tokens" -> Tokens.value(estimator.message(r)).toDouble,
+            "error" -> r.isError
+          )
+      })
     )
   }
 
@@ -146,9 +190,13 @@ object Compaction {
   /** Jev's probability for each chunk of `result` (a [[dump]] result) that it holds what the
     * call was made for, in one request; with the tokens it consumed and its milliseconds.
     */
-  def judged(classifier: Classifier^, result: ujson.Value): Either[ClassifierError, ujson.Obj] = {
+  def judged(
+      classifier: Classifier^,
+      result: ujson.Value,
+      size: Int
+  ): Either[ClassifierError, ujson.Obj] = {
     val lines = result("lines").arr.map(_.str).toVector
-    val chunks = result("chunks").arr.toVector
+    val chunks = result("chunks")(size.toString).arr.toVector
     val state = ujson.Obj(
       "call" -> s"${result("tool").str} ${ujson.write(result("args"))}",
       "intent" -> result("said").str.takeRight(1500),

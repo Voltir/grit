@@ -10,7 +10,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 main=$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 c() { docker compose --project-directory "$main" exec -T postgres "$@"; }
-c createdb -U grit -T "$1" "$2"
+c createdb -U grit -T "$1" "$2" < /dev/null
 {
   cat <<'SQL'
 ALTER TABLE grit.attestations ADD COLUMN IF NOT EXISTS membership TEXT;
