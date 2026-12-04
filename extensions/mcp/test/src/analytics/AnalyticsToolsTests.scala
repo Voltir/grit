@@ -39,14 +39,10 @@ object AnalyticsToolsTests extends TestSuite {
     AnalyticsTools.report(properties(declared*)).spec.does.split("\n").toVector.drop(1)
 
   private val webDimensions =
-    "- dimensions: date (the day, as YYYYMMDD), pagePath (the page's path), pageTitle (the " +
-      "page's title), sessionSourceMedium (where the visit came from, as source / medium), " +
-      "country (the visitor's country), deviceCategory (desktop, mobile or tablet)"
+    "- dimensions: date, pagePath, pageTitle, sessionSourceMedium, country, deviceCategory"
 
   private val webMetrics =
-    "- metrics: screenPageViews (pages viewed), activeUsers (people who visited), sessions " +
-      "(visits), engagementRate (the share of visits that engaged), eventCount (events of any " +
-      "kind)"
+    "- metrics: screenPageViews, activeUsers, sessions, engagementRate, eventCount"
 
   private val service = Service.literal("analytics")
 
@@ -275,7 +271,7 @@ object AnalyticsToolsTests extends TestSuite {
             "blog's readers).",
           "On crawlers:",
           "- dimensions: customEvent:crawler (the crawler's name)",
-          "- metrics: eventCount (visits)",
+          "- metrics: eventCount",
           "On site and blog:",
           webDimensions,
           webMetrics

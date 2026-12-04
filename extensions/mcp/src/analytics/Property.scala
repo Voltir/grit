@@ -88,8 +88,19 @@ private object Names {
     else Right(text)
 }
 
-/** A field the deployment declares meaningful on a property. */
-final case class Meant[F <: Dimension | Metric](field: F, gloss: String) derives CanEqual
+/** A field the deployment declares meaningful on a property, glossed for the model when its name
+  * alone does not say what it holds, as a custom one's does not.
+  */
+final case class Meant[F <: Dimension | Metric](field: F, gloss: Option[String]) derives CanEqual
+
+object Meant {
+
+  /** `field` with its gloss. */
+  def apply[F <: Dimension | Metric](field: F, gloss: String): Meant[F] = Meant(field, Some(gloss))
+
+  /** `field` named alone. */
+  def plain[F <: Dimension | Metric](field: F): Meant[F] = Meant(field, None)
+}
 
 /** A property a deployment declares. */
 final case class Property(
@@ -122,20 +133,15 @@ object Properties {
       id,
       holds,
       Vector(
-        Meant("date", "the day, as YYYYMMDD"),
-        Meant("pagePath", "the page's path"),
-        Meant("pageTitle", "the page's title"),
-        Meant("sessionSourceMedium", "where the visit came from, as source / medium"),
-        Meant("country", "the visitor's country"),
-        Meant("deviceCategory", "desktop, mobile or tablet")
-      ),
-      Vector(
-        Meant("screenPageViews", "pages viewed"),
-        Meant("activeUsers", "people who visited"),
-        Meant("sessions", "visits"),
-        Meant("engagementRate", "the share of visits that engaged"),
-        Meant("eventCount", "events of any kind")
-      )
+        "date",
+        "pagePath",
+        "pageTitle",
+        "sessionSourceMedium",
+        "country",
+        "deviceCategory"
+      ).map(Meant.plain),
+      Vector("screenPageViews", "activeUsers", "sessions", "engagementRate", "eventCount")
+        .map(Meant.plain)
     )
 
   extension (p: Properties) {

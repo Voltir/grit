@@ -378,10 +378,12 @@ object AnalyticsTools {
     val menus = all.map(p => (p.dimensions, p.metrics)).distinct
     val listed = menus.map { (dimensions, metrics) =>
       val on = all.filter(p => p.dimensions == dimensions && p.metrics == metrics)
-      def glossed(kind: String, meant: Vector[(String, String)]): Vector[String] =
+      def glossed(kind: String, meant: Vector[(String, Option[String])]): Vector[String] =
         Option
           .when(meant.nonEmpty)(
-            s"- $kind: " + meant.map((field, gloss) => s"$field ($gloss)").mkString(", ")
+            s"- $kind: " + meant
+              .map((field, gloss) => gloss.fold(field)(g => s"$field ($g)"))
+              .mkString(", ")
           )
           .toVector
       (Vector(s"On ${joined(on.map(p => PropertyName.value(p.name)))}:") ++

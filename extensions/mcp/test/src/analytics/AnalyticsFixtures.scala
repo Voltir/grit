@@ -50,7 +50,7 @@ object AnalyticsFixtures {
     id("1234"),
     "visits by crawlers",
     Vector(Meant(dimension("customEvent:crawler"), "the crawler's name")),
-    Vector(Meant(metric("eventCount"), "visits"))
+    Vector(Meant.plain(metric("eventCount")))
   )
 
   /** `declared` as the properties. */
