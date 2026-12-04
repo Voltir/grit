@@ -64,7 +64,7 @@ object ClaimSessionMigrationTests extends TestSuite {
     * session, as the schema before it made it.
     */
   private def previous(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     ok(claimed(c, "p/old", "old-1", None))
     sql(
@@ -102,7 +102,7 @@ object ClaimSessionMigrationTests extends TestSuite {
   val tests = Tests {
     test("claim-session.sql brings an older grit.claims to this schema, keeping its claims") {
       val config = previous("claim_session")
-      val fresh = TestPostgres.freshDatabase("claim_session_fresh")
+      val fresh = TestPostgres.emptyDatabase("claim_session_fresh")
       LiveEngine.open(fresh, "test").close()
       claimed(config, "p/a", "new-1", None) match {
         case Left(why) => assert(why.contains("session_"))

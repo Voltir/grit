@@ -34,7 +34,7 @@ object SpeechRoomToMigrationTests extends TestSuite {
 
   /** A fresh database whose grit.heard and grit.speech have no `room_to`. */
   private def previous(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     sql(
       c,

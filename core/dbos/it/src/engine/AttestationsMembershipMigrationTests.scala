@@ -36,7 +36,7 @@ object AttestationsMembershipMigrationTests extends TestSuite {
     * that was true, one of `none` that was false, and `unattested` seen with none.
     */
   private def previous(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     LiveDb
       .transaction(c)(SqlIdentities.enroll(Set(full, none, unattested)))

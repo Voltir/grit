@@ -75,7 +75,7 @@ object MachineFromWorkerTests extends TestSuite {
 
   /** A fresh database holding the session and rows of this suite's doc, as written before. */
   private def before(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     val ann = LiveDb
       .transaction(c) {

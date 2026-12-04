@@ -35,7 +35,7 @@ object PeriodsRolledMigrationTests extends TestSuite {
 
   /** A fresh database whose `periods_reason_check` admits only the reasons before rolling. */
   private def previous(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     sql(
       c,

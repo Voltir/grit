@@ -45,7 +45,7 @@ object ClaimsMigrationTests extends TestSuite {
 
   /** A fresh database of the schema before `grit.claims`: this schema with that table dropped. */
   private def previous(name: String): DbConfig = {
-    val c = TestPostgres.freshDatabase(name)
+    val c = TestPostgres.emptyDatabase(name)
     LiveEngine.open(c, "test").close()
     sql(c, "DROP TABLE grit.claims")
     c

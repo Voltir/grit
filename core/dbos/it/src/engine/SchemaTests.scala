@@ -23,7 +23,7 @@ object SchemaTests extends TestSuite {
 
   val tests = Tests {
     test("opening an engine again applies the schema again, keeping the rows already there") {
-      val config = TestPostgres.freshDatabase("schema_twice")
+      val config = TestPostgres.emptyDatabase("schema_twice")
       LiveEngine.open(config, "test").close()
       val origin = Origin.Task("schema", "twice")
       val first = LiveDb.conversation(config, origin)
@@ -32,7 +32,7 @@ object SchemaTests extends TestSuite {
     }
 
     test("a period row closed in part is refused: closed means reason, last turn, entry, order") {
-      val config = TestPostgres.freshDatabase("schema_periods")
+      val config = TestPostgres.emptyDatabase("schema_periods")
       LiveEngine.open(config, "test").close()
       val c = grit.core.id.ConversationId.value(
         LiveDb.conversation(config, Origin.Task("schema", "half-closed")).id
@@ -66,7 +66,7 @@ object SchemaTests extends TestSuite {
     test(
       "a schedule row is refused when asked without its call or declared with one or a room, ended in part, or ended with a slot left"
     ) {
-      val config = TestPostgres.freshDatabase("schema_schedules")
+      val config = TestPostgres.emptyDatabase("schema_schedules")
       LiveEngine.open(config, "test").close()
       val Violated = """(?s).*violates check constraint "(\w+)".*""".r
       def refused(columns: String, values: String): Option[String] =
@@ -100,7 +100,7 @@ object SchemaTests extends TestSuite {
     }
 
     test("the settings are kept as set, the ledger window with them") {
-      val config = TestPostgres.freshDatabase("schema_ledger")
+      val config = TestPostgres.emptyDatabase("schema_ledger")
       LiveEngine.open(config, "test").close()
       val settings = Windows
         .of(2.minutes, 3.minutes, 6.minutes)
@@ -113,7 +113,7 @@ object SchemaTests extends TestSuite {
     }
 
     test("settings changed by hand to break their rules read as Invalid") {
-      val config = TestPostgres.freshDatabase("schema_settings")
+      val config = TestPostgres.emptyDatabase("schema_settings")
       LiveEngine.open(config, "test").close()
       LiveDb.transaction(config)(
         execute(

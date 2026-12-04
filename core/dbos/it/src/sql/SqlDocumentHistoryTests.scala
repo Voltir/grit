@@ -17,7 +17,7 @@ object SqlDocumentHistoryTests extends TestSuite {
   // schema.sql applied as an engine applies it; this package may not open one (grit.dbos.engine's
   // suites import it).
   private lazy val config = {
-    val c = TestPostgres.freshDatabase("sql_document_history")
+    val c = TestPostgres.emptyDatabase("sql_document_history")
     val schema = Using.resource(getClass.getResourceAsStream("/schema.sql"))(
       Source.fromInputStream(_).mkString
     )

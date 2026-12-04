@@ -373,10 +373,9 @@ object Engine {
       build: Build = Build.current
   ): Either[Unopened, Engine^] =
     try {
-      schemaSetup(config)
-      val dbosConfig = dbosConfigOf(config, version)
       // Before anything builds a DBOSClient, which refuses a database DBOS has not migrated.
-      MigrationManager.runMigrations(dbosConfig)
+      migrate(config)
+      val dbosConfig = dbosConfigOf(config, version)
       compartmentsSetup(config, visibility) match {
         case Some(dropped) =>
           lock.close()
@@ -458,6 +457,14 @@ object Engine {
         pool.close()
         throw e
     }
+  }
+
+  /** Applies grit's schema and DBOS's migrations to the database `config` names, idempotently:
+    * the first thing [[start]] does. Throws when either cannot be applied.
+    */
+  private[dbos] def migrate(config: DbConfig): Unit = {
+    schemaSetup(config)
+    MigrationManager.runMigrations(executing(config, "migrate"))
   }
 
   /** Applies `core/dbos/resources/schema.sql` idempotently. */

@@ -21,24 +21,31 @@ trait Scratch extends caps.SharedCapability {
 
 object Scratch {
 
-  /** A new, empty database `name` on the server `beside` names, made over a session on `beside`'s
-    * own database; why not: `name` is not a lowercase letter then lowercase letters, digits and
-    * `_`, the database exists already, or the server refuses.
+  /** A new database `name` on the server `beside` names, empty or, `from` another, a copy of it,
+    * made over a session on `beside`'s own database; why not: `name` or `from` is not a
+    * lowercase letter then lowercase letters, digits and `_`, the database exists already, or
+    * the server refuses (as it does while a session is open on `from`).
     */
-  def create(beside: DbConfig, name: String): Either[String, Scratch^] =
-    if (!Named.matches(name)) Left(s"$name is not a database name grit makes")
-    else
-      run(beside, s"CREATE DATABASE $name") match {
-        case Left(why) => Left(why)
-        case Right(()) =>
-          val params = beside.jdbcUrl.dropWhile(_ != '?')
-          val config = DbConfig(
-            s"jdbc:postgresql://${beside.endpoint.hosts}/$name$params",
-            beside.user,
-            beside.password
-          )
-          Right(new Made(beside, name, config))
-      }
+  def create(
+      beside: DbConfig,
+      name: String,
+      from: Option[String] = None
+  ): Either[String, Scratch^] =
+    (name +: from.toList).find(!Named.matches(_)) match {
+      case Some(bad) => Left(s"$bad is not a database name grit makes")
+      case None =>
+        run(beside, s"CREATE DATABASE $name" + from.fold("")(t => s" TEMPLATE $t")) match {
+          case Left(why) => Left(why)
+          case Right(()) =>
+            val params = beside.jdbcUrl.dropWhile(_ != '?')
+            val config = DbConfig(
+              s"jdbc:postgresql://${beside.endpoint.hosts}/$name$params",
+              beside.user,
+              beside.password
+            )
+            Right(new Made(beside, name, config))
+        }
+    }
 
   private val Named = "[a-z][a-z0-9_]*".r
 

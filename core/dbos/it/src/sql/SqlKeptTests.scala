@@ -14,7 +14,7 @@ object SqlKeptTests extends TestSuite {
   // schema.sql applied as an engine applies it; this package may not open one (grit.dbos.engine's
   // suites import it).
   private lazy val config = {
-    val c = TestPostgres.freshDatabase("sql_kept")
+    val c = TestPostgres.emptyDatabase("sql_kept")
     val schema = Using.resource(getClass.getResourceAsStream("/schema.sql"))(
       Source.fromInputStream(_).mkString
     )
