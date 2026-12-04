@@ -1,0 +1,62 @@
+package grit.mcp.analytics
+
+import grit.mcp.analytics.AnalyticsFixtures.{dimension, metric, week}
+
+import utest.*
+
+/** What [[AnalyticsRest]] answers of any web property: run over the fake, and live against a
+  * real one.
+  */
+trait AnalyticsRestContract extends TestSuite {
+
+  /** The reader under test. */
+  protected def rest: AnalyticsRest^
+
+  /** A web property, opened, offering at least the web menu and `itemName`. */
+  protected def opened: Opened
+
+  private def report(
+      dimensions: Vector[String],
+      metrics: Vector[String],
+      rows: Int
+  ): Either[AnalyticsError, Report] =
+    Asked
+      .of(opened, dimensions.map(dimension), metrics.map(metric), week, None, None, rows)
+      .left
+      .map(why => throw new java.lang.AssertionError(why))
+      .flatMap(rest.report)
+
+  val tests = Tests {
+    test("a report's columns are those asked, each row one key a dimension, one value a metric") {
+      val read = report(Vector("pagePath"), Vector("screenPageViews", "activeUsers"), 3)
+      read.map(r =>
+        (
+          r.dimensions,
+          r.metrics,
+          r.rows.forall(row => row.keys.size == 1 && row.values.size == 2),
+          r.rows.size <= 3,
+          r.rowCount >= r.rows.size
+        )
+      ) ==> Right(
+        (
+          Vector(dimension("pagePath")),
+          Vector(metric("screenPageViews"), metric("activeUsers")),
+          true,
+          true,
+          true
+        )
+      )
+    }
+
+    test("a report that matched any row totals each metric asked") {
+      val read = report(Vector("pagePath"), Vector("screenPageViews", "activeUsers"), 3)
+      read.map(r => if (r.rows.isEmpty) 2 else r.totals.size) ==> Right(2)
+    }
+
+    test("an item's name with a session count is refused as asked") {
+      assertMatch(report(Vector("itemName"), Vector("sessions"), 3)) {
+        case Left(AnalyticsError.Refused(_)) =>
+      }
+    }
+  }
+}

@@ -1,0 +1,75 @@
+package grit.mcp.analytics
+
+import java.nio.charset.StandardCharsets.UTF_8
+
+import grit.core.clock.Clock
+import grit.mcp.google.FakeGoogleServer
+
+/** The GA4 Data API over a [[FakeGoogleServer]], for the property [[FakeAnalytics.Id]], as its
+  * reference says it answers:
+  *
+  *   - a report of `pagePath` by `screenPageViews` and `activeUsers` with `report-by-page`'s rows,
+  *     cut to its `limit`, its totals and `rowCount` as written;
+  *   - any other report, 400 `INVALID_ARGUMENT`, as Google answers names it finds incompatible.
+  *
+  * Filters, orders and dates are carried, not applied: a request's body is what a test reads of
+  * them.
+  */
+final class FakeAnalytics private (google: FakeGoogleServer) {
+
+  google.responding(FakeAnalytics.reportPath)(r => FakeAnalytics.reported(ujson.read(r.body)))
+
+  /** A reader over this fake, reading `clock`. */
+  def rest(clock: Clock): AnalyticsRest^{clock} =
+    new AnalyticsRest(google.base, FakeGoogleServer.authorizer(), clock)
+
+  /** From now, every report is answered `status` with `body`. */
+  def answeringReports(status: Int, body: String): Unit =
+    google.answering(FakeAnalytics.reportPath, status, body)
+
+  /** The raw paths requested, in order. */
+  def paths: Vector[String] = google.requests.map(_.path)
+
+  /** Every report's body, in the order received. */
+  def reports: Vector[ujson.Value] =
+    google.requests.filter(_.method == "POST").map(r => ujson.read(r.body))
+
+  def stop(): Unit = google.stop()
+}
+
+object FakeAnalytics {
+
+  def start(): FakeAnalytics = new FakeAnalytics(FakeGoogleServer.start())
+
+  /** The property it answers for. */
+  val Id: String = "1234"
+
+  /** The path a report of [[Id]] is sent to, as Google takes it. */
+  val reportPath: String = s"properties/$Id:runReport"
+
+  /** `analytics/{name}.json` as written. */
+  def text(name: String): String = {
+    val in = Option(getClass.getResourceAsStream(s"/analytics/$name.json"))
+      .getOrElse(throw new java.lang.AssertionError(s"no fixture analytics/$name.json"))
+    try new String(in.readAllBytes(), UTF_8)
+    finally in.close()
+  }
+
+  /** Google's answer to a report it finds incompatible; its message is not a contract. */
+  val Refused: String =
+    """{"error":{"code":400,"message":"Please remove sessions to make the request compatible.","status":"INVALID_ARGUMENT"}}"""
+
+  private def names(q: ujson.Value, key: String): Vector[String] =
+    q.obj.get(key).flatMap(_.arrOpt).toVector.flatten.flatMap(_.obj.get("name").flatMap(_.strOpt))
+
+  private def reported(q: ujson.Value): (Int, String) =
+    if (
+      names(q, "dimensions") == Vector("pagePath") &&
+      names(q, "metrics") == Vector("screenPageViews", "activeUsers")
+    ) {
+      val limit = q.obj.get("limit").flatMap(_.strOpt).flatMap(_.toIntOption).getOrElse(10000)
+      val answer = ujson.read(text("report-by-page"))
+      answer("rows") = ujson.Arr.from(answer("rows").arr.take(limit))
+      (200, ujson.write(answer))
+    } else (400, Refused)
+}

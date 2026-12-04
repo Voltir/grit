@@ -1,0 +1,19 @@
+{
+  "dimensionHeaders": [{"name": "pagePath"}],
+  "metricHeaders": [
+    {"name": "screenPageViews", "type": "TYPE_INTEGER"},
+    {"name": "activeUsers", "type": "TYPE_INTEGER"}
+  ],
+  "rows": [
+    {"dimensionValues": [{"value": "/"}], "metricValues": [{"value": "1204"}, {"value": "811"}]},
+    {"dimensionValues": [{"value": "/pricing"}], "metricValues": [{"value": "390"}, {"value": "277"}]},
+    {"dimensionValues": [{"value": "/blog/\"quoted\" title"}], "metricValues": [{"value": "96"}, {"value": "88"}]},
+    {"dimensionValues": [{"value": "/about"}], "metricValues": [{"value": "41"}, {"value": "39"}]}
+  ],
+  "totals": [
+    {"dimensionValues": [{"value": "RESERVED_TOTAL"}], "metricValues": [{"value": "1811"}, {"value": "1102"}]}
+  ],
+  "rowCount": 42,
+  "metadata": {"currencyCode": "USD", "timeZone": "America/New_York"},
+  "kind": "analyticsData#runReport"
+}

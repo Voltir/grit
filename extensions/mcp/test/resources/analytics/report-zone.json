@@ -1,0 +1,7 @@
+{
+  "metricHeaders": [{"name": "eventCount", "type": "TYPE_INTEGER"}],
+  "rows": [{"metricValues": [{"value": "5120"}]}],
+  "rowCount": 1,
+  "metadata": {"currencyCode": "USD", "timeZone": "America/New_York"},
+  "kind": "analyticsData#runReport"
+}

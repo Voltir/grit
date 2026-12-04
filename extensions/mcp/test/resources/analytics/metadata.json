@@ -1,0 +1,20 @@
+{
+  "name": "properties/1234/metadata",
+  "dimensions": [
+    {"apiName": "date", "uiName": "Date", "category": "Time"},
+    {"apiName": "pagePath", "uiName": "Page path", "category": "Page / screen"},
+    {"apiName": "pageTitle", "uiName": "Page title", "category": "Page / screen"},
+    {"apiName": "sessionSourceMedium", "uiName": "Session source / medium", "category": "Traffic source"},
+    {"apiName": "country", "uiName": "Country", "category": "Geography"},
+    {"apiName": "deviceCategory", "uiName": "Device category", "category": "Platform / device"},
+    {"apiName": "itemName", "uiName": "Item name", "category": "Ecommerce"},
+    {"apiName": "customEvent:crawler", "uiName": "crawler", "customDefinition": true, "category": "Custom"}
+  ],
+  "metrics": [
+    {"apiName": "screenPageViews", "uiName": "Views", "type": "TYPE_INTEGER", "category": "Page / screen"},
+    {"apiName": "activeUsers", "uiName": "Active users", "type": "TYPE_INTEGER", "category": "User"},
+    {"apiName": "sessions", "uiName": "Sessions", "type": "TYPE_INTEGER", "category": "Session"},
+    {"apiName": "engagementRate", "uiName": "Engagement rate", "type": "TYPE_FLOAT", "category": "Session"},
+    {"apiName": "eventCount", "uiName": "Event count", "type": "TYPE_INTEGER", "category": "Event"}
+  ]
+}
