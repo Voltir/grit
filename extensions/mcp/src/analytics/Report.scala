@@ -228,8 +228,8 @@ enum AnalyticsError derives CanEqual {
   def message: String = this match {
     case Google(failure) => failure.message(AnalyticsRest.Name, Some(AnalyticsRest.Cloud))
     case Refused(said) =>
-      "Google Analytics refused that report as asked: some dimensions and metrics cannot be " +
-        "reported together. Try fewer or other names." +
+      "Google Analytics refused that report as asked (some dimensions and metrics cannot be " +
+        "reported together, for one). Try other names or days." +
         (if (said.isEmpty) "" else s" Google said: ${Quoted(said)}")
   }
 

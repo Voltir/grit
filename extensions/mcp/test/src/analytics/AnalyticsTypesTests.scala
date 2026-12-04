@@ -193,8 +193,8 @@ object AnalyticsTypesTests extends TestSuite {
       "a refusal tells the model Google's message as a JSON string, cut, and logs its status alone"
     ) {
       val sentence =
-        "Google Analytics refused that report as asked: some dimensions and metrics cannot be " +
-          "reported together. Try fewer or other names."
+        "Google Analytics refused that report as asked (some dimensions and metrics cannot be " +
+          "reported together, for one). Try other names or days."
       val long = "x" * 301
       Vector(
         AnalyticsError.Refused("Remove \"sessions\"\nplease."),

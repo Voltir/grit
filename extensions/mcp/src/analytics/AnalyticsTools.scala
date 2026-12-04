@@ -2,6 +2,9 @@ package grit.mcp.analytics
 
 import java.time.LocalDate
 
+import grit.core.clock.Clock
+import grit.core.edge.{Route, ToolRequest}
+import grit.core.place.Service
 import grit.core.tool.{
   Args,
   ArgsError,
@@ -14,8 +17,61 @@ import grit.core.tool.{
   ToolSet,
   ToolSpec
 }
-import grit.core.visibility.Integrity
+import grit.core.tool.{Outcome, Tool, Toolbox, Trimmed}
+import grit.core.visibility.{Integrity, Provenance, Readers, ResultPart}
+import grit.edge.desk.{Run, Tools}
 import grit.mcp.analytics.DateSpan.Day
+import grit.mcp.google.TableLines
+import grit.std.near.Near
+
+/** The requests an analytics edge is sent: [[AnalyticsTools.report]] of one of `properties`, each
+  * as `opened` holds it, read over `rest` with today's date in its zone from `clock`, answered as
+  * [[AnalyticsTools.answer]] says, or [[Outcome.Failed]] with [[AnalyticsTools.refused]]'s words
+  * or an [[AnalyticsError]]'s; `said` hears each failure's cause ([[AnalyticsError.logged]]).
+  */
+// `clock` is a parameter, rather than a capture-set parameter over `rest`, so the class's
+// captures are in its signature (docs/capture-checking.md, "A capset parameter a class's body
+// alone uses").
+final class AnalyticsTools private (
+    clock: Clock,
+    rest: AnalyticsRest^{clock},
+    service: Service,
+    properties: Properties,
+    opened: Map[PropertyName, Opened]
+) extends Tools {
+
+  def run(route: Route, request: ToolRequest, said: String => Unit): Outcome = {
+    val report: Tool.Offered^{clock, said} = AnalyticsTools.report(properties).over { asking =>
+      opened.get(asking.property) match {
+        // The tool offers only the declared names, and every one is opened.
+        case None => Outcome.Failed(s"No property is named ${PropertyName.value(asking.property)}.")
+        case Some(property) =>
+          asking.against(property) match {
+            case Left(fault) => Outcome.Failed(AnalyticsTools.refused(property, fault))
+            case Right(asked) =>
+              rest.report(asked) match {
+                case Left(e) =>
+                  e.logged.foreach(why => said(s"analytics_report: $why"))
+                  Outcome.Failed(e.message)
+                case Right(read) =>
+                  AnalyticsTools.answer(
+                    service,
+                    asked,
+                    read,
+                    LocalDate.ofInstant(clock.now(), property.zone)
+                  )
+              }
+          }
+      }
+    }
+    Toolbox.of[caps.CapSet^{clock, said}](report) match {
+      case Right(box) => Run.request(request, box)
+      // The one tool cannot repeat a name.
+      case Left(repeated) =>
+        Outcome.Failed(s"two analytics tools are named ${ToolName.value(repeated.name)}.")
+    }
+  }
+}
 
 object AnalyticsTools {
 
@@ -174,6 +230,131 @@ object AnalyticsTools {
         s", ${DateSpan.token(a.dates.start)} to ${DateSpan.token(a.dates.end)}",
     Believed.At(Integrity.Untrusted)
   )
+
+  /** The most names a refusal suggests for one it does not offer: 3. */
+  val NearestMost: Int = 3
+
+  /** `report`, read for `asked`, as the model reads it, `today` being the day in the property's
+    * zone: a head of grit's words naming the property, what it holds, its days and zone, the
+    * filter as applied, each metric's total, the completeness caveats Google flagged, that the
+    * counts of yesterday and today are early (when the range reaches them), how the rows run
+    * and how many more Google has, ending with a markdown table's header when there are rows;
+    * then each row its own part at `service`'s place, believed at the cap declared there, one
+    * line of that table: each dimension's value as [[Quoted]] writes it (but a [[Dated]]
+    * dimension's when it is all digits), then each metric's.
+    */
+  def answer(service: Service, asked: Asked, report: Report, today: LocalDate): Outcome.Done = {
+    def dated(day: Day): LocalDate = day match {
+      case Day.On(date) => date
+      case Day.Ago(n) => today.minusDays(n.toLong)
+    }
+    val start = dated(asked.dates.start)
+    val end = dated(asked.dates.end)
+    val property = asked.property.declared
+    val name = PropertyName.value(property.name)
+    val totals = Option
+      .when(report.totals.nonEmpty)(
+        "In all: " + joined(
+          report.totals.zip(report.metrics).map((total, m) => s"$total ${Metric.value(m)}")
+        ) + "."
+      )
+      .toVector
+    val filtered = asked.filter.map { f =>
+      val how = f.test match {
+        case Filter.Test.Exact => "is"
+        case Filter.Test.Contains => "contains"
+        case Filter.Test.BeginsWith => "begins with"
+      }
+      s"Only rows whose ${Dimension.value(f.on)} $how ${Quoted(f.value)}, ignoring case, are " +
+        "counted, in the totals and the rows alike."
+    }
+    val flagged = Vector(
+      Flag.Thresholded ->
+        ("Google withheld rows with too few people in them, to protect their privacy, so " +
+          "these counts may be low."),
+      Flag.Sampled -> "Google estimated these counts from a sample of the data.",
+      Flag.OtherRow -> "Google rolled the rows past its limit into one row named \"(other)\"."
+    ).collect { case (flag, words) if report.flags.contains(flag) => words }
+    val yesterday = today.minusDays(1)
+    val early = Option
+      .when(!end.isBefore(yesterday) && !start.isAfter(today)) {
+        val from = if (start.isAfter(yesterday)) start else yesterday
+        s"The counts from $from on are early: Google Analytics may still add to them over the " +
+          "next day or two."
+      }
+      .toVector
+    val ranked = asked.order match {
+      case Some(Order.ByDimension(d, _)) => s"by ${Dimension.value(d)}, earliest first"
+      case Some(Order.ByMetric(m, _)) => s"by ${Metric.value(m)}, most first"
+      case None => "in Google's order"
+    }
+    val top = asked.order match {
+      case Some(Order.ByMetric(_, _)) => "top "
+      case _ => ""
+    }
+    val rest =
+      if (report.rowCount > report.rows.size)
+        s" Google Analytics has ${report.rowCount} rows in all; the totals count them all."
+      else ""
+    val shown =
+      if (report.rows.isEmpty) "No rows match this report."
+      else if (report.rows.size == 1) s"The one row, below.$rest"
+      else s"The $top${report.rows.size} rows $ranked, each a row of the table below.$rest"
+    val table = new TableLines(
+      report.dimensions.map(Dimension.value) ++ report.metrics.map(Metric.value)
+    )
+    val header = if (report.rows.isEmpty) Vector.empty else table.header
+    val head = (Vector(
+      s"Google Analytics property $name (${property.holds}), $start to $end, in its time zone, " +
+        s"${asked.property.zone}."
+    ) ++ filtered ++ totals ++ flagged ++ early ++ Vector(shown) ++ header).mkString("\n")
+    val bare = report.dimensions.map(Dated)
+    val parts = report.rows.map { r =>
+      val keys = r.keys.zipWithIndex.map { (key, i) =>
+        if (bare.lift(i).contains(true) && key.nonEmpty && key.forall(_.isDigit)) key
+        else Quoted(key)
+      }
+      ResultPart(
+        // A row is Google's count of hits that anyone who knows the property's measurement id
+        // can send: it vouches nothing below the top, so the cap at the service's place alone
+        // decides what it is believed at (Visibility.believed meets the two).
+        Provenance(service.place, Integrity.Authority),
+        Readers.AtPlace,
+        table.row(keys ++ r.values)
+      )
+    }
+    val trimmed = Trimmed.of(head, parts)
+    Outcome.Done(trimmed.head, parts = trimmed.parts)
+  }
+
+  /** What the model is told of `fault`, of a report asked of `opened`: an unoffered name as one
+    * of the other kind, else with the [[NearestMost]] nearest names `opened` offers, those
+    * ending in `:` and the name first (`customEvent:crawler` for `crawler`).
+    */
+  def refused(opened: Opened, fault: Asked.Fault): String = fault match {
+    case Asked.Fault.Bad(why) => why
+    case Asked.Fault.Unoffered(dimensions, metrics) =>
+      val name = PropertyName.value(opened.declared.name)
+      def words(asked: String, kind: String, other: String, isOther: Boolean, among: Set[String]) =
+        if (isOther) s"$asked is a $other, not a $kind."
+        else {
+          val sorted = among.toVector.sorted
+          val near =
+            (sorted
+              .filter(_.endsWith(s":$asked")) ++ Near.nearest(asked, sorted, NearestMost)).distinct
+              .take(NearestMost)
+          s"$name offers no $kind named $asked" +
+            (if (near.isEmpty) "." else s"; the nearest it offers: ${near.mkString(", ")}.")
+        }
+      val offeredDimensions = opened.dimensions.map(Dimension.value)
+      val offeredMetrics = opened.metrics.map(Metric.value)
+      (dimensions
+        .map(Dimension.value)
+        .map(d => words(d, "dimension", "metric", offeredMetrics(d), offeredDimensions)) ++ metrics
+        .map(Metric.value)
+        .map(m => words(m, "metric", "dimension", offeredDimensions(m), offeredMetrics)))
+        .mkString(" ")
+  }
 
   /** The one tool, as an edge advertises it for `properties`. */
   def offered(properties: Properties): ToolSet =
