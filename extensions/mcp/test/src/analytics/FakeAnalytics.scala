@@ -5,8 +5,8 @@ import java.nio.charset.StandardCharsets.UTF_8
 import grit.core.clock.Clock
 import grit.mcp.google.FakeGoogleServer
 
-/** The GA4 Data API over a [[FakeGoogleServer]], for the property [[FakeAnalytics.Id]], as its
-  * reference says it answers:
+/** The GA4 Data API over a [[FakeGoogleServer]], for the properties [[FakeAnalytics.Id]] and
+  * [[FakeAnalytics.SecondId]] alike, as its reference says it answers, and 404 for any other:
   *
   *   - its metadata with `metadata`: the web menu, `itemName` and `customEvent:crawler`;
   *   - a report of `pagePath` by `screenPageViews` and `activeUsers` with `report-by-page`'s rows,
@@ -19,14 +19,23 @@ import grit.mcp.google.FakeGoogleServer
   */
 final class FakeAnalytics private (google: FakeGoogleServer) {
 
-  google.answering(FakeAnalytics.metadataPath, 200, FakeAnalytics.text("metadata"))
-  google.responding(FakeAnalytics.reportPath)(r => FakeAnalytics.reported(ujson.read(r.body)))
+  for (id <- Vector(FakeAnalytics.Id, FakeAnalytics.SecondId)) {
+    google.answering(s"properties/$id/metadata", 200, FakeAnalytics.text("metadata"))
+    google.responding(s"properties/$id:runReport")(r => FakeAnalytics.reported(ujson.read(r.body)))
+  }
+
+  /** The API's base, as an edge is given it. */
+  def api: java.net.URI = google.base
 
   /** A reader over this fake, reading `clock`. */
   def rest(clock: Clock): AnalyticsRest^{clock} =
     new AnalyticsRest(google.base, FakeGoogleServer.authorizer(), clock)
 
-  /** From now, every report is answered `status` with `body`. */
+  /** From now, [[FakeAnalytics.Id]]'s metadata is answered `status` with `body`. */
+  def answeringMetadata(status: Int, body: String): Unit =
+    google.answering(FakeAnalytics.metadataPath, status, body)
+
+  /** From now, every report of [[FakeAnalytics.Id]] is answered `status` with `body`. */
   def answeringReports(status: Int, body: String): Unit =
     google.answering(FakeAnalytics.reportPath, status, body)
 
@@ -46,6 +55,9 @@ object FakeAnalytics {
 
   /** The property it answers for. */
   val Id: String = "1234"
+
+  /** The second property it answers for, as it does for [[Id]]. */
+  val SecondId: String = "5678"
 
   /** The path a report of [[Id]] is sent to, as Google takes it. */
   val reportPath: String = s"properties/$Id:runReport"

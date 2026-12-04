@@ -75,6 +75,29 @@ final class AnalyticsTools private (
 
 object AnalyticsTools {
 
+  /** The tools serving `properties` at `service`'s place over `rest`, each property opened
+    * ([[AnalyticsRest.open]]) in the order declared; or the first that would not open, and why.
+    */
+  def opening(
+      clock: Clock,
+      rest: AnalyticsRest^{clock},
+      service: Service,
+      properties: Properties
+  ): Either[(Property, AnalyticsError | Lacking), AnalyticsTools^{clock}] = {
+    val opened = properties.all.foldLeft[
+      Either[(Property, AnalyticsError | Lacking), Map[PropertyName, Opened]]
+    ](Right(Map.empty)) { (done, property) =>
+      done.flatMap(o =>
+        rest.open(property).left.map((property, _)).map(p => o + (property.name -> p))
+      )
+    }
+    // Matches, not map: a lambda's result may not hold the capability the class captures.
+    opened match {
+      case Left(failed) => Left(failed)
+      case Right(all) => Right(new AnalyticsTools(clock, rest, service, properties, all))
+    }
+  }
+
   /** A call's arguments as read: the property it names, and its report but for the order. */
   final case class Asking(
       property: PropertyName,

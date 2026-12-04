@@ -116,7 +116,19 @@ In dependency order:
   report of a row, since the metadata does not say it; `report` runs an `Asked`, which holds only
   names that opened property offers. A `Report`'s values are Google's strings, its totals over
   every row matched, and its `Flag`s say when rows were withheld, sampled or rolled into
-  "(other)". Imports `google` and `client`; nothing else in mcp imports it.
+  "(other)". `AnalyticsTools` serves one tool, `analytics_report`: one report of one declared
+  property, its dimensions and metrics free text checked against what that property's metadata
+  offers (the declared ones are the menu its description prints; any other offered name is
+  accepted, and one not offered is refused with the nearest offered names). Its answer is a
+  head of grit's words (the property, its days and zone, the filter, the totals, the flags, the
+  early days, how many more rows) and each row its own part at the service's place, one line of
+  a table, every dimension value a JSON string (a dated one's digits aside). A row is a count of
+  hits anyone who knows a property's measurement id can send, with no one author to read
+  (ADR 0036): it vouches nothing, and is believed at the cap the deployment declares at the
+  service's place. A deployment serves it by `AnalyticsEdge.serving` with a
+  `Credential.serviceAccount` made for `AnalyticsRest.ReadOnly` alone; opening opens every
+  declared property and is refused, naming the property, when one lacks a declared name or
+  cannot be read. Imports `google` and `client`; nothing else in mcp imports it.
 - **`edge`**: `McpEdge`, the `ServedEdge` a deployment declares: it registers the service place,
   advertises there (with the instructions the deployment declared for the place, if any, as its
   Place layer), and runs each request by calling its server. A tool whose schema declares `to`
