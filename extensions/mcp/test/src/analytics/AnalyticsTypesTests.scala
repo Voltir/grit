@@ -211,12 +211,15 @@ object AnalyticsTypesTests extends TestSuite {
     }
 
     test("the Data API not turned on is told by its entry in Google Cloud's API library") {
+      // GoogleRestTests pins Off's words; this pins the names analytics gives them.
       val off = AnalyticsError.Google(grit.mcp.google.GoogleFailure.Off)
-      (off.message, off.logged) ==> (
-        "Google Analytics's API is not turned on in the Google Cloud project grit's service " +
-          "account belongs to. Someone who administers that project can turn on the Google " +
-          "Analytics Data API in its APIs & Services page; grit can read Google Analytics once " +
-          "it is on.",
+      (
+        off.message.contains("turn on the Google Analytics Data API"),
+        off.message.contains("grit can read Google Analytics once it is on"),
+        off.logged
+      ) ==> (
+        true,
+        true,
         Some("the Google Analytics Data API is not enabled in the account's project")
       )
     }

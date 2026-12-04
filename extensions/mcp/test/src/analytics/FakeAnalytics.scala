@@ -80,6 +80,8 @@ object FakeAnalytics {
   private def names(q: ujson.Value, key: String): Vector[String] =
     q.obj.get(key).flatMap(_.arrOpt).toVector.flatten.flatMap(_.obj.get("name").flatMap(_.strOpt))
 
+  // Its 400 is this fake's limit (any names but its two canned reports), not an incompatibility
+  // confirmed against GA4: the live contract confirms the real trigger.
   private def reported(q: ujson.Value): (Int, String) =
     if (
       names(q, "dimensions") == Vector("pagePath") &&

@@ -158,17 +158,23 @@ object AnalyticsEdgeTests extends TestSuite {
       withFake { fake =>
         val declared = properties(site, blog)
         val (result, edges, log) = opened(fake, declared)
+        // An advert keeps its set's id alone: the set with that id is pinned by its content.
+        val advertised = AnalyticsTools.offered(declared)
         (
           result,
+          advertised.tools.map(e =>
+            (ToolName.value(e.name), e.parameters("properties")("property")("enum"))
+          ),
           edges.adverts.toVector.map((at, advert) => (at._2, advert.tools, advert.instructions)),
           fake.paths.filter(_.endsWith("metadata")),
           log
         ) ==> (
           Right(()),
+          Vector(("analytics_report", ujson.Arr("site", "blog"))),
           Vector(
             (
               Analytics.place,
-              AnalyticsTools.offered(declared).id,
+              advertised.id,
               PlaceFragments
                 .declared(Analytics.place, AnalyticsEdge.Instructions)
                 .toSeq
@@ -232,7 +238,7 @@ object AnalyticsEdgeTests extends TestSuite {
     }
 
     test(
-      "a call is answered with its rows, each a part at the service's place; a name the property lacks is refused with the nearest; Google's refusal is its words, its status in the operator's log"
+      "a call over an opened property answers its rows at the service's place, or refuses in words the model reads and logs the cause"
     ) {
       withFake { fake =>
         val said = new ConcurrentLinkedQueue[String]()

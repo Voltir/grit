@@ -347,6 +347,22 @@ object AnalyticsToolsTests extends TestSuite {
       )
     }
 
+    test("each filter test word reads as its test") {
+      Vector("exact", "contains", "begins").map(word =>
+        call(
+          ujson.Obj(
+            "property" -> "site",
+            "metrics" -> ujson.Arr("sessions"),
+            "filter" -> ujson.Obj("on" -> "pagePath", "test" -> word, "value" -> "/")
+          )
+        ).map(_.filter.map(_.test))
+      ) ==> Vector(
+        Right(Some(Filter.Test.Exact)),
+        Right(Some(Filter.Test.Contains)),
+        Right(Some(Filter.Test.BeginsWith))
+      )
+    }
+
     test("each malformed argument is refused in words naming it") {
       def asking(more: (String, ujson.Value)*): Either[String, AnalyticsTools.Asking] =
         call(ujson.Obj.from(Vector("property" -> ujson.Str("site")) ++ more))
