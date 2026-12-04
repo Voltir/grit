@@ -37,7 +37,7 @@ import grit.host.checkout.LocalTree
   * hold on it ends, once a turn's `branch_state` has read it, and, at a sweep, for one unused
   * past [[Abandoned]] that it keeps and no process holds, a failure said through `note` and
   * nothing else changed. Its first call sweeps, and so does its first
-  * after [[SweepEvery]] since: every copy unused for [[Kept]] that is neither held nor holding
+  * after [[SweepEvery]] since: every copy unused for [[Unused]] that is neither held nor holding
   * changes never committed is removed, its branch kept, and so is every directory there without
   * its lock; a copy holding such changes goes too, unless held, said through `note` first: with
   * `leftovers` [[Leftovers.Committed]], once unused for [[Abandoned]], its changes committed to
@@ -441,7 +441,7 @@ final class WorkingCopies(
         now
       )
     ) {
-      val cutoff = now - Kept.toMillis
+      val cutoff = now - Unused.toMillis
       val abandoned = now - Unpublished.toMillis
       val idle = now - Abandoned.toMillis
       var asked = 0
@@ -457,15 +457,15 @@ final class WorkingCopies(
           val dir = dirOf(name)
           if (Files.exists(lockOf(dir))) {
             val last = lastUsed(name)
-            val kept = (last < cutoff && free(name)) || committedAway(name, now)
+            val aged = (last < cutoff && free(name)) || committedAway(name, now)
             val done =
-              if (kept || last >= idle) false
+              if (aged || last >= idle) false
               else {
                 val (removed, spent) = doneAway(name, offered, asked)
                 asked = spent
                 removed
               }
-            kept || done || (last < abandoned && discarded(name))
+            aged || done || (last < abandoned && discarded(name))
           } else { stoppedIn(name); LocalTree.removed(dir).isEmpty }
         }
         // Those kept unused past [[Abandoned]] stop what their builds left running, unless a
@@ -990,7 +990,7 @@ object WorkingCopies {
   val Most: Int = 8
 
   /** 7 days: how long a copy neither held nor holding changes is kept unused. */
-  val Kept: FiniteDuration = FiniteDuration(7, TimeUnit.DAYS)
+  val Unused: FiniteDuration = FiniteDuration(7, TimeUnit.DAYS)
 
   /** 2 minutes: the longest a git command runs. */
   val GitLongest: FiniteDuration = FiniteDuration(2, TimeUnit.MINUTES)

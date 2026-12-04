@@ -230,7 +230,7 @@ object WorkingCopiesTests extends TestSuite {
 
   val tests = Tests {
     test(
-      "the first call removes a copy unused for Kept, its branch kept; one used since, or holding changes, stays"
+      "the first call removes a copy unused for Unused, its branch kept; one used since, or holding changes, stays"
     ) {
       inRepository { repo =>
         val clock = new SetClock(start)
@@ -252,7 +252,7 @@ object WorkingCopiesTests extends TestSuite {
         Files.writeString(made(earlier, "draft").resolve("draft.txt"), "unsaved")
         clock.at = start.plusSeconds(6 * 86400)
         val _ = made(earlier, "recent")
-        clock.at = start.plusMillis(WorkingCopies.Kept.toMillis).plusSeconds(3600)
+        clock.at = start.plusMillis(WorkingCopies.Unused.toMillis).plusSeconds(3600)
         val _ = made(over(repo, clock), "next")
         (present(repo), hasBranch(repo, repo.source, "grit/old")) ==> (
           Vector("draft", "next", "recent"),
@@ -908,7 +908,7 @@ object WorkingCopiesTests extends TestSuite {
           (false, true),
           false,
           Vector(
-            // The first sweep's copy, unused past Kept by the second, its branch holding nothing.
+            // The first sweep's copy, unused past Unused by the second, its branch holding nothing.
             "[main] deleting grit/a here and on its remote repository: origin's default branch holds all of it",
             s"[main] deleting grit/young, never offered, its last commit $young"
           )
@@ -1307,7 +1307,7 @@ object WorkingCopiesTests extends TestSuite {
         val clock = new SetClock(start)
         val copies = over(repo, clock)
         val _ = made(copies, "old")
-        clock.at = start.plusMillis(WorkingCopies.Kept.toMillis).plusSeconds(60)
+        clock.at = start.plusMillis(WorkingCopies.Unused.toMillis).plusSeconds(60)
         val _ = made(copies, "new")
         present(repo) ==> Vector("new")
       }
