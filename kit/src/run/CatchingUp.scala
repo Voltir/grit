@@ -14,8 +14,10 @@ import grit.dbos.engine.Swept
   */
 private[run] object CatchingUp {
 
-  /** How long [[drain]] waits between looks at the workflows it is waiting out: 2 s. */
-  val Pause: Duration = Duration.ofSeconds(2)
+  /** How long [[drain]] waits between looks at the workflows it is waiting out, each look a
+    * sweep: 500 ms.
+    */
+  val Pause: Duration = Duration.ofMillis(500)
 
   /** Said once before a backfill asks to hear: what it hears keeps the label shown. */
   val Relabel: String =

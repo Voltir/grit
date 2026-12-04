@@ -22,8 +22,8 @@ private[grit] object OnceRuns {
   /** 10 minutes: how late a once run may start after it is due. */
   val Late: Grace = Grace.of(10.minutes).getOrElse(Grace.Zero)
 
-  /** How often a run is looked at while it is waited for: 2 s. */
-  val Every: FiniteDuration = 2.seconds
+  /** How often a run is looked at while it is waited for: 250 ms, two reads each time. */
+  val Every: FiniteDuration = 250.millis
 
   /** Why `runs` are not `plugin`'s to run in `d`, the first that is not: `plugin` is not
     * `d`'s, a run's job is not `plugin`'s, a run's key is one of `d`'s declared schedules', or
