@@ -251,7 +251,7 @@ object SpawningTests extends TestSuite {
   private val reviewing = {
     def key(r: Spawning.SentBack): String = s"${r.call.round}:${r.call.index}"
     Spawning.sendBack(
-      ReviewSteps[Spawning.SentBack](
+      SendBackSteps[Spawning.SentBack](
         StepName.keyed[Spawning.SentBack]("narrow")(key),
         StepName.keyed[Spawning.SentBack]("next")(key),
         StepName.keyed[Spawning.SentBack]("await")(key),

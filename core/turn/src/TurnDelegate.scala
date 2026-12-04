@@ -37,7 +37,7 @@ object TurnDelegate {
     */
   def shown(asked: Delegate): String = asked match {
     case Delegate.Start(agent, _) => s"${ToolName.value(Name)} ${AgentType.value(agent)}"
-    case Delegate.Review(run, _) => s"${ToolName.value(Name)} ${WorkName.value(run)}"
+    case Delegate.SendBack(run, _) => s"${ToolName.value(Name)} ${WorkName.value(run)}"
   }
 
   /** The integrity a call's result is kept at when its run came to `came`: what
@@ -102,7 +102,7 @@ object TurnDelegate {
                 work <- WorkName.of(name).left.map(ArgsError.Refused("run", _))
                 text <- a.findings.toRight(ArgsError.Missing("findings", findings.accepts))
                 said <- WentOn.Findings.of(text).left.map(ArgsError.Refused("findings", _))
-              } yield Delegate.Review(work, said)
+              } yield Delegate.SendBack(work, said)
           })
       )
     }

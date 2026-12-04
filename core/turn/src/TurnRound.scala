@@ -5,7 +5,7 @@ import java.time.Instant
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.DurationConverters.ScalaDurationOps
 
-import grit.act.phase.{Calling, ReviewSteps, SpawnEnv, SpawnSteps, Spawning}
+import grit.act.phase.{Calling, SendBackSteps, SpawnEnv, SpawnSteps, Spawning}
 import grit.core.act.{Acting, ActsFor, Allowance, Delegated, Extraction, Gates}
 import grit.core.approval.Approval
 import grit.core.durable.{Flow, Observed, Step, StepName}
@@ -274,7 +274,7 @@ private[turn] object TurnRound {
       * `call:n:j:narrow`, `call:n:j:next`, `call:n:j:await` (a label never recorded) and
       * `call:n:j:read`.
       */
-    def reviewing[I <: OfCall]: ReviewSteps[I] = ReviewSteps[I](
+    def sendingBack[I <: OfCall]: SendBackSteps[I] = SendBackSteps[I](
       StepName.keyed[OfCall]("call")(c => Step.Narrow(n(c), j(c)).key),
       StepName.keyed[OfCall]("call")(c => Step.Next(n(c), j(c)).key),
       StepName.keyed[OfCall]("call")(c => Step.Await(n(c), j(c)).key),
@@ -676,28 +676,28 @@ private[turn] object TurnRound {
       .keeping
       .map((r, came) => Came(r.delegation, came))
     val sentBack = Spawning
-      .sendBack[Reviewing](Names.reviewing[Reviewing], _.review)
+      .sendBack[SendingBack](Names.sendingBack[SendingBack], _.sentBack)
       .over[Env](r => r.spawning)
       .keeping
       .map((r, came) => Came(r.delegation, came))
     val requested = Flow.fromEither[Delegation, Either[TurnFailure, Settled], Requested](d =>
       requestOf(d).map(Requested(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
     )
-    val found = Flow.fromEither[Delegation, Either[TurnFailure, Settled], Reviewing](d =>
-      reviewOf(d).map(Reviewing(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
+    val found = Flow.fromEither[Delegation, Either[TurnFailure, Settled], SendingBack](d =>
+      sendBackOf(d).map(SendingBack(d, _)).toRight(Left(TurnFailure.Store(Unrequested)))
     )
     val start = Flow.attempt(requested.andThen(spawned).andThen(Flow.step(answered))).map(_.merge)
     val onward = Flow.attempt(found.andThen(sentBack).andThen(Flow.step(answered))).map(_.merge)
     Flow.branch((d: Delegation) =>
       d.asked match {
         case _: Delegate.Start => Left(d)
-        case _: Delegate.Review => Right(d)
+        case _: Delegate.SendBack => Right(d)
       }
     )(start, onward)
   }
 
   /** `d`'s request, when it starts a run; `None` only when its slot is not of its turn, which a
-    * slot made of the turn's own ref never is, or when it reviews one.
+    * slot made of the turn's own ref never is, or when it sends findings back to one.
     */
   private def requestOf(d: Delegation): Option[Spawning.Request] = d.asked match {
     case Delegate.Start(agent, task) =>
@@ -710,14 +710,14 @@ private[turn] object TurnRound {
         at.level,
         l.routed.bound
       )
-    case _: Delegate.Review => None
+    case _: Delegate.SendBack => None
   }
 
-  /** `d`'s review, when it sends findings back to a run; `None` when it starts one, or its slot
-    * is not of its turn.
+  /** `d`'s send-back, when it sends findings back to a run; `None` when it starts one, or its
+    * slot is not of its turn.
     */
-  private def reviewOf(d: Delegation): Option[Spawning.SentBack] = d.asked match {
-    case Delegate.Review(run, findings) =>
+  private def sendBackOf(d: Delegation): Option[Spawning.SentBack] = d.asked match {
+    case Delegate.SendBack(run, findings) =>
       val (at, l) = (d.call.at, d.call.at.looping)
       Spawning.SentBack.of(d.slot.call, acting(at, l), run, findings, at.level, l.routed.bound)
     case _: Delegate.Start => None
@@ -727,7 +727,7 @@ private[turn] object TurnRound {
   private def acting(at: Progress, l: Looping): Acting =
     Acting(l.turn, ActsFor.Asker, Allowance.Admitted, l.gates, at.level)
 
-  /** Why a call that spawns or reviews is failed when its request cannot be made. */
+  /** Why a call that spawns or sends findings back is failed when its request cannot be made. */
   private val Unrequested: String = "a spawn's call is not of its own turn"
 
   /** `delegation`'s call, asked of a child as `request`. */
@@ -736,8 +736,8 @@ private[turn] object TurnRound {
     def slot: Slot = delegation.slot
   }
 
-  /** `delegation`'s call, asked of a run as `review`. */
-  private final case class Reviewing(delegation: Delegation, review: Spawning.SentBack)
+  /** `delegation`'s call, asked of a run as `sentBack`. */
+  private final case class SendingBack(delegation: Delegation, sentBack: Spawning.SentBack)
       extends OfCall {
     def slot: Slot = delegation.slot
   }

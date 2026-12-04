@@ -349,7 +349,7 @@ private[engine] final class Recorder(
       findings: WentOn.Findings,
       by: Account,
       classification: Label
-  )(using Tx^): Either[StoreError, Either[InboxError, Recorder.Reviewed]] =
+  )(using Tx^): Either[StoreError, Either[InboxError, Recorder.SentBack]] =
     conversations.get(run.conversationId).flatMap {
       case None => Right(Left(InboxError.Invalid(InboxError.NotARun)))
       case Some(c) =>
@@ -363,7 +363,7 @@ private[engine] final class Recorder(
               Left(InboxError.Above(classification, c.label))
             else
               Right(
-                Recorder.Reviewed(
+                Recorder.SentBack(
                   c.origin,
                   newest,
                   Recorder.numberOf(first),
@@ -384,7 +384,7 @@ private[engine] final class Recorder(
     * the turn rung once it ends.
     */
   private[engine] def sentBack(
-      found: Recorder.Reviewed,
+      found: Recorder.SentBack,
       findings: WentOn.Findings,
       by: Account,
       believed: Integrity,
@@ -593,7 +593,7 @@ private[dbos] object Recorder {
     * spawn note's label and worth, its newest turn and that turn's number, the run's task, and
     * whether the newest turn already began with the findings.
     */
-  private[engine] final case class Reviewed(
+  private[engine] final case class SentBack(
       origin: Origin,
       newest: TurnRef,
       number: Int,

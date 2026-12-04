@@ -66,7 +66,7 @@ object McpRouteTests extends TestSuite {
   private def spawning(
       onStart: Either[Delegated, Origin.Work] = Right(fixTypo),
       onStatus: Delegated = Delegated.Unspawned("unasked"),
-      onReview: Either[InboxError, NextTurn] = Right(NextTurn.Running)
+      onSentBack: Either[InboxError, NextTurn] = Right(NextTurn.Running)
   ): ScriptedSpawns =
     new ScriptedSpawns(
       Vector(
@@ -75,7 +75,7 @@ object McpRouteTests extends TestSuite {
       ),
       onStart,
       onStatus,
-      onReview
+      onSentBack
     )
 
   /** `delegate`'s arguments asking a `coder` run on a task with a check and a name. */
@@ -207,7 +207,7 @@ object McpRouteTests extends TestSuite {
         Right(("delegate_status is given only by a caller believed at member", true)),
         Right(("delegate_findings is given only by a caller believed at member", true))
       )
-      (spawns.started, spawns.asked, spawns.reviewed) ==> (
+      (spawns.started, spawns.asked, spawns.sentBacks) ==> (
         Vector.empty,
         Vector.empty,
         Vector.empty
@@ -218,13 +218,13 @@ object McpRouteTests extends TestSuite {
       "delegate_findings starts the run's next turn as its caller asks, and answers its name"
     ) {
       val turn = TurnRef(ConversationId("run"), TurnSeq(2))
-      val spawns = spawning(onReview = Right(NextTurn.Started(turn)))
+      val spawns = spawning(onSentBack = Right(NextTurn.Started(turn)))
       findings(routed(spawns = spawns, callers = Callers.owner(Own)), Finding) ==>
         Right(
           ("scratch/fix-typo has begun its next turn: delegate_status gives its reply.", false)
         )
-      spawns.reviewed ==> Vector(
-        ScriptedSpawns.Review(
+      spawns.sentBacks ==> Vector(
+        ScriptedSpawns.SendBack(
           Own.account,
           Integrity.Authority,
           fixTypo,
@@ -236,8 +236,8 @@ object McpRouteTests extends TestSuite {
     test(
       "delegate_findings tells a run still working to be sent findings once it has replied, and one that has had its six turns that it takes no more"
     ) {
-      def told(onReview: Either[InboxError, NextTurn]) =
-        findings(routed(spawns = spawning(onReview = onReview)), Finding)
+      def told(onSentBack: Either[InboxError, NextTurn]) =
+        findings(routed(spawns = spawning(onSentBack = onSentBack)), Finding)
       (
         told(Right(NextTurn.Running)),
         told(Right(NextTurn.Spent(grit.core.inbox.SpawnInbox.Turns)))
@@ -250,7 +250,7 @@ object McpRouteTests extends TestSuite {
     test(
       "delegate_findings refuses blank findings, findings over the bound, and a name that is not a run, unrun"
     ) {
-      val spawns = spawning(onReview = Right(NextTurn.Running))
+      val spawns = spawning(onSentBack = Right(NextTurn.Running))
       val r = routed(spawns = spawns)
       val over = "f" * (WentOn.TailBytes + 1)
       (
@@ -264,7 +264,7 @@ object McpRouteTests extends TestSuite {
         Right(("`fix-typo` is not a run as delegate answers one, <repository>/<run>.", true)),
         Right(("why: not an argument of delegate_findings", true))
       )
-      spawns.reviewed ==> Vector.empty
+      spawns.sentBacks ==> Vector.empty
     }
 
     test(

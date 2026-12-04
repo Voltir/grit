@@ -13,5 +13,5 @@ enum Delegate extends caps.Pure {
   case Start(agent: AgentType, task: String)
 
   /** `findings` sent back to the run `run` as its next turn. */
-  case Review(run: WorkName, findings: WentOn.Findings)
+  case SendBack(run: WorkName, findings: WentOn.Findings)
 }

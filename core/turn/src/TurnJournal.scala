@@ -413,7 +413,7 @@ private[turn] object TurnJournal {
       )
     case TurnTools.Kind.Delegating(Delegate.Start(agent, task)) =>
       ujson.Obj("delegating" -> AgentType.value(agent), "task" -> task)
-    case TurnTools.Kind.Delegating(Delegate.Review(run, findings)) =>
+    case TurnTools.Kind.Delegating(Delegate.SendBack(run, findings)) =>
       ujson.Obj("review" -> WorkName.value(run), "findings" -> findings.text)
   }
 
@@ -433,7 +433,7 @@ private[turn] object TurnJournal {
         run <- WorkName.of(name).left.map(e => s"kind: $e")
         text <- o.get("findings").flatMap(_.strOpt).toRight("kind: no findings")
         findings <- WentOn.Findings.of(text).left.map(e => s"kind: $e")
-      } yield TurnTools.Kind.Delegating(Delegate.Review(run, findings))
+      } yield TurnTools.Kind.Delegating(Delegate.SendBack(run, findings))
     case ujson.Obj(o) =>
       for {
         name <- o.get("hosted").flatMap(_.strOpt).toRight("kind: no hosted tool")

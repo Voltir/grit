@@ -39,7 +39,7 @@ final case class SpawnSteps[I](
 )
 
 /** The steps a call that sends findings back to a run ([[Spawning.sendBack]]) is recorded by. */
-final case class ReviewSteps[I](
+final case class SendBackSteps[I](
     narrow: StepName[I],
     next: StepName[I],
     await: StepName[I],
@@ -205,7 +205,7 @@ object Spawning {
     * word names no ending.
     */
   def sendBack[I](
-      steps: ReviewSteps[I],
+      steps: SendBackSteps[I],
       asked: I -> SentBack
   ): Flow[SpawnEnv, I, Nothing, Delegated] = {
     val narrow = Step.transact[SpawnEnv, I, Label](steps.narrow, i => asked(i).parent.subject)(_ =>

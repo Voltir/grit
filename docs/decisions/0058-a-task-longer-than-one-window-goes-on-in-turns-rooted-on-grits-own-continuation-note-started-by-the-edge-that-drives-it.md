@@ -74,7 +74,7 @@ Decision:
 
 Revised (2026-12-01): a next turn is begun by findings too, not only by the driving edge. A
 reviewer's findings (`WentOn.Findings`) begin a run's next turn through
-`SpawnInbox.reviewed`, written through the account that wrote its spawn note, with the turn
+`SpawnInbox.sentBack`, written through the account that wrote its spawn note, with the turn
 that sent them named as its waiter, rung once it ends. They are sent by an edge
 (`delegate_findings`) or by a move: a parent turn's `delegate` call naming a run its
 conversation spawned (ADR 0068). A run takes at most `SpawnInbox.Turns` turns however they

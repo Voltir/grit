@@ -716,8 +716,8 @@ final class InMemoryInbox(
           case (None, _) => Left(InboxError.Invalid(InboxError.Unwritten))
         }
 
-  /** What a review reads of a run before it decides, as `Recorder.Reviewed` reads it. */
-  private final case class Reviewed(
+  /** What a send-back reads of a run before it decides, as `Recorder.SentBack` reads it. */
+  private final case class SentBack(
       origin: Origin,
       newest: TurnRef,
       number: Int,
@@ -737,7 +737,7 @@ final class InMemoryInbox(
   ): Either[InboxError, NextTurn] =
     if (down) unavailable
     else
-      inTx(reviewing(run, findings, by, classification)).left
+      inTx(sendingBack(run, findings, by, classification)).left
         .map(InboxError.stored)
         .flatMap(identity)
         .flatMap(found =>
@@ -751,15 +751,15 @@ final class InMemoryInbox(
             }
         )
 
-  /** The run `run` names as a review reads it: its newest turn, that turn's number, its task,
+  /** The run `run` names as a send-back reads it: its newest turn, that turn's number, its task,
     * and its spawn note's label and worth, whether the newest turn already began with `findings`.
     */
-  private def reviewing(
+  private def sendingBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
       classification: Label
-  )(using Tx^): Either[StoreError, Either[InboxError, Reviewed]] =
+  )(using Tx^): Either[StoreError, Either[InboxError, SentBack]] =
     for {
       known <- conversations.get(run.conversationId)
       note <- known.fold(Right(None): Either[StoreError, Option[Entry]])(c =>
@@ -773,7 +773,7 @@ final class InMemoryInbox(
         else if (!c.label.dominates(classification)) Left(InboxError.Above(classification, c.label))
         else
           Right(
-            Reviewed(
+            SentBack(
               c.origin,
               newest,
               numberOf(first),
@@ -792,7 +792,7 @@ final class InMemoryInbox(
     * continues with the branch its turn read.
     */
   private def beginning(
-      found: Reviewed,
+      found: SentBack,
       findings: WentOn.Findings,
       by: Account,
       believed: Integrity,
@@ -847,7 +847,7 @@ final class InMemoryInbox(
     case _ => 1
   }
 
-  /** Whether `first` is a continuation for `findings`' reason: a rerun of the same review. */
+  /** Whether `first` is a continuation for `findings`' reason: a rerun of the same send-back. */
   private def again(first: Option[Entry], findings: WentOn.Findings): Boolean =
     first.exists(_.payload match {
       case Payload.Continuation(_, _, reason, _, _) => reason == findings
@@ -1000,7 +1000,7 @@ object InMemoryInbox {
 
   /** Empty in-memory stores, under `visibility`, taking an account's person to be as `person`
     * says and what a trusted realm attests it as `membership` says, reading what `records`
-    * holds of rooms and groups, and reading a reviewed run's branch through `requests`. Its
+    * holds of rooms and groups, and reading a run sent findings back to through `requests`. Its
     * transactions are opened at public clearance, so it reads only a run kept at Public.
     */
   def fresh(

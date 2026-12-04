@@ -167,7 +167,7 @@ private[turn] final class Rounding[C^](
     val call = asked.call
     val outcome = asked.asked match {
       case Delegate.Start(agent, _) => Delegated.said(agent, Spawning.named(call.slot.call), came)
-      case Delegate.Review(run, _) => Delegated.continued(run, came)
+      case Delegate.SendBack(run, _) => Delegated.continued(run, came)
     }
     settling.answer(
       call.slot,
