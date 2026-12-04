@@ -16,9 +16,8 @@ final case class Commands private (first: Argv, rest: Vector[Argv]) extends caps
 
 object Commands {
 
-  /** 5: the first and 4 after it, within [[grit.core.host.Runs.MostEnded]]'s 8, so each
-    * command's output file outlives the call.
-    */
+  /** 5: the first and 4 after it, within [[grit.core.host.Runs.MostEnded]]'s 8. */
+  // Each command's output file outlives the call.
   val Most = 5
 
   /** `first` and `rest` as one call's commands; `Left` why not: more than [[Most]], or a

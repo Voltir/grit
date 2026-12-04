@@ -155,9 +155,7 @@ object SpawnInbox {
     */
   final case class Child(turn: TurnRef, agent: AgentType, cap: SpendCap, by: Account)
 
-  /** 6: the most turns a run is given, its first included: room for a plan, a turn for each of
-    * several commits, and findings sent back.
-    */
+  /** 6: the most turns a run is given, its first included. */
   val Turns: Int = 6
 
   /** The topic a child's ring reaches its parent's workflow on: one per child. */
