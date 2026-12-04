@@ -13,11 +13,11 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
 
   private val google = new GoogleRest[AnalyticsError](authorizer, clock, AnalyticsRest.refined)
 
-  /** `property` opened by its metadata and one report of a row, which names its zone:
-    * [[AnalyticsError.Lacking]] the declared names its metadata does not offer, and
-    * `Google(Malformed)` when the report names no zone.
+  /** `property` opened by its metadata and one report of a row, which names its zone: [[Lacking]]
+    * the declared names its metadata does not offer, and `Google(Malformed)` when the report
+    * names no zone.
     */
-  def open(property: Property): Either[AnalyticsError, Opened] =
+  def open(property: Property): Either[AnalyticsError | Lacking, Opened] =
     for {
       metadata <- failed(
         google.json(
@@ -68,7 +68,12 @@ object AnalyticsRest {
   val ReadOnly: Set[String] = Set("https://www.googleapis.com/auth/analytics.readonly")
 
   /** The API's name in a person's words. */
-  private[analytics] val Name: String = "Analytics"
+  private[analytics] val Name: String = "Google Analytics"
+
+  /** The API's entry in a Google Cloud project's API library, which an older "Google Analytics
+    * API" is not.
+    */
+  private[analytics] val Cloud: String = "Google Analytics Data API"
 
   /** Analytics' own reading of a refusal, before the table its APIs share. */
   private val refined: (Int, Vector[String], String) -> Option[AnalyticsError] =

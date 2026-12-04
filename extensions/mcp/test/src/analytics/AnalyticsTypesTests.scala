@@ -93,7 +93,7 @@ object AnalyticsTypesTests extends TestSuite {
       ).map((dims, mets) => Opened.of(site, dims, mets, zone).map(_.declared)) ==> Vector(
         Right(site),
         Left(
-          AnalyticsError.Lacking(
+          Lacking(
             Vector("pagePath", "pageTitle", "sessionSourceMedium", "country", "deviceCategory")
               .map(dimension),
             Vector(metric("sessions"))
@@ -187,6 +187,38 @@ object AnalyticsTypesTests extends TestSuite {
         site.dimensions.map(m => Dimension.of(Dimension.value(m.field))).filter(_.isLeft),
         site.metrics.map(m => Metric.of(Metric.value(m.field))).filter(_.isLeft)
       ) ==> (Vector.empty, Vector.empty)
+    }
+
+    test(
+      "a refusal tells the model Google's message as a JSON string, cut, and logs its status alone"
+    ) {
+      val sentence =
+        "Google Analytics refused that report as asked: some dimensions and metrics cannot be " +
+          "reported together. Try fewer or other names."
+      val long = "x" * 301
+      Vector(
+        AnalyticsError.Refused("Remove \"sessions\"\nplease."),
+        AnalyticsError.Refused(""),
+        AnalyticsError.Refused(long)
+      ).map(e => (e.message, e.logged)) ==> Vector(
+        (
+          sentence + " Google said: \"Remove \\\"sessions\\\"\\nplease.\"",
+          Some("Google Analytics answered 400")
+        ),
+        (sentence, Some("Google Analytics answered 400")),
+        (sentence + s" Google said: \"${"x" * 300}…\"", Some("Google Analytics answered 400"))
+      )
+    }
+
+    test("the Data API not turned on is told by its entry in Google Cloud's API library") {
+      val off = AnalyticsError.Google(grit.mcp.google.GoogleFailure.Off)
+      (off.message, off.logged) ==> (
+        "Google Analytics's API is not turned on in the Google Cloud project grit's service " +
+          "account belongs to. Someone who administers that project can turn on the Google " +
+          "Analytics Data API in its APIs & Services page; grit can read Google Analytics once " +
+          "it is on.",
+        Some("the Google Analytics Data API is not enabled in the account's project")
+      )
     }
   }
 }

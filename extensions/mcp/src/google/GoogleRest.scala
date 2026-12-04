@@ -48,28 +48,30 @@ enum GoogleFailure derives CanEqual {
   case Malformed(why: String)
 
   /** What the model reads of it, and may say, with `api` the API's name as a person knows it
-    * ("Drive", "Search Console"): what happened and what a person can do, in plain words naming
-    * no setting of the deployment's.
+    * ("Drive", "Search Console"), and `cloud` its entry in a Google Cloud project's API library
+    * when that is not "Google `api` API": what happened and what a person can do, in plain words
+    * naming no setting of the deployment's.
     */
-  def message(api: String): String = this match {
+  def message(api: String, cloud: Option[String] = None): String = this match {
     case NoToken(_) => s"$api access isn't working just now; tell an administrator."
     case Hidden => s"grit can't see that in $api: it isn't shared with grit, or doesn't exist."
     case Off =>
       s"$api's API is not turned on in the Google Cloud project grit's service account " +
-        s"belongs to. Someone who administers that project can turn on the Google $api API in " +
+        s"belongs to. Someone who administers that project can turn on the " +
+        s"${cloud.getOrElse(s"Google $api API")} in " +
         s"its APIs & Services page; grit can read $api once it is on."
     case Busy(_) => s"$api is busy just now; try again in a minute."
     case Unreachable(why) => s"$api could not be reached ($why); try again in a minute."
     case Malformed(_) => s"$api's answer couldn't be read; try again later."
   }
 
-  /** What the operator's log is told of it beside [[message]], `api` named as there: its cause;
-    * `None` for [[Hidden]], which a person's own ask explains.
+  /** What the operator's log is told of it beside [[message]], `api` and `cloud` as there: its
+    * cause; `None` for [[Hidden]], which a person's own ask explains.
     */
-  def logged(api: String): Option[String] = this match {
+  def logged(api: String, cloud: Option[String] = None): Option[String] = this match {
     case NoToken(why) => Some(s"$api gave no access: $why")
     case Hidden => None
-    case Off => Some(s"the $api API is not enabled in the account's project")
+    case Off => Some(s"the ${cloud.getOrElse(s"$api API")} is not enabled in the account's project")
     case Busy(status) => Some(s"$api answered $status")
     case Unreachable(why) => Some(s"$api could not be reached: $why")
     case Malformed(why) => Some(s"$api's answer could not be read: $why")

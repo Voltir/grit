@@ -80,21 +80,21 @@ final case class Opened private (
 
 object Opened {
 
-  /** `declared` opened, offering `dimensions` and `metrics` at `zone`:
-    * [[AnalyticsError.Lacking]] the declared names they do not hold.
+  /** `declared` opened, offering `dimensions` and `metrics` at `zone`: [[Lacking]] the declared
+    * names they do not hold.
     */
   def of(
       declared: Property,
       dimensions: Set[Dimension],
       metrics: Set[Metric],
       zone: ZoneId
-  ): Either[AnalyticsError, Opened] = {
+  ): Either[Lacking, Opened] = {
     val lackedDimensions = declared.dimensions.map(_.field).filterNot(dimensions)
     val lackedMetrics = declared.metrics.map(_.field).filterNot(metrics)
     Either.cond(
       lackedDimensions.isEmpty && lackedMetrics.isEmpty,
       Opened(declared, dimensions, metrics, zone),
-      AnalyticsError.Lacking(lackedDimensions, lackedMetrics)
+      Lacking(lackedDimensions, lackedMetrics)
     )
   }
 }
@@ -212,6 +212,9 @@ final case class Report(
     rowCount: Int
 ) derives CanEqual
 
+/** The declared names a property's metadata does not offer. */
+final case class Lacking(dimensions: Vector[Dimension], metrics: Vector[Metric]) derives CanEqual
+
 /** Why a property could not be read. */
 enum AnalyticsError derives CanEqual {
   case Google(failure: GoogleFailure)
@@ -221,6 +224,30 @@ enum AnalyticsError derives CanEqual {
     */
   case Refused(said: String)
 
-  /** The declared names its metadata does not offer. */
-  case Lacking(dimensions: Vector[Dimension], metrics: Vector[Metric])
+  /** What the model is told: of a refusal, Google's message too, as [[Quoted]] writes it. */
+  def message: String = this match {
+    case Google(failure) => failure.message(AnalyticsRest.Name, Some(AnalyticsRest.Cloud))
+    case Refused(said) =>
+      "Google Analytics refused that report as asked: some dimensions and metrics cannot be " +
+        "reported together. Try fewer or other names." +
+        (if (said.isEmpty) "" else s" Google said: ${Quoted(said)}")
+  }
+
+  /** What the operator's log is told, beside the model's words: never Google's message. */
+  def logged: Option[String] = this match {
+    case Google(failure) => failure.logged(AnalyticsRest.Name, Some(AnalyticsRest.Cloud))
+    case Refused(_) => Some(s"${AnalyticsRest.Name} answered 400")
+  }
+}
+
+/** Text from outside grit as a JSON string, so no quote or line break in it reads as grit's:
+  * its first [[Quoted.Most]] characters, then `…` when it held more.
+  */
+private[analytics] object Quoted {
+
+  /** The most characters quoted: 300. */
+  val Most: Int = 300
+
+  def apply(text: String): String =
+    ujson.write(ujson.Str(if (text.length > Most) text.take(Most) + "…" else text))
 }

@@ -325,8 +325,7 @@ object AnalyticsRestRequestTests extends TestSuite {
       withFake { fake =>
         fake.rest(Clock.system()).open(declared)
       } ==> Left(
-        AnalyticsError
-          .Lacking(Vector(dimension("customEvent:missing")), Vector(metric("fooCount")))
+        Lacking(Vector(dimension("customEvent:missing")), Vector(metric("fooCount")))
       )
     }
 
