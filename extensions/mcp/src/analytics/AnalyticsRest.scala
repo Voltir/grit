@@ -78,8 +78,8 @@ object AnalyticsRest {
   private[analytics] val Name: String = "Google Analytics"
 
   /** Analytics' own reading of a refusal, before the table its APIs share. */
-  private val refined: (Int, Vector[String]) -> Option[AnalyticsError] = (status, reasons) =>
-    Option.when(status == 400)(AnalyticsError.Refused(reasons))
+  private val refined: (Int, Vector[String], String) -> Option[AnalyticsError] =
+    (status, _, said) => Option.when(status == 400)(AnalyticsError.Refused(said))
 
   /** The report that learns a property's zone, which its metadata does not say: one row of
     * yesterday's events.

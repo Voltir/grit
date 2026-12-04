@@ -201,11 +201,19 @@ object AnalyticsRestRequestTests extends TestSuite {
       )
     }
 
-    test("names Google finds incompatible are Refused, read by the status alone") {
-      withFake { fake =>
-        fake.answeringReports(400, """{"error":{"code":400,"status":"INVALID_ARGUMENT"}}""")
-        read(fake)
-      } ==> Left(AnalyticsError.Refused(Vector.empty))
+    test("names Google finds incompatible are Refused by the status, with Google's message") {
+      Vector(
+        FakeAnalytics.Refused,
+        """{"error":{"code":400,"status":"INVALID_ARGUMENT"}}"""
+      ).map(body =>
+        withFake { fake =>
+          fake.answeringReports(400, body)
+          read(fake)
+        }
+      ) ==> Vector(
+        Left(AnalyticsError.Refused("Please remove sessions to make the request compatible.")),
+        Left(AnalyticsError.Refused(""))
+      )
     }
 
     test("a spent quota is Busy") {

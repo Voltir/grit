@@ -78,13 +78,14 @@ enum GoogleFailure derives CanEqual {
 
 /** Requests to Google's REST APIs with `authorizer`'s token at `clock`'s time, each timing out
   * after `timeout`. A status other than 200 is first given to `refine`, with the reasons its body
-  * gives (`error.errors[].reason`, then `error.details[].reason`); when `refine` reads neither as
-  * its API's own failure, [[GoogleFailure]]'s table does.
+  * gives (`error.errors[].reason`, then `error.details[].reason`) and its message
+  * (`error.message`, its first [[GoogleRest.MaxSaid]] characters; empty when it gives none);
+  * when `refine` reads none of them as its API's own failure, [[GoogleFailure]]'s table does.
   */
 final class GoogleRest[E](
     authorizer: Authorizer,
     clock: Clock,
-    refine: (Int, Vector[String]) -> Option[E],
+    refine: (Int, Vector[String], String) -> Option[E],
     timeout: FiniteDuration = GoogleRest.Timeout
 ) {
 
@@ -149,8 +150,16 @@ final class GoogleRest[E](
     )
 
   private def failure(api: String, status: Int, body: String): GoogleFailure | E = {
-    val reasons = scala.util.Try(ujson.read(body)).toOption.toVector.flatMap(GoogleRest.reasons)
-    refine(status, reasons).getOrElse(status match {
+    val answer = scala.util.Try(ujson.read(body)).toOption
+    val reasons = answer.toVector.flatMap(GoogleRest.reasons)
+    val said = answer
+      .flatMap(_.objOpt)
+      .flatMap(_.get("error"))
+      .flatMap(_.objOpt)
+      .flatMap(_.get("message"))
+      .flatMap(_.strOpt)
+      .fold("")(_.take(GoogleRest.MaxSaid))
+    refine(status, reasons, said).getOrElse(status match {
       case 401 => GoogleFailure.NoToken(s"$api refused the token it was given")
       case 403 if reasons.exists(GoogleRest.Disabled) => GoogleFailure.Off
       case 403 if reasons.exists(GoogleRest.Limits) => GoogleFailure.Busy(status)
@@ -165,7 +174,7 @@ object GoogleRest {
 
   /** A sender for an API with no failures of its own. */
   def apply(authorizer: Authorizer, clock: Clock): GoogleRest[Nothing]^{clock} =
-    new GoogleRest[Nothing](authorizer, clock, (_, _) => None)
+    new GoogleRest[Nothing](authorizer, clock, (_, _, _) => None)
 
   /** `url` as an API's base, or why not, naming `what`: not an absolute URL. */
   def base(what: String, url: String): Either[String, URI] =
@@ -180,6 +189,9 @@ object GoogleRest {
 
   /** The most bytes of an answer read as text, an error's included: 1 MiB. */
   val MaxRead: Int = 1024 * 1024
+
+  /** The most characters of an error's message a refinement is given: 500. */
+  val MaxSaid: Int = 500
 
   /** The reasons an error answer gives, in order: the older form's (`error.errors[].reason`),
     * then the newer form's (`error.details[].reason`); none when it names none.

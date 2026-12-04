@@ -299,7 +299,7 @@ object DriveRest {
   val GrantsMost: Int = 100
 
   /** Drive's own reading of a refusal, before the table its APIs share. */
-  private val refined: (Int, Vector[String]) -> Option[DriveError] = (status, reasons) =>
+  private val refined: (Int, Vector[String], String) -> Option[DriveError] = (status, reasons, _) =>
     if (status != 403) None
     else if (reasons.contains("fileNotExportable")) Some(DriveError.Unreadable("this file"))
     else if (reasons.contains("cannotDownloadAbusiveFile")) Some(DriveError.Flagged)

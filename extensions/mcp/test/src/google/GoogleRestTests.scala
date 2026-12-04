@@ -157,13 +157,33 @@ object GoogleRestTests extends TestSuite {
       }
     }
 
+    test("a refinement is given the error's message, its first MaxSaid characters, or none") {
+      val fake = FakeGoogleServer.start()
+      try {
+        val rest = new GoogleRest[String](
+          FakeGoogleServer.authorizer(),
+          Clock.system(),
+          (_, _, said) => Some(said)
+        )
+        val long = "x" * (GoogleRest.MaxSaid + 1)
+        fake.answering("said", 400, s"""{"error":{"code":400,"message":"Remove sessions."}}""")
+        fake.answering("long", 400, s"""{"error":{"code":400,"message":"$long"}}""")
+        fake.answering("bare", 400, "not json")
+        Vector("said", "long", "bare").map(p => rest.text(at(fake, p))) ==> Vector(
+          Left("Remove sessions."),
+          Left("x" * GoogleRest.MaxSaid),
+          Left("")
+        )
+      } finally fake.stop()
+    }
+
     test("a refinement reads a status and its reasons before the shared table does") {
       val fake = FakeGoogleServer.start()
       try {
         val rest = new GoogleRest[Own](
           FakeGoogleServer.authorizer(),
           Clock.system(),
-          (status, reasons) =>
+          (status, reasons, _) =>
             if (status == 403 && reasons.contains("rateLimitExceeded")) Some(Own.Refined) else None
         )
         fake.answering("limited", 403, error(403, "errors", "rateLimitExceeded"))
@@ -188,7 +208,7 @@ object GoogleRestTests extends TestSuite {
         val rest = new GoogleRest[Nothing](
           FakeGoogleServer.authorizer(),
           Clock.system(),
-          (_, _) => None,
+          (_, _, _) => None,
           timeout = 200.millis
         )
         def on(port: Int) =

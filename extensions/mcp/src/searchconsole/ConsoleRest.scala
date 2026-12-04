@@ -111,8 +111,8 @@ object ConsoleRest {
   private val HoursADay: Int = 25
 
   /** Search Console's own reading of a refusal, before the table its APIs share. */
-  private val refined: (Int, Vector[String]) -> Option[ConsoleError] = (status, reasons) =>
-    Option.when(status == 400)(ConsoleError.Refused(reasons))
+  private val refined: (Int, Vector[String], String) -> Option[ConsoleError] =
+    (status, reasons, _) => Option.when(status == 400)(ConsoleError.Refused(reasons))
 
   /** An answer of a shape this reader does not read: `why`. */
   private def malformed(why: String): ConsoleError =

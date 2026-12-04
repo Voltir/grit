@@ -198,10 +198,10 @@ enum AnalyticsError derives CanEqual {
   /** A failure Google's REST APIs share. */
   case Google(failure: GoogleFailure)
 
-  /** Google refused the report as asked (400), the names incompatible for one: `reasons`,
-    * Google's.
+  /** Google refused the report as asked (400), the names incompatible for one: `said`, Google's
+    * message, empty when it gave none.
     */
-  case Refused(reasons: Vector[String])
+  case Refused(said: String)
 
   /** The property's metadata offers none of these declared names. */
   case Lacking(dimensions: Vector[Dimension], metrics: Vector[Metric])
