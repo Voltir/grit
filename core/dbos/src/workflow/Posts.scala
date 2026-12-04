@@ -3,8 +3,8 @@ package grit.dbos.workflow
 import grit.core.id.{PluginName, WorkflowId}
 import grit.core.plugin.PostRef
 
+import dev.dbos.transact.workflow.QueueConflictResolution
 import dev.dbos.transact.workflow.QueueName
-import dev.dbos.transact.workflow.{QueueConflictResolution, QueueOptions}
 import dev.dbos.transact.{DBOSClient, EnqueueOptions}
 
 /** How a plugin's posting run is known to DBOS: the workflow it runs as, and its own queue,
@@ -24,7 +24,7 @@ object Posts {
   def registerQueue(client: DBOSClient): Unit =
     client.registerQueue(
       Queue.value,
-      new QueueOptions().withPartitionConcurrency(1),
+      Queues.options.withPartitionConcurrency(1),
       QueueConflictResolution.ALWAYS_UPDATE,
       DurableWorkflow.ApplicationName
     )

@@ -101,8 +101,7 @@ trait Link extends Console, Desks { self: Stores^ =>
   /** Waits for `turn` to finish and returns its workflow's output. A turn that threw
     * rethrows here.
     */
-  final def awaitTurn(turn: TurnRef): String =
-    client.retrieveWorkflow[String, Exception](WorkflowId.value(turn.workflowId)).getResult()
+  final def awaitTurn(turn: TurnRef): String = WorkflowResults.awaited(client, turn.workflowId)
 
   final def conversation(origin: Origin, by: Account): Either[StoreError, ConversationId] =
     Link.transaction(dataSource, opener)(

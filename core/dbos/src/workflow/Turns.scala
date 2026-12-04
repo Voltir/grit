@@ -4,8 +4,8 @@ import grit.core.host.{MachineName, Machines}
 import grit.core.id.{ConversationId, TurnRef, WorkflowId}
 import grit.core.store.Origin
 
+import dev.dbos.transact.workflow.QueueConflictResolution
 import dev.dbos.transact.workflow.QueueName
-import dev.dbos.transact.workflow.{QueueConflictResolution, QueueOptions}
 import dev.dbos.transact.{DBOSClient, EnqueueOptions}
 
 /** How a turn is known to DBOS: the workflow it runs as, and the queues, one per machine (ADR
@@ -52,7 +52,7 @@ object Turns {
     */
   def registerQueues(client: DBOSClient, machines: Machines): Unit =
     machines.all.foreach { m =>
-      val partitioned = new QueueOptions().withPartitionConcurrency(1)
+      val partitioned = Queues.options.withPartitionConcurrency(1)
       client.registerQueue(
         queueOn(machines, m).value,
         machines.runs.get(m).fold(partitioned)(n => partitioned.withConcurrency(n)),

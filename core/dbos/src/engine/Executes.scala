@@ -211,7 +211,7 @@ private[engine] abstract class Executing(
         quiesce()
         closeLinked()
         try client.close()
-        finally dbos.shutdown()
+        finally DbosShutdown(dbos, dataSource)
         if (!running.awaitNone(Engine.BodiesWithin))
           LoggerFactory
             .getLogger("grit.engine")

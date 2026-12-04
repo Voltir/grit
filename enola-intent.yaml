@@ -351,6 +351,12 @@ rules:
     mode: strict
     because: "STYLE rule 8: dev.dbos.* is quarantined to grit.dbos"
 
+  - id: only-dbos-imports-dbos-signal-key
+    forbid_name: outside-dbos
+    pattern: "* -> dev.dbos.transact.database.signal.SignalKey"
+    mode: strict
+    because: "STYLE rule 8: dev.dbos.* is quarantined to grit.dbos"
+
 
   # -------------------------------------------------------------------------------------
   # 1b. Only the JDBC quarantines import JDBC or the Postgres driver (STYLE rule 8's other

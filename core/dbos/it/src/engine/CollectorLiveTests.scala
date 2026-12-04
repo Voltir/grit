@@ -933,7 +933,9 @@ object CollectorLiveTests extends TestSuite {
             // Empty, and DBOS only reads it; separation checking treats arrays as mutable.
             caps.unsafe.unsafeAssumePure(Array.empty[AnyRef])
           )
-          assert(eventually(kept(config, Vector(hold)) == Vector(1, 0)))
+          // Its workflow row is there; whether it has begun its wait, and so recorded a step,
+          // depends on how soon the queue is polled.
+          assert(eventually(kept(config, Vector(hold)).headOption.contains(1)))
           val later = Instant.now().plusSeconds(180)
           engine.sweep(later).map(s => (s.collected, s.deferred)) ==>
             Right((Vector(), Vector(Target.Raw(p1))))

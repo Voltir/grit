@@ -9,7 +9,7 @@ import scala.util.Using
 import grit.core.durable.{Durable, DurableContract, DurableRuntime, Settled, StepRecord}
 import grit.core.id.WorkflowId
 import grit.core.visibility.Visibility
-import grit.dbos.engine.Link
+import grit.dbos.engine.{DbosShutdown, Link}
 import grit.dbos.sql.{DbConfig, Opener, TestPostgres}
 
 import dev.dbos.transact.config.DBOSConfig
@@ -150,7 +150,7 @@ final class DbosRuntime(config: DbConfig) extends DurableRuntime {
       // The last run crashed: restart, and let recovery resume it.
       val latch = new CountDownLatch(1)
       settled.put(key, latch)
-      dbos.shutdown()
+      DbosShutdown(dbos, dataSource)
       current = launched()
       if (!latch.await(30, TimeUnit.SECONDS)) sys.error(s"recovery never ran $key")
       outcome(key)
@@ -238,5 +238,5 @@ final class DbosRuntime(config: DbConfig) extends DurableRuntime {
     }
 
   /** Shuts DBOS down. */
-  def close(): Unit = dbos.shutdown()
+  def close(): Unit = DbosShutdown(dbos, dataSource)
 }

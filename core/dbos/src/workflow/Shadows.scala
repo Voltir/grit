@@ -2,8 +2,8 @@ package grit.dbos.workflow
 
 import grit.core.id.{ShadowRef, WorkflowId}
 
+import dev.dbos.transact.workflow.QueueConflictResolution
 import dev.dbos.transact.workflow.QueueName
-import dev.dbos.transact.workflow.{QueueConflictResolution, QueueOptions}
 import dev.dbos.transact.{DBOSClient, EnqueueOptions}
 
 /** How a shadow is known to DBOS: the workflow it runs as, and its own queue, `shadows`, one
@@ -25,7 +25,7 @@ object Shadows {
   def registerQueue(client: DBOSClient): Unit =
     client.registerQueue(
       Queue.value,
-      new QueueOptions().withConcurrency(1),
+      Queues.options.withConcurrency(1),
       QueueConflictResolution.ALWAYS_UPDATE,
       DurableWorkflow.ApplicationName
     )
