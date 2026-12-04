@@ -40,4 +40,19 @@ object AnalyticsFixtures {
 
   /** The last week to yesterday. */
   val week: DateSpan = span(DateSpan.Day.Ago(7), DateSpan.Day.Ago(1))
+
+  /** The web property `blog`, id 5678, with the web menu, as [[FakeAnalytics]] answers for it. */
+  val blog: Property = Properties.web(name("blog"), id("5678"), "the blog's readers")
+
+  /** The property `crawlers`, id 1234, declaring a menu of its own. */
+  val crawlers: Property = Property(
+    name("crawlers"),
+    id("1234"),
+    "visits by crawlers",
+    Vector(Meant(dimension("customEvent:crawler"), "the crawler's name")),
+    Vector(Meant(metric("eventCount"), "visits"))
+  )
+
+  /** `declared` as the properties. */
+  def properties(declared: Property*): Properties = sure(Properties.of(declared))
 }
