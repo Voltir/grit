@@ -56,10 +56,13 @@ import grit.host.checkout.LocalTree
   * gone there, said through `note` first: one origin's default branch holds all of; one whose
   * pull request was merged or closed with the branch's tip its head; one with none opened whose
   * tip was committed past [[Unpublished]] ago. One someone pushed to since, or whose remote
-  * refuses its deletion, is kept, there and here, said. It goes oldest first, on from where the
-  * last sweep stopped, at most [[SweepAsks]] calls to the remote a sweep (so every branch is
-  * reached within ceil(branches / floor([[SweepAsks]] / 3)) sweeps); the first answer the remote
-  * cannot give ends it.
+  * refuses its deletion, is kept, there and here, said. A `grit/{work}` branch the clone has none
+  * of is judged the same, its tip as origin lists it, its objects fetched first, and deleted
+  * there alone; one past the head its pull request was merged or closed at is kept, unsaid. The
+  * clone's branches go oldest first, then those only origin has in the order git lists them, on
+  * from where the last sweep stopped, at most [[SweepAsks]] calls to the remote a sweep (so every
+  * branch is reached within ceil(branches / floor([[SweepAsks]] / 3)) sweeps); the first answer
+  * the remote cannot give ends it.
   */
 final class WorkingCopies(
     val repository: Repository,
@@ -551,11 +554,13 @@ final class WorkingCopies(
         .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
     }
 
-  /** Each `grit/{work}` branch here, oldest commit first, with its run, tip and its tip's commit
-    * time in epoch seconds, but those of a copy there is.
+  /** One `grit/{work}` branch the sweep visits: its branch, run, tip and the tip's commit time in
+    * epoch seconds.
     */
-  private def copyless(): Vector[(String, WorkName, String, Long)] = {
-    val held = names().getOrElse(Set.empty)
+  private final case class Swept(branch: String, work: WorkName, tip: String, at: Long)
+
+  /** Each `grit/{work}` branch of the clone, oldest commit first. */
+  private def local(): Vector[Swept] =
     git(
       home,
       "for-each-ref",
@@ -569,13 +574,17 @@ final class WorkingCopies(
           case Array(ref, tip, at) if ref.startsWith("refs/heads/grit/") =>
             val branch = ref.stripPrefix("refs/heads/")
             (WorkName.of(branch.stripPrefix("grit/")).toOption, at.toLongOption) match {
-              case (Some(w), Some(seconds)) => Vector((branch, w, tip, seconds))
+              case (Some(w), Some(seconds)) => Vector(Swept(branch, w, tip, seconds))
               case _ => Vector.empty
             }
           case _ => Vector.empty
         }
       }
-      .filterNot((_, w, _, _) => held.contains(WorkName.value(w)))
+
+  /** `branches` without those a copy is there for. */
+  private def withoutCopies(branches: Vector[Swept]): Vector[Swept] = {
+    val held = names().getOrElse(Set.empty)
+    branches.filterNot(swept => held.contains(WorkName.value(swept.work)))
   }
 
   /** `branch` deleted here, whatever it holds. */
@@ -621,7 +630,8 @@ final class WorkingCopies(
   private def branchesSweptHere(): Unit = defaultBranch() match {
     case Right(Some(_)) =>
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
-      copyless().foreach { (branch, _, tip, at) =>
+      withoutCopies(local()).foreach { swept =>
+        val Swept(branch, _, tip, at) = swept
         val line = doneWith(None, branch, tip, 0) match {
           case Done.Contained(_) =>
             Some(s"[main] deleting $branch here: origin's default branch holds all of it")
@@ -648,82 +658,156 @@ final class WorkingCopies(
       .map(_.output.text.linesIterator.nextOption().getOrElse("").trim)
       .exists(b.target.remote.fetchedBy)
 
+  /** Each `grit/{work}` branch the clone's origin has and `here` does not, with its tip as listed,
+    * in the order git lists them: one ls-remote of origin, none of its pull requests asked. Empty
+    * when origin cannot be read; its branches stay, to be read again at the next sweep.
+    */
+  private def elsewhere(here: Set[String]): Vector[(String, WorkName, String)] =
+    git(home, "ls-remote", "--heads", "origin", "refs/heads/grit/*").toOption.toVector
+      .flatMap(_.output.text.linesIterator.toVector)
+      .flatMap { line =>
+        line.split('\t') match {
+          case Array(tip, ref)
+              if ref.startsWith("refs/heads/grit/") && !here.contains(
+                ref.stripPrefix("refs/heads/")
+              ) =>
+            val branch = ref.stripPrefix("refs/heads/")
+            WorkName.of(branch.stripPrefix("grit/")).toOption match {
+              case Some(w) => Vector((branch, w, tip))
+              case None => Vector.empty
+            }
+          case _ => Vector.empty
+        }
+      }
+
+  /** The commit time, in epoch seconds, of `tip`, after fetching `branch` from the clone's origin.
+    * `None` when the fetch fails or `tip` is not there.
+    */
+  private def fetchedAt(branch: String, tip: String): Option[Long] =
+    git(home, "fetch", "--quiet", "--no-tags", "origin", s"refs/heads/$branch").toOption
+      .flatMap(_ =>
+        ran(home, "log", "-1", "--format=%ct", tip).toOption
+          .filter((_, r) => r.exit == 0)
+          .flatMap((_, r) => r.output.text.trim.toLongOption)
+      )
+
   /** At the sweep, with `branches`: the deletion of runs' branches the class's doc names.
     * `asked` is what the sweep's copies' own asking spent. Each branch costs at most three
     * calls, its pull request's read (none when origin's default holds all of it) and its
-    * deletion's one or two, and no deletion is begun without two left. The cursor moves past a
-    * branch once it is handled, so the one whose answer ended a sweep is the next sweep's first.
+    * deletion's one or two, and no deletion is begun without two left. A branch only origin has
+    * is fetched there first, for its tip's commit time; when origin's listing comes to nothing,
+    * or that fetch does, the sweep ends. The cursor moves past a branch once it is handled, so
+    * the one whose answer ended a sweep is the next sweep's first.
     */
   private def branchesSwept(b: Branches^, asked: Int): Unit = {
     if (offeredTo(b)) {
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
-      val swept = copyless()
+      val all = local()
+      // One list, so one cursor turns it round: the clone's branches with no copy, then those
+      // only origin has, whose commit time is read from there as the sweep reaches each.
+      val visit: Vector[Either[Swept, (String, WorkName, String)]] =
+        withoutCopies(all).map((swept: Swept) => Left(swept)) ++
+          elsewhere(all.map(_.branch).toSet).map((listed: (String, WorkName, String)) =>
+            Right(listed)
+          )
       def handled(branch: String): Unit = { val _ = attempt(Files.writeString(cursor, branch)) }
+      def named(entry: Either[Swept, (String, WorkName, String)]): String = entry match {
+        case Left(swept) => swept.branch
+        case Right((branch, _, _)) => branch
+      }
       val after = attempt(Files.readString(cursor).trim).toOption
-      val from = swept.indexWhere(_._1 == after.getOrElse("")) + 1
-      @tailrec def each(left: List[(String, WorkName, String, Long)], asked: Int): Unit =
+      val from = visit.indexWhere(entry => named(entry) == after.getOrElse("")) + 1
+      @tailrec def each(left: List[Either[Swept, (String, WorkName, String)]], asked: Int): Unit =
         left match {
-          case (branch, w, tip, at) :: rest =>
-            val one = b.of(w)
-            val here = s"[main] deleting $branch here and on its remote repository"
-            // What is said before deleting it, `None` when it is not done with, and the calls
-            // asked so far; `None` outside when the sweep ends here.
-            val judged: Option[(Option[String], Int)] =
-              doneWith(Some(b), branch, tip, asked) match {
-                case Done.Unanswered => None
-                case Done.Contained(spent) =>
-                  Some((Some(s"$here: origin's default branch holds all of it"), spent))
-                case Done.Merged(url, spent) =>
-                  Some((Some(s"$here: its pull request $url was merged at its tip"), spent))
-                case Done.Closed(url, spent) =>
-                  Some((Some(s"$here: its pull request $url was closed at its tip"), spent))
-                case Done.NeverOffered(spent) if at < cutoff =>
-                  Some(
-                    (
-                      Some(
-                        s"[main] deleting $branch, never offered, its last commit $tip " +
-                          s"made ${java.time.Instant.ofEpochSecond(at)}, past $Unpublished unpublished"
-                      ),
-                      spent
-                    )
-                  )
-                case Done.NeverOffered(spent) => Some((None, spent))
-                case Done.Not(spent) => Some((None, spent))
-              }
-            judged match {
+          case entry :: rest =>
+            // A branch only origin has is fetched for its commit time; when that comes to nothing
+            // the sweep ends here, the cursor where it was.
+            val reached = entry match {
+              case Left(swept) => Some(swept)
+              case Right((branch, w, tip)) =>
+                fetchedAt(branch, tip).map((at: Long) => Swept(branch, w, tip, at))
+            }
+            reached match {
               case None => ()
-              case Some((None, spent)) =>
-                handled(branch)
-                each(rest, spent)
-              // A deletion takes at most two calls, and is begun only when both are left.
-              case Some((Some(line), spent)) if spent + 2 <= SweepAsks =>
-                note(line)
-                one.retired(tip) match {
-                  case Left(_) => ()
-                  case Right(LocalBranch.Retired.Deleted) =>
-                    deleted(branch)
-                    handled(branch)
-                    each(rest, spent + 1)
-                  case Right(LocalBranch.Retired.Gone) =>
-                    deleted(branch)
-                    handled(branch)
-                    each(rest, spent + 2)
-                  case Right(LocalBranch.Retired.Moved(moved)) =>
-                    note(s"[main] keeping $branch: its remote branch is at $moved, not $tip")
-                    handled(branch)
-                    each(rest, spent + 2)
-                  case Right(LocalBranch.Retired.Refused(why)) =>
-                    note(
-                      s"[main] keeping $branch: its remote repository refused the deletion: $why"
+              case Some(Swept(branch, w, tip, at)) =>
+                val one = b.of(w)
+                val onlyThere = entry.isRight
+                // How the branch is named when it is deleted, and when it is old and never
+                // offered.
+                val (deleting, aged) =
+                  if (onlyThere)
+                    (
+                      s"[main] deleting $branch on its remote repository",
+                      s"[main] deleting $branch on its remote repository, never offered"
                     )
+                  else
+                    (
+                      s"[main] deleting $branch here and on its remote repository",
+                      s"[main] deleting $branch, never offered"
+                    )
+                // What is said before deleting it, `None` when it is not done with, and the calls
+                // asked so far; `None` outside when the sweep ends here. The clone's branch is
+                // deleted there first and here once it is gone; one only origin has, there alone.
+                val judged: Option[(Option[String], Int)] =
+                  doneWith(Some(b), branch, tip, asked) match {
+                    case Done.Unanswered => None
+                    case Done.Contained(spent) =>
+                      Some((Some(s"$deleting: origin's default branch holds all of it"), spent))
+                    case Done.Merged(url, spent) =>
+                      Some((Some(s"$deleting: its pull request $url was merged at its tip"), spent))
+                    case Done.Closed(url, spent) =>
+                      Some((Some(s"$deleting: its pull request $url was closed at its tip"), spent))
+                    case Done.NeverOffered(spent) if at < cutoff =>
+                      Some(
+                        (
+                          Some(
+                            s"$aged, its last commit $tip made " +
+                              s"${java.time.Instant.ofEpochSecond(at)}, past $Unpublished unpublished"
+                          ),
+                          spent
+                        )
+                      )
+                    case Done.NeverOffered(spent) => Some((None, spent))
+                    case Done.Not(spent) => Some((None, spent))
+                  }
+                judged match {
+                  case None => ()
+                  case Some((None, spent)) =>
                     handled(branch)
-                    each(rest, spent + 1)
+                    each(rest, spent)
+                  // A deletion takes at most two calls, and is begun only when both are left.
+                  case Some((Some(line), spent)) if spent + 2 <= SweepAsks =>
+                    note(line)
+                    // The clone's own branch is deleted here only while it is still at `tip`; one
+                    // only origin has has no branch here to check.
+                    val ended = if (onlyThere) one.retiredThere(tip) else one.retired(tip)
+                    ended match {
+                      case Left(_) => ()
+                      case Right(LocalBranch.Retired.Deleted) =>
+                        if (!onlyThere) deleted(branch)
+                        handled(branch)
+                        each(rest, spent + 1)
+                      case Right(LocalBranch.Retired.Gone) =>
+                        if (!onlyThere) deleted(branch)
+                        handled(branch)
+                        each(rest, spent + 2)
+                      case Right(LocalBranch.Retired.Moved(moved)) =>
+                        note(s"[main] keeping $branch: its remote branch is at $moved, not $tip")
+                        handled(branch)
+                        each(rest, spent + 2)
+                      case Right(LocalBranch.Retired.Refused(why)) =>
+                        note(
+                          s"[main] keeping $branch: its remote repository refused the deletion: $why"
+                        )
+                        handled(branch)
+                        each(rest, spent + 1)
+                    }
+                  case Some(_) => ()
                 }
-              case Some(_) => ()
             }
           case Nil => ()
         }
-      each((swept.drop(from) ++ swept.take(from)).toList, asked)
+      each((visit.drop(from) ++ visit.take(from)).toList, asked)
     }
   }
 
