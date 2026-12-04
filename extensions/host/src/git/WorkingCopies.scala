@@ -520,8 +520,8 @@ final class WorkingCopies(
           .map((_, r) => r.output.text.trim)
       else None
     (tip, WorkName.of(name)) match {
-      case (Some(t), Right(w)) if !neverCommitted(t) =>
-        doneWith(offered, branch, w, t, asked) match {
+      case (Some(t), Right(_)) if !neverCommitted(t) =>
+        doneWith(offered, branch, t, asked) match {
           case Done.Contained(spent) => (free(name), spent)
           case Done.Merged(_, spent) => (free(name), spent)
           case Done.Closed(_, spent) => (free(name), spent)
@@ -540,6 +540,15 @@ final class WorkingCopies(
     defaultBranch().toOption.flatten.exists { default =>
       ran(home, "rev-parse", "--verify", "--quiet", default).toOption
         .exists((_, r) => r.exit == 0 && r.output.text.trim == tip)
+    }
+
+  /** Whether origin's default branch, as last fetched, holds all of `tip`: a branch at it, or
+    * behind it, has nothing of its own. `false` when the clone names no default branch of origin.
+    */
+  private def contained(tip: String): Boolean =
+    defaultBranch().toOption.flatten.exists { default =>
+      ran(home, "rev-list", "--count", s"$default..$tip").toOption
+        .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
     }
 
   /** Each `grit/{work}` branch here, oldest commit first, with its run, tip and its tip's commit
@@ -574,7 +583,7 @@ final class WorkingCopies(
     val _ = git(home, "branch", "--quiet", "-D", branch)
   }
 
-  /** Whether the branch `branch` of `w`, at tip `tip`, is done with: `askedOf`, a remote
+  /** Whether the branch `branch`, at tip `tip`, is done with: `askedOf`, a remote
     * repository, says origin's default branch holds all of it, and then whether its pull request
     * was merged or closed with `tip` its head; with none, only what the clone's own default
     * branch, as last fetched, holds. `asked` counts the calls one sweep has made to a remote
@@ -584,12 +593,11 @@ final class WorkingCopies(
   private def doneWith(
       askedOf: Option[Branches^],
       branch: String,
-      w: WorkName,
       tip: String,
       asked: Int
   ): Done = askedOf match {
     case Some(b) =>
-      if (b.of(w).ahead() == Right(false)) Done.Contained(asked)
+      if (contained(tip)) Done.Contained(asked)
       else if (asked >= SweepAsks) Done.Unanswered
       else
         b.target.repository.pullRequest(branch) match {
@@ -602,11 +610,7 @@ final class WorkingCopies(
           case Right(None) => Done.NeverOffered(asked + 1)
         }
     case None =>
-      val held = defaultBranch().toOption.flatten.exists { default =>
-        ran(home, "rev-list", "--count", s"$default..$tip").toOption
-          .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
-      }
-      if (held) Done.Contained(asked) else Done.Not(asked)
+      if (contained(tip)) Done.Contained(asked) else Done.Not(asked)
   }
 
   /** At the sweep, with no `branches`: each `grit/{work}` branch with no copy deleted here, said
@@ -617,8 +621,8 @@ final class WorkingCopies(
   private def branchesSweptHere(): Unit = defaultBranch() match {
     case Right(Some(_)) =>
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
-      copyless().foreach { (branch, w, tip, at) =>
-        val line = doneWith(None, branch, w, tip, 0) match {
+      copyless().foreach { (branch, _, tip, at) =>
+        val line = doneWith(None, branch, tip, 0) match {
           case Done.Contained(_) =>
             Some(s"[main] deleting $branch here: origin's default branch holds all of it")
           case _ if at < cutoff =>
@@ -665,7 +669,7 @@ final class WorkingCopies(
             // What is said before deleting it, `None` when it is not done with, and the calls
             // asked so far; `None` outside when the sweep ends here.
             val judged: Option[(Option[String], Int)] =
-              doneWith(Some(b), branch, w, tip, asked) match {
+              doneWith(Some(b), branch, tip, asked) match {
                 case Done.Unanswered => None
                 case Done.Contained(spent) =>
                   Some((Some(s"$here: origin's default branch holds all of it"), spent))
