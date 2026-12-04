@@ -61,6 +61,14 @@ rule 8) that says so; a test fake.
 A doc flag quotes the line and gives the text that should remain, or "delete". Never ask
 for a doc to be added or lengthened; a missing fact a type could hold is a missing type.
 
+**Long docs.** `LIMIT=12 scripts/doc-length`, kept to the files `git diff --name-only <range>`
+names, lists each doc over 12 lines there; the gate refuses only past 30. Every one of them that
+the range added or grew (`git diff <range>` on its lines) is judged against the table above:
+a long doc almost always narrates, or holds history whose home is a commit message. Flag it
+`long` with its length and the lines that should remain. A long doc costs every `show` and
+`surface` that prints it, so a trim that keeps only what a caller needs is the usual fix; one
+long for a reason (a program's manual) keeps a `// doc-length: <why>` line above it.
+
 ## Standard of evidence
 
 - Every overlap flag cites both sides, `file:line` (or the scout query that shows each), and says
