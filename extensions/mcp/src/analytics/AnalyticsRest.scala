@@ -6,8 +6,9 @@ import java.time.ZoneId
 import grit.core.clock.Clock
 import grit.mcp.client.Authorizer
 import grit.mcp.google.{GoogleFailure, GoogleRequest, GoogleRest}
+import grit.std.either.Traversal
 
-/** The GA4 Data API at `api`, read-only, as `authorizer` authorises at `clock`'s time. */
+/** The GA4 Data API, read-only. */
 final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
 
   private val google = new GoogleRest[AnalyticsError](authorizer, clock, AnalyticsRest.refined)
@@ -37,7 +38,6 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
   def report(asked: Asked): Either[AnalyticsError, Report] =
     run(asked.property.declared.id, AnalyticsRest.request(asked)).flatMap(AnalyticsRest.reportOf)
 
-  /** `body` run as a report of the property `id`. */
   private def run(id: PropertyId, body: ujson.Obj): Either[AnalyticsError, ujson.Value] =
     failed(
       google.json(
@@ -50,7 +50,6 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
       )
     )
 
-  /** `answer`'s failure as Analytics'. */
   private def failed[A](
       answer: Either[GoogleFailure | AnalyticsError, A]
   ): Either[AnalyticsError, A] =
@@ -69,7 +68,7 @@ object AnalyticsRest {
   val ReadOnly: Set[String] = Set("https://www.googleapis.com/auth/analytics.readonly")
 
   /** The API's name in a person's words. */
-  private[analytics] val Name: String = "Google Analytics"
+  private[analytics] val Name: String = "Analytics"
 
   /** Analytics' own reading of a refusal, before the table its APIs share. */
   private val refined: (Int, Vector[String], String) -> Option[AnalyticsError] =
@@ -84,7 +83,6 @@ object AnalyticsRest {
     "limit" -> "1"
   )
 
-  /** The dimensions and metrics a property's metadata offers, by their API names. */
   private def offeredOf(v: ujson.Value): Either[AnalyticsError, (Set[Dimension], Set[Metric])] =
     for {
       dimensionNames <- strings(v, "dimensions", "apiName")
@@ -93,7 +91,6 @@ object AnalyticsRest {
       metrics <- named(metricNames, Metric.of)
     } yield (dimensions.toSet, metrics.toSet)
 
-  /** The reporting zone a report's metadata names. */
   private def zoneOf(v: ujson.Value): Either[AnalyticsError, ZoneId] =
     field(v, "metadata").flatMap(field(_, "timeZone")) match {
       case None => Left(malformed("the report named no time zone"))
@@ -173,15 +170,13 @@ object AnalyticsRest {
       of: String,
       key: String
   ): Either[AnalyticsError, Vector[String]] =
-    list(v, of).flatMap(
-      _.foldLeft[Either[AnalyticsError, Vector[String]]](Right(Vector.empty)) { (acc, item) =>
-        acc.flatMap(kept =>
-          field(item, key) match {
-            case None => Right(kept :+ "")
-            case Some(s) => s.strOpt.map(kept :+ _).toRight(malformed(s"$of: a $key not a string"))
-          }
-        )
-      }
+    list(v, of).flatMap(items =>
+      Traversal.traverse(items)(item =>
+        field(item, key) match {
+          case None => Right("")
+          case Some(s) => s.strOpt.toRight(malformed(s"$of: a $key that is not text"))
+        }
+      )
     )
 
   private def reportOf(v: ujson.Value): Either[AnalyticsError, Report] =
@@ -191,28 +186,29 @@ object AnalyticsRest {
       metricNames <- strings(v, "metricHeaders", "name")
       metrics <- named(metricNames, Metric.of)
       raw <- list(v, "rows")
-      rows <- raw.foldLeft[Either[AnalyticsError, Vector[Row]]](Right(Vector.empty)) { (acc, r) =>
-        acc.flatMap(kept =>
-          for {
-            keys <- strings(r, "dimensionValues", "value")
-            values <- strings(r, "metricValues", "value")
-            row <-
-              if (keys.size == dimensions.size && values.size == metrics.size)
-                Right(Row(keys, values))
-              else
-                Left(
-                  malformed(
-                    s"a row's values do not fit the report's ${dimensions.size} dimensions " +
-                      s"and ${metrics.size} metrics"
-                  )
-                )
-          } yield kept :+ row
-        )
-      }
+      rows <- Traversal.traverse(raw)(r =>
+        for {
+          keys <- strings(r, "dimensionValues", "value")
+          values <- strings(r, "metricValues", "value")
+          row <- Either.cond(
+            keys.size == dimensions.size && values.size == metrics.size,
+            Row(keys, values),
+            malformed(
+              s"a row's values do not fit the report's ${dimensions.size} dimensions " +
+                s"and ${metrics.size} metrics"
+            )
+          )
+        } yield row
+      )
       totals <- list(v, "totals").flatMap(_.headOption match {
         case None => Right(Vector.empty)
         case Some(t) => strings(t, "metricValues", "value")
       })
+      _ <- Either.cond(
+        totals.isEmpty || totals.size == metrics.size,
+        (),
+        malformed(s"the totals do not fit the report's ${metrics.size} metrics")
+      )
       rowCount <- field(v, "rowCount") match {
         case None => Right(0)
         case Some(n) =>
@@ -221,14 +217,12 @@ object AnalyticsRest {
       flags <- flagsOf(field(v, "metadata").getOrElse(ujson.Obj()))
     } yield Report(dimensions, metrics, rows, totals, flags, rowCount)
 
-  /** `names` as Google wrote them, each read by `of`; one it would not take is malformed. */
+  /** A name of Google's that `of` would not take is malformed. */
   private def named[F](
       names: Vector[String],
       of: String => Either[String, F]
   ): Either[AnalyticsError, Vector[F]] =
-    names.foldLeft[Either[AnalyticsError, Vector[F]]](Right(Vector.empty)) { (acc, n) =>
-      acc.flatMap(kept => of(n).map(kept :+ _).left.map(malformed))
-    }
+    Traversal.traverse(names)(n => of(n).left.map(malformed))
 
   private def flagsOf(metadata: ujson.Value): Either[AnalyticsError, Set[Flag]] = {
     def flag(key: String, as: Flag): Either[AnalyticsError, Option[Flag]] =

@@ -15,7 +15,7 @@ It also holds the server's side of that wire, both eras of it (below, "Serving")
 request a client posted and writing its answer, pure, for an edge that serves grit's own tools
 over MCP; nothing here listens or runs a tool.
 
-It also holds three clients that are not MCP's: Drive's REST API, until Drive's MCP server serves a
+It also holds clients that are not MCP's: Drive's REST API, until Drive's MCP server serves a
 service account (`drive`, below), Search Console's (`searchconsole`) and the GA4 Data API
 (`analytics`), each sent through what
 Google's REST APIs share (`google`) with `client`'s credentials.

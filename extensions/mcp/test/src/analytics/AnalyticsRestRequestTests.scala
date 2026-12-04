@@ -201,6 +201,35 @@ object AnalyticsRestRequestTests extends TestSuite {
       )
     }
 
+    test("totals that do not fit the report's metrics are malformed") {
+      answered(
+        """{"metricHeaders":[{"name":"sessions"},{"name":"activeUsers"}],""" +
+          """"totals":[{"metricValues":[{"value":"12"}]}]}"""
+      ) ==> Left(
+        AnalyticsError.Google(
+          GoogleFailure.Malformed("the totals do not fit the report's 2 metrics")
+        )
+      )
+    }
+
+    test(
+      "a row count not a whole number, a flag not true or false, or a value not text is malformed"
+    ) {
+      Vector(
+        """{"rowCount":12.5}""",
+        """{"metadata":{"subjectToThresholding":"yes"}}""",
+        """{"metricHeaders":[{"name":"sessions"}],"rows":[{"metricValues":[{"value":12}]}]}"""
+      ).map(answered) ==> Vector(
+        Left(AnalyticsError.Google(GoogleFailure.Malformed("rowCount: not a count"))),
+        Left(
+          AnalyticsError.Google(GoogleFailure.Malformed("subjectToThresholding: not true or false"))
+        ),
+        Left(
+          AnalyticsError.Google(GoogleFailure.Malformed("metricValues: a value that is not text"))
+        )
+      )
+    }
+
     test("names Google finds incompatible are Refused by the status, with Google's message") {
       Vector(
         FakeAnalytics.Refused,

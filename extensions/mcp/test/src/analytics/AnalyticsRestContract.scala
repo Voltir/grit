@@ -69,8 +69,9 @@ trait AnalyticsRestContract extends TestSuite {
     }
 
     test("an item's name with a session count is refused as asked") {
-      assertMatch(report(Vector("itemName"), Vector("sessions"), 3)) {
-        case Left(AnalyticsError.Refused(_)) =>
+      report(Vector("itemName"), Vector("sessions"), 3) match {
+        case Left(AnalyticsError.Refused(_)) => ()
+        case other => throw new java.lang.AssertionError(s"not refused as asked: $other")
       }
     }
   }
