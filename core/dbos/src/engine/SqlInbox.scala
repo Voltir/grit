@@ -391,7 +391,7 @@ final class SqlInbox(
       classification: Label,
       waiter: Option[TurnRef]
   ): Either[InboxError, NextTurn] =
-    inTransaction(recorder.review(run, findings, by, classification)).flatMap(identity).flatMap {
+    inTransaction(recorder.sendBack(run, findings, by, classification)).flatMap(identity).flatMap {
       found =>
         if (found.again) startTurn(found.newest).map(_ => NextTurn.Started(found.newest))
         else
@@ -410,7 +410,7 @@ final class SqlInbox(
                     )
                   val checkout =
                     read.toOption.flatten.fold(CheckoutState.Unread)(BranchRequest.checkout)
-                  recorder.reviewed(found, findings, by, believed, checkout, waiter, now)
+                  recorder.sentBack(found, findings, by, believed, checkout, waiter, now)
                 }
               }
                 .flatMap(identity)

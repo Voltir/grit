@@ -126,7 +126,7 @@ object EdgeSpawnsTests extends TestSuite {
     }
 
     test("an edge built without runs refuses findings, saying so") {
-      EdgeSpawns.Refusing.reviewed(
+      EdgeSpawns.Refusing.sentBack(
         ana,
         Integrity.WritesOut,
         Origin.Work(scratch, ok(WorkName.of("fix-a"))),

@@ -46,7 +46,7 @@ trait EdgeSpawns extends caps.SharedCapability {
   /** [[grit.core.inbox.SpawnInbox.sentBack]] for `run`'s newest turn, as `by` believed at
     * `believed`, classified at the label of the room the run is served in, ringing no one.
     */
-  def reviewed(
+  def sentBack(
       by: Account,
       believed: Integrity,
       run: Origin.Work,
@@ -61,7 +61,7 @@ trait EdgeSpawns extends caps.SharedCapability {
 
 object EdgeSpawns {
 
-  /** What a status or a review says of a run that is not its asker's or does not exist: the
+  /** What a status or a send-back says of a run that is not its asker's or does not exist: the
     * same words for each.
     */
   val NoRun: String = "no run of that name is yours"
@@ -125,7 +125,7 @@ object EdgeSpawns {
     }
 
   /** Starts nothing: it lists no coding type, `start` refuses, `status` is `Unspawned` and
-    * `reviewed` is `Invalid`, each saying the edge was built without runs.
+    * `sentBack` is `Invalid`, each saying the edge was built without runs.
     */
   def Refusing: EdgeSpawns = new EdgeSpawns {
     def start(
@@ -139,7 +139,7 @@ object EdgeSpawns {
     def coding: Vector[(AgentType, Repository)] = Vector.empty
     def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =
       Delegated.Unspawned(Unbuilt)
-    def reviewed(
+    def sentBack(
         by: Account,
         believed: Integrity,
         run: Origin.Work,

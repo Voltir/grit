@@ -57,7 +57,7 @@ final class ScriptedSpawns(
     onStatus
   }
 
-  def reviewed(
+  def sentBack(
       by: Account,
       believed: Integrity,
       run: Origin.Work,

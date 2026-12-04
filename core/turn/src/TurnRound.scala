@@ -716,10 +716,10 @@ private[turn] object TurnRound {
   /** `d`'s review, when it sends findings back to a run; `None` when it starts one, or its slot
     * is not of its turn.
     */
-  private def reviewOf(d: Delegation): Option[Spawning.Review] = d.asked match {
+  private def reviewOf(d: Delegation): Option[Spawning.SentBack] = d.asked match {
     case Delegate.Review(run, findings) =>
       val (at, l) = (d.call.at, d.call.at.looping)
-      Spawning.Review.of(d.slot.call, acting(at, l), run, findings, at.level, l.routed.bound)
+      Spawning.SentBack.of(d.slot.call, acting(at, l), run, findings, at.level, l.routed.bound)
     case _: Delegate.Start => None
   }
 
@@ -737,7 +737,7 @@ private[turn] object TurnRound {
   }
 
   /** `delegation`'s call, asked of a run as `review`. */
-  private final case class Reviewing(delegation: Delegation, review: Spawning.Review)
+  private final case class Reviewing(delegation: Delegation, review: Spawning.SentBack)
       extends OfCall {
     def slot: Slot = delegation.slot
   }

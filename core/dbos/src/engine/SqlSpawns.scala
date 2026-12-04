@@ -18,7 +18,7 @@ import grit.core.store.{ConversationStore, Origin, Tx, WentOn}
 import grit.core.visibility.{Integrity, Label}
 import grit.dbos.sql.{Opener, SqlAsking, SqlNotices}
 
-/** [[EdgeSpawns]] over Postgres: a run's start, status and review served from the store, and
+/** [[EdgeSpawns]] over Postgres: a run's start, status and send-back served from the store, and
   * what an ended run comes to left to `delegated`, as only the turn, the moves and the kit may
   * say what a reply is believed at (ADR 0036).
   */
@@ -66,7 +66,7 @@ final class SqlSpawns private[dbos] (
         }
     }
 
-  def reviewed(
+  def sentBack(
       by: Account,
       believed: Integrity,
       run: Origin.Work,

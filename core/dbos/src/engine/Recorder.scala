@@ -339,12 +339,12 @@ private[engine] final class Recorder(
         }
     }
 
-  /** The run the conversation of `run` names, as a review reads it ([[Recorder.reviewed]]'s
+  /** The run the conversation of `run` names, as a send-back reads it ([[Recorder.sentBack]]'s
     * first steps, in the transaction open, the run's newest turn read there afresh): the newest
     * turn, its number, the run's task, and its spawn note's label and worth, whether the newest
     * turn already began with `findings`.
     */
-  private[engine] def review(
+  private[engine] def sendBack(
       run: TurnRef,
       findings: WentOn.Findings,
       by: Account,
@@ -383,7 +383,7 @@ private[engine] final class Recorder(
     * `found`'s spawn note met with `believed` and then as [[WentOn.believed]] allows, `waiter`
     * the turn rung once it ends.
     */
-  private[engine] def reviewed(
+  private[engine] def sentBack(
       found: Recorder.Reviewed,
       findings: WentOn.Findings,
       by: Account,
@@ -589,7 +589,7 @@ private[dbos] object Recorder {
     case Otherwise
   }
 
-  /** What a review reads of a run before it decides ([[Recorder.review]]): the run's origin and
+  /** What a send-back reads of a run before it decides ([[Recorder.sendBack]]): the run's origin and
     * spawn note's label and worth, its newest turn and that turn's number, the run's task, and
     * whether the newest turn already began with the findings.
     */

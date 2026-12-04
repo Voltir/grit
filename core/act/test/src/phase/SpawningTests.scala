@@ -232,7 +232,7 @@ object SpawningTests extends TestSuite {
         .mkString("\n")
 
     /** What `review` comes to, run in its parent's workflow. */
-    def review(r: Spawning.Review): String =
+    def review(r: Spawning.SentBack): String =
       durable.run(r.parent.turn.workflowId) { _ =>
         shown(
           Flows
@@ -249,13 +249,13 @@ object SpawningTests extends TestSuite {
   private val spawning = Spawning.spawn(steps, identity)
 
   private val reviewing = {
-    def key(r: Spawning.Review): String = s"${r.call.round}:${r.call.index}"
+    def key(r: Spawning.SentBack): String = s"${r.call.round}:${r.call.index}"
     Spawning.sendBack(
-      ReviewSteps[Spawning.Review](
-        StepName.keyed[Spawning.Review]("narrow")(key),
-        StepName.keyed[Spawning.Review]("next")(key),
-        StepName.keyed[Spawning.Review]("await")(key),
-        StepName.keyed[Spawning.Review]("read")(key)
+      ReviewSteps[Spawning.SentBack](
+        StepName.keyed[Spawning.SentBack]("narrow")(key),
+        StepName.keyed[Spawning.SentBack]("next")(key),
+        StepName.keyed[Spawning.SentBack]("await")(key),
+        StepName.keyed[Spawning.SentBack]("read")(key)
       ),
       identity
     )
@@ -462,7 +462,7 @@ object SpawningTests extends TestSuite {
         spawnedAt <- CallSlot.of(first, 0, 0)
         at <- CallSlot.of(second, 0, 0)
         findings <- WentOn.Findings.of("Cite the year.").toOption
-        r <- Spawning.Review.of(
+        r <- Spawning.SentBack.of(
           at,
           acting(second),
           Spawning.named(spawnedAt),

@@ -96,7 +96,7 @@ object Spawning {
   /** Findings sent back to the run `name` of this conversation, asked for at `call` by the parent
     * acting as `parent`, believed at `briefed`, and read within `bound`.
     */
-  final case class Review private (
+  final case class SentBack private (
       call: CallSlot,
       parent: Acting,
       name: WorkName,
@@ -105,9 +105,9 @@ object Spawning {
       bound: Option[Label]
   ) extends caps.Pure
 
-  object Review {
+  object SentBack {
 
-    /** The review, or `None` when `call` is not of `parent`'s turn. */
+    /** The ask, or `None` when `call` is not of `parent`'s turn. */
     def of(
         call: CallSlot,
         parent: Acting,
@@ -115,9 +115,9 @@ object Spawning {
         findings: WentOn.Findings,
         briefed: Integrity,
         bound: Option[Label]
-    ): Option[Review] =
+    ): Option[SentBack] =
       Option.when(call.turn == parent.turn)(
-        new Review(call, parent, name, findings, briefed, bound)
+        new SentBack(call, parent, name, findings, briefed, bound)
       )
   }
 
@@ -213,7 +213,7 @@ object Spawning {
     */
   def sendBack[I](
       steps: ReviewSteps[I],
-      asked: I -> Review
+      asked: I -> SentBack
   ): Flow[SpawnEnv, I, Nothing, Delegated] = {
     val narrow = Step.transact[SpawnEnv, I, Label](steps.narrow, i => asked(i).parent.subject)(_ =>
       i => readAt(asked(i).bound)
@@ -290,7 +290,7 @@ object Spawning {
     * [[SpawnInbox.sentBack]] answered, refused above `at`; each read in the inbox's own
     * transaction.
     */
-  private def nexting(inbox: SpawnInbox^, subagents: Subagents, r: Review, at: Label): Nexted = {
+  private def nexting(inbox: SpawnInbox^, subagents: Subagents, r: SentBack, at: Label): Nexted = {
     val believed = Delegation.believed(r.parent, r.briefed)
     inbox.child(r.parent.turn.conversationId, r.name) match {
       case Left(e) => Nexted.Unspawned(InboxError.told(e))

@@ -61,7 +61,7 @@ private[commands] object DelegationTools {
         RouteReply.call(RouteReply.below(name, Integrity.Member))
       else if (name == Delegate) delegate(spawns, caller, args)
       else if (name == Status) status(spawns, caller, args)
-      else review(spawns, caller, args)
+      else sendBack(spawns, caller, args)
     }
 
   private def delegate(spawns: EdgeSpawns, caller: Caller, args: ujson.Obj): CallResult =
@@ -125,7 +125,7 @@ private[commands] object DelegationTools {
         }
     }
 
-  private def review(spawns: EdgeSpawns, caller: Caller, args: ujson.Obj): CallResult =
+  private def sendBack(spawns: EdgeSpawns, caller: Caller, args: ujson.Obj): CallResult =
     (for {
       _ <- only(args, Findings, Set("run", "findings"))
       written <- args.value
@@ -146,7 +146,7 @@ private[commands] object DelegationTools {
               s"`$written` is not a run as delegate answers one, <repository>/<run>."
             )
           case Some(run) =>
-            spawns.reviewed(caller.account, caller.believed, run, found) match {
+            spawns.sentBack(caller.account, caller.believed, run, found) match {
               case Right(NextTurn.Started(_)) =>
                 CallResult.Done(
                   s"${Delegated.written(run)} has begun its next turn: delegate_status gives " +

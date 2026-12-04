@@ -364,7 +364,7 @@ object SqlSpawnsTests extends TestSuite {
         val findings = WentOn.Findings
           .of("Add a test.")
           .fold(e => throw new java.lang.AssertionError(e), identity)
-        val next = spawns.reviewed(ana, Integrity.Member, origin, findings)
+        val next = spawns.sentBack(ana, Integrity.Member, origin, findings)
         val began = next match {
           case Right(NextTurn.Started(turn)) => Some(turn.turnSeq)
           case _ => None
@@ -392,8 +392,8 @@ object SqlSpawnsTests extends TestSuite {
         val findings = WentOn.Findings
           .of("Add a test.")
           .fold(e => throw new java.lang.AssertionError(e), identity)
-        val theirs = spawns.reviewed(bo, Integrity.Member, origin, findings)
-        val noRun = spawns.reviewed(
+        val theirs = spawns.sentBack(bo, Integrity.Member, origin, findings)
+        val noRun = spawns.sentBack(
           bo,
           Integrity.Member,
           Origin.Work(held, ok(WorkName.of("w-never-begun"))),
