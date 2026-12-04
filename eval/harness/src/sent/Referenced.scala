@@ -116,6 +116,39 @@ object Referenced {
     }
   }
 
+  /** Spike (result compaction): for each tool result of `request`, by its message index, the
+    * lines [[results]] counts as pointed back at, each with the index of the first later
+    * assistant message pointing at it (`request.messages.size` for `reply`).
+    */
+  def pointedLines(
+      request: ModelRequest,
+      reply: Option[Message.Assistant]
+  ): Map[Int, Vector[(Int, Int)]] = {
+    val messages = request.messages
+    val outs: Vector[(Int, Written)] =
+      messages.zipWithIndex.collect { case (a: Message.Assistant, j) =>
+        j -> Written(Set.empty, Set.empty).and(output(a))
+      } ++ reply.map(r => messages.size -> Written(Set.empty, Set.empty).and(output(r)))
+    val prior = messages
+      .scanLeft(tokens(request.system) ++ tokens(TokenEstimator.definitions(request.tools))) {
+        (seen, m) => seen ++ tokens(text(m))
+      }
+    messages.zipWithIndex.collect { case (r: Message.ToolResult, i) =>
+      val seen = prior.lift(i).getOrElse(Set.empty)
+      val later = outs.filter(_._1 > i)
+      i -> r.content.linesIterator.zipWithIndex.flatMap { (line, k) =>
+        val bare = stripped(line)
+        val fresh = tokens(line) -- seen
+        later.collectFirst {
+          case (j, w)
+              if (bare.length >= LineChars && w.lines.contains(bare)) ||
+                fresh.exists(w.tokens.contains) =>
+            (k, j)
+        }
+      }.toVector
+    }.toMap
+  }
+
   /** The reference tokens and the lines (each [[stripped]]) of some later output. */
   private final case class Written(tokens: Set[String], lines: Set[String]) {
     def and(texts: Vector[String]): Written =

@@ -333,7 +333,25 @@ blind() {
   harness blind "${args[@]}" --tasks "$here/eval/bench/tasks" --rubric "$here/eval/bench/rubric.md"
 }
 
+compact() {
+  # Spike (result compaction): scripts/eval compact <workflow-id> --from <db> [--jev true] [--flash <n>]
+  local id=${1:-}; shift || true
+  local from= extra=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --from) from=${2:-}; shift 2 ;;
+      --jev|--flash|--flash-model) extra+=("$1" "${2:-}"); shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$id" ] && [ -n "$from" ] || usage
+  export GRIT_ENV_FILE="${GRIT_ENV_FILE:-$main/.env}"
+  harness compact --url "jdbc:postgresql://localhost:5432/$from" --workflow "$id" \
+    --out "$main/.local/eval/compact/$id.json" "${extra[@]}"
+}
+
 case $1 in
+  compact) shift; compact "$@" ;;
   context) shift; context "$@" ;;
   bench) shift; bench "$@" ;;
   propose) shift; propose "$@" ;;

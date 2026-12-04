@@ -8,6 +8,7 @@ import BenchCommands.*
 import ProposeCommands.*
 import BlindCommands.*
 import ContextCommands.*
+import CompactCommands.*
 
 /** The eval harness's command line, run through `scripts/eval`, which says what each command
   * takes. It prints counts, ids and field names, never a message's text: the text `context` and
@@ -23,6 +24,7 @@ object Main {
         exit(
           flags(rest.filterNot(_ == "--full")).flatMap(context(_, rest.contains("--full"), clock))
         )
+      case "compact" :: rest => exit(flags(rest).flatMap(compact))
       case "bench" :: rest => exit(flags(rest).flatMap(bench(_, clock)))
       case "propose" :: rest => exit(flags(rest).flatMap(propose(_, clock)))
       case "blind" :: rest => exit(blind(rest))
