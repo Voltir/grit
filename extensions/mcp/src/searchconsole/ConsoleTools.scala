@@ -25,8 +25,7 @@ import grit.core.tool.{
 }
 import grit.core.visibility.{Integrity, Provenance, Readers, ResultPart}
 import grit.edge.desk.{Run, Tools}
-import grit.prose.form.{Block, Cell, Column, Doc, Text}
-import grit.prose.markdown.Markdown
+import grit.mcp.google.TableLines
 
 /** The requests a Search Console edge is sent: [[ConsoleTools.Query]] of the one property
   * `site`, read over `rest` with today's Pacific date from `clock`, answered as
@@ -355,17 +354,11 @@ object ConsoleTools {
         )
       else Vector.empty
     val positioned = traffic.rows.exists(_.metrics.position.nonEmpty)
-    val columns =
-      (Vector(one.capitalize, "Clicks", "Impressions", "Click-through") ++
-        Option.when(positioned)("Average position")).map(c => Column(Text.plain(c)))
-    // Lines as Markdown writes a table's, so a pipe in a cell is escaped and a line break is a
-    // space: each row is one line, and no cell ends early.
-    def table(rows: Vector[Vector[String]]): Vector[String] =
-      Markdown
-        .write(Doc(Vector(Block.table(columns, rows.map(_.map(c => Cell.Words(Text.plain(c))))))))
-        .split("\n")
-        .toVector
-    val header = if (traffic.rows.isEmpty) Vector.empty else table(Vector.empty)
+    val table = new TableLines(
+      Vector(one.capitalize, "Clicks", "Impressions", "Click-through") ++
+        Option.when(positioned)("Average position")
+    )
+    val header = if (traffic.rows.isEmpty) Vector.empty else table.header
     val head = (Vector(
       s"${searched(asked.search)} for ${SiteUrl.value(site)}, ${asked.dates.start} to " +
         s"${asked.dates.end}, Pacific time: $clicks clicks and $impressions impressions in all."
@@ -379,7 +372,7 @@ object ConsoleTools {
       case Grouping.Country | Grouping.Device | Grouping.Date | Grouping.Hour => false
     }
     val parts = traffic.rows.map { r =>
-      val key = if (quoted) ujson.write(ujson.Str(r.key)) else r.key
+      val key = if (quoted) TableLines.quoted(r.key) else r.key
       val day = by match {
         case Grouping.Date | Grouping.Hour =>
           scala.util.Try(LocalDate.parse(r.key.take(10))).toOption
@@ -391,7 +384,7 @@ object ConsoleTools {
         // it is believed at (Visibility.believed meets the two).
         Provenance(service.place, Integrity.Authority),
         Readers.AtPlace,
-        table(Vector(s"$key${marked(day)}" +: numbers(r.metrics, positioned))).drop(2).mkString(" ")
+        table.row(s"$key${marked(day)}" +: numbers(r.metrics, positioned))
       )
     }
     val trimmed = Trimmed.of(head, parts)
@@ -432,7 +425,7 @@ object ConsoleTools {
         case Filter.Test.Equals => "is"
         case Filter.Test.NotContains => "does not contain"
       }
-      s"whose $field $how ${ujson.write(ujson.Str(Filter.Expression.value(expression)))}"
+      s"whose $field $how ${TableLines.quoted(Filter.Expression.value(expression))}"
   }
 
   /** A row's cells after its key: clicks, impressions, click-through, and its average position
