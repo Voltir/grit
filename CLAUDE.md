@@ -194,6 +194,14 @@ planning files in this repository.
 - **Databases:** an agent's runs use its own database, and `grit_kalandra` is durable: never
   reset or dropped (the `grit-local-db` skill).
 
+**kalandra is also where grit's delegated coders run.** A Claude Code manager hands a coding task
+to a cheap grit coder (DeepSeek today) with kalandra's `delegate` tool, follows it with
+`delegate_status`, and reviews what comes back with the `review-run` skill. Each coder is a grit
+turn on kalandra's DBOS, run by a machine's executor in a working copy it owns, so its rounds,
+tool calls, results and cost are recorded in `grit_kalandra`. Measure a coder run there, read-only,
+not from its summary. kalandra's Postgres and deployment are hosted on the desktop; other machines
+reach them through their join.
+
 This is a first step toward a modality grit is built for: a repository whose coordination and
 feature work go through a grit deployment, later with a coding sandbox, so that grit's own
 subagents write code beside developer-driven harnesses like Claude Code.
