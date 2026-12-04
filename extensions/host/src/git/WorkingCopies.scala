@@ -557,18 +557,18 @@ final class WorkingCopies(
   /** One `grit/{work}` branch the sweep visits: its branch, run, tip and the tip's commit time in
     * epoch seconds.
     */
-  private final case class Swept(branch: String, work: WorkName, tip: String, at: Long)
+  private final case class BranchAt(branch: String, work: WorkName, tip: String, at: Long)
 
   /** A branch one sweep visits: the clone's, read with its commit time, or one only origin has, its
     * tip as listed, its commit time read when the sweep reaches it.
     */
   private enum Visit {
-    case Here(swept: Swept)
+    case Here(swept: BranchAt)
     case There(branch: String, work: WorkName, tip: String)
   }
 
   /** Each `grit/{work}` branch of the clone, oldest commit first. */
-  private def local(): Vector[Swept] =
+  private def local(): Vector[BranchAt] =
     git(
       home,
       "for-each-ref",
@@ -582,7 +582,7 @@ final class WorkingCopies(
           case Array(ref, tip, at) if ref.startsWith("refs/heads/grit/") =>
             val branch = ref.stripPrefix("refs/heads/")
             (WorkName.of(branch.stripPrefix("grit/")).toOption, at.toLongOption) match {
-              case (Some(w), Some(seconds)) => Vector(Swept(branch, w, tip, seconds))
+              case (Some(w), Some(seconds)) => Vector(BranchAt(branch, w, tip, seconds))
               case _ => Vector.empty
             }
           case _ => Vector.empty
@@ -590,7 +590,7 @@ final class WorkingCopies(
       }
 
   /** `branches` without those a copy is there for. */
-  private def withoutCopies(branches: Vector[Swept]): Vector[Swept] = {
+  private def withoutCopies(branches: Vector[BranchAt]): Vector[BranchAt] = {
     val held = names().getOrElse(Set.empty)
     branches.filterNot(swept => held.contains(WorkName.value(swept.work)))
   }
@@ -639,7 +639,7 @@ final class WorkingCopies(
     case Right(Some(_)) =>
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
       withoutCopies(local()).foreach { swept =>
-        val Swept(branch, _, tip, at) = swept
+        val BranchAt(branch, _, tip, at) = swept
         val line = doneWith(None, branch, tip, 0) match {
           case Done.Contained(_) =>
             Some(s"[main] deleting $branch here: origin's default branch holds all of it")
@@ -730,11 +730,11 @@ final class WorkingCopies(
             val reached = entry match {
               case Visit.Here(swept) => Some(swept)
               case Visit.There(branch, w, tip) =>
-                fetchedAt(branch, tip).map(at => Swept(branch, w, tip, at))
+                fetchedAt(branch, tip).map(at => BranchAt(branch, w, tip, at))
             }
             reached match {
               case None => ()
-              case Some(Swept(branch, w, tip, at)) =>
+              case Some(BranchAt(branch, w, tip, at)) =>
                 val one = b.of(w)
                 val onlyThere = entry match {
                   case Visit.There(_, _, _) => true
