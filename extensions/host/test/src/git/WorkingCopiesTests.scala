@@ -150,6 +150,14 @@ object WorkingCopiesTests extends TestSuite {
     val _ = git(repo, repo.source, "fetch", "--quiet", "origin")
   }
 
+  /** `branch` of `repo`'s clone pushed to its origin and deleted in the clone: a branch only the
+    * origin has, at the tip it had.
+    */
+  private def onlyThere(repo: Repo^, branch: String): Unit = {
+    val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, branch)
+    val _ = git(repo, repo.source, "branch", "--quiet", "-D", branch)
+  }
+
   /** What [[WorkingCopies.instructionFile]] read: its name, text and whether it was cut. */
   private def instructed(repo: Repo^): Either[HostError, Option[(String, String, Boolean)]] =
     over(repo, new SetClock(start)).instructionFile().map(_.map(f => (f.name, f.text, f.cut)))
@@ -1302,6 +1310,138 @@ object WorkingCopiesTests extends TestSuite {
         clock.at = start.plusMillis(WorkingCopies.Kept.toMillis).plusSeconds(60)
         val _ = made(copies, "new")
         present(repo) ==> Vector("new")
+      }
+    }
+
+    test(
+      "the sweep deletes a branch only its origin has once its pull request was merged at its tip, there alone, said"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val tip = branched(repo, "merged", 1)
+        onlyThere(repo, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        val _ = made(swept(repo, remote, new SetClock(start), noted += _), "fresh")
+        (
+          hasBranch(repo, repo.origin, "grit/merged"),
+          hasBranch(repo, repo.source, "grit/merged"),
+          noted.toVector
+        ) ==> (
+          false,
+          false,
+          Vector(
+            "[main] deleting grit/merged on its remote repository: its pull request " +
+              "https://remote.invalid/pull/1 was merged at its tip"
+          )
+        )
+      }
+    }
+
+    test(
+      "the sweep deletes a branch only its origin has that origin's default holds all of, asking its pull requests nothing"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val _ = git(repo, repo.source, "branch", "--quiet", "grit/only", "main")
+        onlyThere(repo, "grit/only")
+        val _ = made(swept(repo, remote, new SetClock(start), noted += _), "fresh")
+        (hasBranch(repo, repo.origin, "grit/only"), remote.asked.size, noted.toVector) ==> (
+          false,
+          0,
+          Vector(
+            "[main] deleting grit/only on its remote repository: origin's default branch holds " +
+              "all of it"
+          )
+        )
+      }
+    }
+
+    test(
+      "a branch only its origin has is kept while young and never offered, and deleted there once its tip is past Unpublished, said"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val now = Instant.now()
+        val youngNoted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val young = branched(repo, "young", 1)
+        onlyThere(repo, "grit/young")
+        val _ = made(swept(repo, remote, new SetClock(now), youngNoted += _), "a")
+        val first = (
+          hasBranch(repo, repo.origin, "grit/young"),
+          youngNoted.exists(_.contains("grit/young"))
+        )
+        val later = new SetClock(now.plusSeconds(WorkingCopies.Unpublished.toSeconds + 3600))
+        val _ = made(swept(repo, remote, later, noted += _), "b")
+        (
+          first,
+          hasBranch(repo, repo.origin, "grit/young"),
+          noted.filter(_.contains("grit/young")).map(_.split(" made ").head).toVector
+        ) ==> (
+          (true, false),
+          false,
+          Vector(
+            s"[main] deleting grit/young on its remote repository, never offered, its last " +
+              s"commit $young"
+          )
+        )
+      }
+    }
+
+    test(
+      "a branch only its origin has, moved past the head its pull request was merged at, is kept there, unsaid"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val tip = branched(repo, "merged", 1)
+        val theirs = branched(repo, "theirs", 2)
+        onlyThere(repo, "grit/merged")
+        val _ = remote.open("grit/merged", "Fix", "Fixed.")
+        remote.merge("grit/merged", tip)
+        val _ = git(
+          repo,
+          repo.source,
+          "push",
+          "--quiet",
+          "--force",
+          repo.origin.toString,
+          "grit/theirs:refs/heads/grit/merged"
+        )
+        val _ = git(repo, repo.source, "branch", "--quiet", "-D", "grit/theirs")
+        val _ = made(swept(repo, remote, new SetClock(start), noted += _), "fresh")
+        (
+          hasBranch(repo, repo.origin, "grit/merged"),
+          git(repo, repo.origin, "rev-parse", "refs/heads/grit/merged").output.text.trim,
+          hasBranch(repo, repo.source, "grit/merged"),
+          remote.asked.asScala.toVector,
+          noted.toVector
+        ) ==> (true, theirs, false, Vector("grit/merged"), Vector.empty)
+      }
+    }
+
+    test(
+      "each sweep judges on from where the last stopped, so every branch only the origin has is reached within two"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val names = (1 to WorkingCopies.SweepAsks + 5).map(k => s"grit/e$k").toVector
+        for ((name, k) <- names.zipWithIndex) {
+          val _ = dated(repo, s"e${k + 1}", start.getEpochSecond - 1000 + k)
+          onlyThere(repo, name)
+          val _ = remote.open(name, "Fix", "Fixed.")
+        }
+        val _ = swept(repo, remote, new SetClock(start)).opened(work("a"))
+        val first = remote.asked.asScala.toVector
+        val _ = swept(repo, remote, new SetClock(start)).opened(work("b"))
+        (first.size, remote.asked.asScala.toSet, names.toSet) ==> (
+          WorkingCopies.SweepAsks,
+          names.toSet,
+          names.toSet
+        )
       }
     }
   }
