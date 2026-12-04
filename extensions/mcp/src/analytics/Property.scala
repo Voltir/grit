@@ -1,5 +1,7 @@
 package grit.mcp.analytics
 
+import grit.std.collect.Collect
+
 /** A GA4 property's id: its digits. */
 opaque type PropertyId = String
 
@@ -49,7 +51,7 @@ object Dimension {
   /** `text` as a name, or why not: empty, over 200 characters, or holding a space. Whether a
     * property offers it is [[Asked.of]]'s check.
     */
-  def of(text: String): Either[String, Dimension] = Fields.named("dimension", text)
+  def of(text: String): Either[String, Dimension] = Names.named("dimension", text)
 
   def value(d: Dimension): String = d
 
@@ -64,7 +66,7 @@ object Metric {
   /** `text` as a name, or why not: empty, over 200 characters, or holding a space. Whether a
     * property offers it is [[Asked.of]]'s check.
     */
-  def of(text: String): Either[String, Metric] = Fields.named("metric", text)
+  def of(text: String): Either[String, Metric] = Names.named("metric", text)
 
   def value(m: Metric): String = m
 
@@ -72,7 +74,7 @@ object Metric {
 }
 
 /** What a dimension's and a metric's names share. */
-private object Fields {
+private object Names {
 
   /** The longest field name: 200 characters. */
   private val Longest: Int = 200
@@ -86,12 +88,10 @@ private object Fields {
     else Right(text)
 }
 
-/** A field the deployment declares meaningful on a property, with what it means. */
+/** A field the deployment declares meaningful on a property. */
 final case class Meant[F <: Dimension | Metric](field: F, gloss: String) derives CanEqual
 
-/** A property a deployment declares: its `name` there, its `id`, what it `holds`, and the fields
-  * that mean something on it.
-  */
+/** A property a deployment declares. */
 final case class Property(
     name: PropertyName,
     id: PropertyId,
@@ -101,21 +101,19 @@ final case class Property(
 ) derives CanEqual
 
 /** The declared properties: at least one, their names distinct. */
-opaque type Properties = Vector[Property]
+opaque type Properties = (Property, Vector[Property])
 
 object Properties {
 
   /** `declared` as the properties, or why not, in plain words. */
   def of(declared: Seq[Property]): Either[String, Properties] =
-    if (declared.isEmpty) Left("No property is declared.")
-    else
-      declared
-        .map(_.name)
-        .diff(declared.map(_.name).distinct)
-        .headOption
-        .fold[Either[String, Properties]](Right(declared.toVector))(name =>
-          Left(s"Two properties are named $name; each needs a name of its own.")
-        )
+    Collect.firstRepeat(declared.map(_.name)) match {
+      case Some(name) => Left(s"Two properties are named $name; each needs a name of its own.")
+      case None =>
+        declared.headOption
+          .map(first => (first, declared.toVector.drop(1)))
+          .toRight("No property is declared.")
+    }
 
   /** A property with the menu of an ordinary web property. */
   def web(name: PropertyName, id: PropertyId, holds: String): Property =
@@ -141,8 +139,13 @@ object Properties {
     )
 
   extension (p: Properties) {
-    def all: Vector[Property] = p
+    def first: Property = p._1
 
-    def named(name: PropertyName): Option[Property] = p.find(_.name == name)
+    def rest: Vector[Property] = p._2
+
+    /** [[first]], then [[rest]]. */
+    def all: Vector[Property] = p._1 +: p._2
+
+    def named(name: PropertyName): Option[Property] = all.find(_.name == name)
   }
 }

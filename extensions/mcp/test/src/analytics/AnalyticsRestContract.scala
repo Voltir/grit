@@ -26,7 +26,7 @@ trait AnalyticsRestContract extends TestSuite {
     Asked
       .of(opened, dimensions.map(dimension), metrics.map(metric), week, None, None, rows)
       .left
-      .map(why => throw new java.lang.AssertionError(why))
+      .map(why => throw new java.lang.AssertionError(why.toString))
       .flatMap(rest.report)
 
   val tests = Tests {
@@ -61,7 +61,7 @@ trait AnalyticsRestContract extends TestSuite {
         .open(property)
         .map(o =>
           (
-            o.property,
+            o.declared,
             property.dimensions.map(_.field).filterNot(o.dimensions),
             property.metrics.map(_.field).filterNot(o.metrics)
           )

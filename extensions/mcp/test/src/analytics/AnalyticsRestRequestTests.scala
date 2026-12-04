@@ -36,7 +36,7 @@ object AnalyticsRestRequestTests extends TestSuite {
         order,
         rows
       )
-      .fold(why => throw new java.lang.AssertionError(why), identity)
+      .fold(why => throw new java.lang.AssertionError(why.toString), identity)
 
   private def read(fake: FakeAnalytics, asking: Asked = asked()): Either[AnalyticsError, Report] =
     fake.rest(Clock.system()).report(asking)
@@ -247,8 +247,10 @@ object AnalyticsRestRequestTests extends TestSuite {
     }
 
     test("a property opens offering its metadata's names, at the zone its one-row report names") {
-      withFake(_.rest(Clock.system()).open(site)) ==> Right(
-        Opened(
+      withFake(_.rest(Clock.system()).open(site)).map(o =>
+        (o.declared, o.dimensions, o.metrics, o.zone)
+      ) ==> Right(
+        (
           site,
           Set(
             "date",
@@ -286,19 +288,16 @@ object AnalyticsRestRequestTests extends TestSuite {
       )
     }
 
-    test("a declared name the metadata lacks is Lacking, and no report is run") {
+    test("a declared name the metadata lacks is Lacking, named with every other it lacks") {
       val declared = site.copy(
         dimensions = site.dimensions :+ Meant(dimension("customEvent:missing"), "never registered"),
         metrics = site.metrics :+ Meant(metric("fooCount"), "never registered")
       )
       withFake { fake =>
-        (fake.rest(Clock.system()).open(declared), fake.paths)
-      } ==> (
-        Left(
-          AnalyticsError
-            .Lacking(Vector(dimension("customEvent:missing")), Vector(metric("fooCount")))
-        ),
-        Vector("properties/1234/metadata")
+        fake.rest(Clock.system()).open(declared)
+      } ==> Left(
+        AnalyticsError
+          .Lacking(Vector(dimension("customEvent:missing")), Vector(metric("fooCount")))
       )
     }
 

@@ -12,8 +12,9 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
 
   private val google = new GoogleRest[AnalyticsError](authorizer, clock, AnalyticsRest.refined)
 
-  /** `property` opened: its metadata read, then its zone, by one report of a row.
-    * [[AnalyticsError.Lacking]] when it declares a name its metadata lacks.
+  /** `property` opened by its metadata and one report of a row, which names its zone:
+    * [[AnalyticsError.Lacking]] the declared names its metadata does not offer, and
+    * `Google(Malformed)` when the report names no zone.
     */
   def open(property: Property): Either[AnalyticsError, Opened] =
     for {
@@ -28,20 +29,13 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
       )
       offered <- AnalyticsRest.offeredOf(metadata)
       (dimensions, metrics) = offered
-      lackedDimensions = property.dimensions.map(_.field).filterNot(dimensions)
-      lackedMetrics = property.metrics.map(_.field).filterNot(metrics)
-      _ <- Either.cond(
-        lackedDimensions.isEmpty && lackedMetrics.isEmpty,
-        (),
-        AnalyticsError.Lacking(lackedDimensions, lackedMetrics)
-      )
       zoned <- run(property.id, AnalyticsRest.Zoned)
       zone <- AnalyticsRest.zoneOf(zoned)
-    } yield Opened(property, dimensions, metrics, zone)
+      opened <- Opened.of(property, dimensions, metrics, zone)
+    } yield opened
 
-  /** The report `asked`, with totals. */
   def report(asked: Asked): Either[AnalyticsError, Report] =
-    run(asked.property.property.id, AnalyticsRest.request(asked)).flatMap(AnalyticsRest.reportOf)
+    run(asked.property.declared.id, AnalyticsRest.request(asked)).flatMap(AnalyticsRest.reportOf)
 
   /** `body` run as a report of the property `id`. */
   private def run(id: PropertyId, body: ujson.Obj): Either[AnalyticsError, ujson.Value] =

@@ -70,6 +70,6 @@ object AnalyticsLive {
   private final class Live(authorizer: Authorizer, live: Opened) extends AnalyticsRestContract {
     protected def rest: AnalyticsRest^ = reader(authorizer)
     protected def opened: Opened = live
-    protected def property: Property = live.property
+    protected def property: Property = live.declared
   }
 }

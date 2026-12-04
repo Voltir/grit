@@ -3,6 +3,7 @@ package grit.mcp.analytics
 import java.time.{LocalDate, ZoneId}
 
 import grit.mcp.google.GoogleFailure
+import grit.std.collect.Collect
 
 /** Days from `start` to `end` inclusive. */
 final case class DateSpan private (start: DateSpan.Day, end: DateSpan.Day) derives CanEqual
@@ -69,19 +70,36 @@ enum Order derives CanEqual {
   case ByDimension(dimension: Dimension, descending: Boolean)
 }
 
-/** A property as opened: what it declares, what its metadata offers (each declared name among
-  * them), and its reporting zone.
-  */
-final case class Opened private[analytics] (
-    property: Property,
+/** A property as opened: the names its metadata offers, and its reporting zone. */
+final case class Opened private (
+    declared: Property,
     dimensions: Set[Dimension],
     metrics: Set[Metric],
     zone: ZoneId
 ) derives CanEqual
 
-/** A report asked of one opened property: its names among what that property offers, the
-  * order's among those asked; at most `rows` rows.
-  */
+object Opened {
+
+  /** `declared` opened, offering `dimensions` and `metrics` at `zone`:
+    * [[AnalyticsError.Lacking]] the declared names they do not hold.
+    */
+  def of(
+      declared: Property,
+      dimensions: Set[Dimension],
+      metrics: Set[Metric],
+      zone: ZoneId
+  ): Either[AnalyticsError, Opened] = {
+    val lackedDimensions = declared.dimensions.map(_.field).filterNot(dimensions)
+    val lackedMetrics = declared.metrics.map(_.field).filterNot(metrics)
+    Either.cond(
+      lackedDimensions.isEmpty && lackedMetrics.isEmpty,
+      Opened(declared, dimensions, metrics, zone),
+      AnalyticsError.Lacking(lackedDimensions, lackedMetrics)
+    )
+  }
+}
+
+/** A report asked of one opened property. */
 final case class Asked private (
     property: Opened,
     dimensions: Vector[Dimension],
@@ -94,18 +112,30 @@ final case class Asked private (
 
 object Asked {
 
+  /** Why a report cannot be asked. */
+  enum Fault derives CanEqual {
+
+    /** The names asked, the filter's among the dimensions, that the property does not offer. */
+    case Unoffered(dimensions: Vector[Dimension], metrics: Vector[Metric])
+
+    /** Any other fault, in plain words. */
+    case Bad(why: String)
+  }
+
   /** Google's most dimensions in a report: 9. */
   val MostDimensions: Int = 9
 
   /** Google's most metrics in a report: 10. */
   val MostMetrics: Int = 10
 
-  /** Google's most rows in a report: 250,000. */
-  val MostRows: Int = 250000
+  /** The most rows a report reads: 1,000, so that its answer stays well within what grit reads
+    * of one ([[grit.mcp.google.GoogleRest.MaxRead]]); Google's own most is far more.
+    */
+  val MostRows: Int = 1000
 
-  /** The report, or why not, in plain words naming each field at fault: 0 to [[MostDimensions]]
-    * dimensions, 1 to [[MostMetrics]] metrics, none twice; each, and the filter's, offered by
-    * `property`; the order's among those asked; `rows` from 1 to [[MostRows]].
+  /** The report, or its fault: 0 to [[MostDimensions]] dimensions, 1 to [[MostMetrics]] metrics,
+    * none twice; each, and the filter's, offered by `property` ([[Fault.Unoffered]] otherwise);
+    * the order's among those asked; `rows` from 1 to [[MostRows]].
     */
   def of(
       property: Opened,
@@ -115,15 +145,12 @@ object Asked {
       filter: Option[Filter],
       order: Option[Order],
       rows: Int
-  ): Either[String, Asked] = {
+  ): Either[Fault, Asked] = {
     val dims = dimensions.toVector
     val mets = metrics.toVector
-    def unless(fault: Option[String]): Either[String, Unit] = fault.toLeft(())
-    val unoffered =
-      (dims ++ filter.map(_.on)).distinct
-        .filterNot(property.dimensions)
-        .map(d => s"the dimension ${Dimension.value(d)}") ++
-        mets.filterNot(property.metrics).map(m => s"the metric ${Metric.value(m)}")
+    def unless(fault: Option[String]): Either[Fault, Unit] = fault.map(Fault.Bad(_)).toLeft(())
+    val unofferedDimensions = (dims ++ filter.map(_.on)).distinct.filterNot(property.dimensions)
+    val unofferedMetrics = mets.filterNot(property.metrics)
     for {
       _ <- unless(
         Option.when(mets.isEmpty || mets.size > MostMetrics)(
@@ -136,22 +163,17 @@ object Asked {
         )
       )
       _ <- unless(
-        dims
-          .diff(dims.distinct)
-          .headOption
+        Collect
+          .firstRepeat(dims)
           .map(d => s"The dimension ${Dimension.value(d)} is asked twice.")
           .orElse(
-            mets
-              .diff(mets.distinct)
-              .headOption
-              .map(m => s"The metric ${Metric.value(m)} is asked twice.")
+            Collect.firstRepeat(mets).map(m => s"The metric ${Metric.value(m)} is asked twice.")
           )
       )
-      _ <- unless(
-        Option.when(unoffered.nonEmpty)(
-          s"${PropertyName.value(property.property.name)} offers none of these: " +
-            s"${unoffered.mkString(", ")}."
-        )
+      _ <- Either.cond(
+        unofferedDimensions.isEmpty && unofferedMetrics.isEmpty,
+        (),
+        Fault.Unoffered(unofferedDimensions, unofferedMetrics)
       )
       _ <- unless(order.collect {
         case Order.ByMetric(m, _) if !mets.contains(m) =>
@@ -175,13 +197,11 @@ enum Flag derives CanEqual {
   case Thresholded, Sampled, OtherRow
 }
 
-/** One row: its dimensions' values, then its metrics', in the report's column order; every value
-  * as Google wrote it.
-  */
+/** One row, in the report's column order: every value as Google wrote it. */
 final case class Row(keys: Vector[String], values: Vector[String]) derives CanEqual
 
-/** A report: its columns, its top rows, each metric's total over every row (none when no row
-  * matched), its caveats, and how many rows matched in all, beyond those read.
+/** A report: `totals` holds each metric's total over every row matched, none when no row matched;
+  * `rowCount` is how many rows matched, `rows` those read among them.
   */
 final case class Report(
     dimensions: Vector[Dimension],
@@ -194,8 +214,6 @@ final case class Report(
 
 /** Why a property could not be read. */
 enum AnalyticsError derives CanEqual {
-
-  /** A failure Google's REST APIs share. */
   case Google(failure: GoogleFailure)
 
   /** Google refused the report as asked (400), the names incompatible for one: `said`, Google's
@@ -203,6 +221,6 @@ enum AnalyticsError derives CanEqual {
     */
   case Refused(said: String)
 
-  /** The property's metadata offers none of these declared names. */
+  /** The declared names its metadata does not offer. */
   case Lacking(dimensions: Vector[Dimension], metrics: Vector[Metric])
 }

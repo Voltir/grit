@@ -16,7 +16,7 @@ object AnalyticsTypesTests extends TestSuite {
       filter: Option[Filter] = None,
       order: Option[Order] = None,
       rows: Int = 25
-  ): Either[String, Asked] =
+  ): Either[Asked.Fault, Asked] =
     Asked.of(opened, dimensions.map(dimension), metrics.map(metric), week, filter, order, rows)
 
   val tests = Tests {
@@ -78,7 +78,33 @@ object AnalyticsTypesTests extends TestSuite {
         Right((Some(site), None))
     }
 
-    test("a span's start after its end is refused when both are dates or both are days ago") {
+    test("the declared properties are their first, then the rest, in the order declared") {
+      val shop = Properties.web(name("shop"), id("99"), "the shop")
+      val blog = Properties.web(name("blog"), id("7"), "the blog")
+      Properties.of(Vector(shop, site, blog)).map(p => (p.first, p.rest, p.all)) ==>
+        Right((shop, Vector(site, blog), Vector(shop, site, blog)))
+    }
+
+    test("a property opens only when its metadata offers every declared name") {
+      val zone = java.time.ZoneId.of("UTC")
+      Vector(
+        (site.dimensions.map(_.field).toSet, site.metrics.map(_.field).toSet),
+        (Set(dimension("date")), site.metrics.map(_.field).toSet - metric("sessions"))
+      ).map((dims, mets) => Opened.of(site, dims, mets, zone).map(_.declared)) ==> Vector(
+        Right(site),
+        Left(
+          AnalyticsError.Lacking(
+            Vector("pagePath", "pageTitle", "sessionSourceMedium", "country", "deviceCategory")
+              .map(dimension),
+            Vector(metric("sessions"))
+          )
+        )
+      )
+    }
+
+    test(
+      "a span's start after its end is refused when both are dates or both are days ago, and a negative number of days ago always"
+    ) {
       val first = Day.On(LocalDate.parse("2026-11-01"))
       val last = Day.On(LocalDate.parse("2026-11-30"))
       Vector(
@@ -113,11 +139,11 @@ object AnalyticsTypesTests extends TestSuite {
         asked(dimensions = Vector("date", "pagePath", "date")),
         asked(metrics = Vector("sessions", "activeUsers", "sessions"))
       ).map(_.map(_ => ())) ==> Vector(
-        Left("A report asks 1 to 10 metrics; this asks 0."),
-        Left("A report asks 1 to 10 metrics; this asks 11."),
-        Left("A report asks at most 9 dimensions; this asks 10."),
-        Left("The dimension date is asked twice."),
-        Left("The metric sessions is asked twice.")
+        Left(Asked.Fault.Bad("A report asks 1 to 10 metrics; this asks 0.")),
+        Left(Asked.Fault.Bad("A report asks 1 to 10 metrics; this asks 11.")),
+        Left(Asked.Fault.Bad("A report asks at most 9 dimensions; this asks 10.")),
+        Left(Asked.Fault.Bad("The dimension date is asked twice.")),
+        Left(Asked.Fault.Bad("The metric sessions is asked twice."))
       )
     }
 
@@ -126,10 +152,10 @@ object AnalyticsTypesTests extends TestSuite {
       (
         asked(dimensions = Vector("pagePath", "fooBar"), metrics = Vector("barBaz"))
           .map(_ => ()),
-        filter.flatMap(f => asked(filter = Some(f))).map(_ => ())
+        asked(filter = filter.toOption).map(_ => ())
       ) ==> (
-        Left("site offers none of these: the dimension fooBar, the metric barBaz."),
-        Left("site offers none of these: the dimension browser.")
+        Left(Asked.Fault.Unoffered(Vector(dimension("fooBar")), Vector(metric("barBaz")))),
+        Left(Asked.Fault.Unoffered(Vector(dimension("browser")), Vector.empty))
       )
     }
 
@@ -142,17 +168,17 @@ object AnalyticsTypesTests extends TestSuite {
       ).map(o => asked(order = Some(o)).map(_.order)) ==> Vector(
         Right(Some(Order.ByMetric(metric("sessions"), descending = true))),
         Right(Some(Order.ByDimension(dimension("pagePath"), descending = false))),
-        Left("The order's field, activeUsers, is not among those asked."),
-        Left("The order's field, date, is not among those asked.")
+        Left(Asked.Fault.Bad("The order's field, activeUsers, is not among those asked.")),
+        Left(Asked.Fault.Bad("The order's field, date, is not among those asked."))
       )
     }
 
-    test("a report reads 1 to 250,000 rows") {
-      Vector(0, 1, 250000, 250001).map(n => asked(rows = n).map(_.rows)) ==> Vector(
-        Left("A report reads 1 to 250000 rows; this asks 0."),
+    test("a report reads 1 to 1,000 rows") {
+      Vector(0, 1, 1000, 1001).map(n => asked(rows = n).map(_.rows)) ==> Vector(
+        Left(Asked.Fault.Bad("A report reads 1 to 1000 rows; this asks 0.")),
         Right(1),
-        Right(250000),
-        Left("A report reads 1 to 250000 rows; this asks 250001.")
+        Right(1000),
+        Left(Asked.Fault.Bad("A report reads 1 to 1000 rows; this asks 1001."))
       )
     }
 
