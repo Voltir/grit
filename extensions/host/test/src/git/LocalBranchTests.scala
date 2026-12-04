@@ -439,6 +439,49 @@ object LocalBranchTests extends TestSuite {
       }
     }
     test(
+      "retiredThere deletes the remote's branch at its tip though the clone has none, and keeps one moved past it"
+    ) {
+      inRepository { repo =>
+        onBranch(repo, "fix")
+        val tip = at(repo, repo.source, "grit/w1")
+        val b = branch(repo, new FakeRemoteRepository(repo.origin.toString))
+        val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/w1")
+        val _ = git(repo, repo.source, "branch", "-D", "grit/w1")
+        val deleted = b.retiredThere(tip)
+        val afterDeleted = refs(repo, repo.origin)
+        val gone = b.retiredThere(tip)
+        val noBranch = b.retired(tip)
+        val _ = git(repo, repo.source, "checkout", "--quiet", "-b", "theirs", tip)
+        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "theirs"))*)
+        val _ = git(repo, repo.source, "checkout", "--quiet", "main")
+        val theirs = at(repo, repo.source, "theirs")
+        val _ =
+          git(
+            repo,
+            repo.source,
+            "push",
+            "--quiet",
+            repo.origin.toString,
+            "theirs:refs/heads/grit/w1"
+          )
+        (
+          deleted,
+          afterDeleted,
+          gone,
+          noBranch,
+          b.retiredThere(tip),
+          at(repo, repo.origin, "refs/heads/grit/w1")
+        ) ==> (
+          Right(LocalBranch.Retired.Deleted),
+          Vector("refs/heads/main"),
+          Right(LocalBranch.Retired.Gone),
+          Left(HostError.Failed("The clone has no branch grit/w1.")),
+          Right(LocalBranch.Retired.Moved(theirs)),
+          theirs
+        )
+      }
+    }
+    test(
       "the delete is handed the token as the push is, by the helper's file, hooks off, in git's C locale"
     ) {
       inRepository { repo =>
