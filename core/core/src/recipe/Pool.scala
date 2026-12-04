@@ -27,39 +27,34 @@ object Pool {
   /** The most of a record's first line a [[Source.Records]] line shows. */
   val RecordChars = 90
 
-  /** What `pool` shows for `heard`, said in `conversation` at t (its `createdAt`) after
-    * `before`, from what existed then in its room ([[grit.core.store.Origin.room]]), never from
-    * a conversation its thread shows: its own, or one of `strand`'s
+  /** What `pool` shows for `heard`, said in `conversation` at t (its `createdAt`) after `before`,
+    * from what existed then in its room ([[grit.core.store.Origin.room]]), never from a
+    * conversation its thread shows: its own, or one of `strand`'s
     * ([[Strand.Read.conversations]]); and from the team's records `documents` finds. Each
-    * section that kept anything, under its key, in the order its first source is listed.
-    *
+    * section that kept anything, under its key, in the order its first source is listed:
     *   - [[Source.Channel]]: messages anyone said there in [t − `within`, t), the latest `most`;
-    *     [[Source.Author]]: those `heard`'s author wrote, none when it has none.
-    *   - [[Source.Exchanges]]: the exchanges stitching offered `conversation`'s first message,
-    *     as its kept placement shows them ([[grit.core.stitch.Seen.exchanges]]), in the order
+    *     [[Source.Author]]: those `heard`'s author wrote, none when it has none;
+    *   - [[Source.Exchanges]]: the exchanges stitching offered `conversation`'s first message, as
+    *     its kept placement shows them ([[grit.core.stitch.Seen.exchanges]]), in the order
     *     offered: each whose opening message, said before t, is still kept; one of `strand`'s
-    *     shows its record alone. None when no placement is kept. What was offered depends on
-    *     the strand links that stood when it was placed.
-    *   - [[Source.Records]]: the documents current at t that the transaction reads, best
-    *     matching `heard` and the tail of `before` ([[Records.near]]), the best `most`; one it
-    *     does not read is neither shown nor counted.
-    *   - Kept in `sources` order, a message source's latest first, records best first: a
-    *     message's line, a record's, or an exchange's lines together, is kept while every
-    *     kept one's text, and one newline each, fits in `budget`; one that does not fit is
-    *     skipped and the next tried.
-    *   - An entry several sources find is kept once, under the first; an exchange whose opening
-    *     an earlier source kept is kept as its record line alone, `Record of the exchange
-    *     {speaker} opened {age} before: {headline}`, and not at all when it has no record.
-    *   - Within a section, messages oldest first, each `{speaker}, {age} before: {words}`
-    *     (`{speaker}` "Assistant" for grit's, the name `principals` keeps for its account, else "Someone";
-    *     `{age}` before t in its largest whole unit: "1 minute", "3 hours"); exchanges as
-    *     offered, each `Exchange opened {age} before by {speaker}: {words}`, then `  Record:
-    *     {headline}` when it has one; one of `strand`'s only `Record of the exchange this
-    *     thread continues: {headline}`, nothing when it has none. Words and headline at most
-    *     [[LineChars]]; records best first, each `{label}: {its text's first line that is not
-    *     blank, at most [[RecordChars]]} ({the UTC day it was written, yyyy-mm-dd})`, `{label}`
-    *     its plugin's ([[grit.core.document.DocumentTerms.label]]).
+    *     shows its record alone; none when no placement is kept;
+    *   - [[Source.Records]]: the documents current at t that the transaction reads, best matching
+    *     `heard` and the tail of `before` ([[Records.near]]), the best `most`; one it does not
+    *     read is neither shown nor counted.
     *
+    * Kept in `sources` order, a message source's latest first, records best first; within a
+    * section, messages oldest first. An entry several sources find is kept once, under the first.
+    * A line, and one newline, must fit in `budget`: one that does not is skipped and the next
+    * tried. An exchange whose opening an earlier source kept is kept as its record line alone
+    * (`Record of the exchange {speaker} opened {age} before: {headline}`), and not at all when it
+    * has no record. A message's line is `{speaker}, {age} before: {words}` (`{speaker}`
+    * "Assistant" for grit's, the name `principals` keeps for its account, else "Someone";
+    * `{age}` before t in its largest whole unit: "1 minute", "3 hours"), its words at most
+    * [[LineChars]]; an exchange's `Exchange opened {age} before by {speaker}: {words}`, then
+    * `  Record: {headline}` when it has one, one of `strand`'s only `Record of the exchange this
+    * thread continues: {headline}`; a record's `{label}: {its text's first line that is not
+    * blank, at most [[RecordChars]]} ({the UTC day it was written, yyyy-mm-dd})`, `{label}` its
+    * plugin's ([[grit.core.document.DocumentTerms.label]]).
     * A pool without sources reads nothing. Why not, when the store cannot be read.
     */
   def read(

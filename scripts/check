@@ -49,7 +49,7 @@
 #   unsafe  scripts/unsafe-check: every caps.unsafe use in a tracked source (tests too) has its
 #         proof beside it (STYLE.md rule 11), each without one named as file:line. It shows a
 #         proof is there, not that it is sound. --no-lint skips it.
-#   docs  scripts/doc-length: no Scaladoc over 60 lines unless a comment above it says why
+#   docs  scripts/doc-length: no Scaladoc over 30 lines unless a comment above it says why
 #         (`doc-length: <why>`), each named as file:line. --no-lint skips it.
 #   lint  the modules a change reaches (`reach`, below: each holding a changed .scala file and
 #         every module depending on one; all of them when a build file changed) compiled with

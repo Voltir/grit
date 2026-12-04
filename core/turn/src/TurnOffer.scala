@@ -132,47 +132,31 @@ object TurnOffer {
   }
 
   /** What `turn` is offered now, kept, and recorded as `turn`'s prompt: its conversation's
-    * workspace ([[workspaceOf]]); the tools of `tooling`, of the live edge serving that
-    * workspace and of each service `tooling.reaches` links its place to
-    * ([[grit.core.place.Reaches.of]]), and its prompt's fragments, each in the order the
-    * module's README gives ("What a turn is offered"). Of a reached service, a heard-rooted
-    * turn is offered only the [[grit.core.tool.ToolSet.Entry.readOnly]] tools of a link whose
-    * `heard` is [[grit.core.place.Reaches.Heard.ReadOnly]]. A service place, its
-    * workspace or one it reaches, offers nothing when the turn does not read from it
-    * ([[grit.core.store.Tx.readsFrom]]): a reached one is not named, and of a workspace an edge
-    * serves the prompt says only that its tools are not available ([[TurnPrompt.Serving]]); and its tools that declare
-    * no destination only when the turn also sends to it ([[grit.core.store.Tx.sendsTo]]):
-    * their arguments go to it. An advertised tool that writes
-    * ([[grit.core.tool.ToolSet.Entry.writes]]) is offered only the places the turn writes to,
-    * and not at all when none is; what it sends and writes out is checked at `at`; one the engine describes, only when it writes to all of its
-    * places. Its prompt is briefed ([[TurnPrompt.Briefed]]) when `holder` names one its
-    * conversation's origin works as. Its root is `Spawned` when its conversation is
-    * spawn-rooted ([[SpawnNote]]), whatever its own first entry: offered from its type's tooling
-    * ([[TurnTooling.at]])
-    * at the workspace its type names ([[Spawnable.Child.workspace]]), whose tools only an edge
-    * serving that place offers. Else it is `ByName` when its first entry in
-    * `entries` is a heard message ([[grit.core.store.Payload.Heard]]) and `answering` (triage
-    * decided to answer it as said to grit, [[grit.core.speech.Decision.Answering]]), `Heard`
-    * for any other heard message, `Occasion` when it is an occasion
-    * ([[grit.core.store.Payload.Occasion]]); else `Addressed`. A `ByName` turn is offered, told
-    * and shaped as an `Addressed` one, an `Occasion` one as a `Heard` one at its room's top
-    * level. A `Heard` or `Occasion` turn records `venue`,
-    * where its decision placed its draft; any other, its thread.
+    * workspace ([[workspaceOf]]); the tools of `tooling`, of the live edge serving that workspace
+    * and of each service `tooling.reaches` links its place to ([[grit.core.place.Reaches.of]]);
+    * and its prompt's fragments, in the order the module's README gives. A reached service offers
+    * a heard-rooted turn only the [[grit.core.tool.ToolSet.Entry.readOnly]] tools of a link whose
+    * `heard` is [[grit.core.place.Reaches.Heard.ReadOnly]]. A service place, its workspace or one
+    * it reaches, offers nothing when the turn does not read from it
+    * ([[grit.core.store.Tx.readsFrom]]): a reached one is not named, and a workspace's prompt says
+    * only that its tools are not available ([[TurnPrompt.Serving]]). A tool that declares no
+    * destination is offered only when the turn also sends to it
+    * ([[grit.core.store.Tx.sendsTo]]); an advertised one that writes
+    * ([[grit.core.tool.ToolSet.Entry.writes]]) only the places the turn writes to, and not at all
+    * when none is; an engine-described one only when it writes to all of its places. Its prompt is
+    * briefed ([[TurnPrompt.Briefed]]) when `holder` names one its conversation's origin works as.
     *
-    * `tooling.recipe` shapes it by its root ([[grit.core.recipe.Rooted]]: a heard message at
-    * the focus it was said at, [[grit.core.store.Origin.focus]]): the shaping's width is
-    * recorded for its window, and its offering decides each service it takes tools from (its
-    * workspace's, then those it reaches) by the sources `tooling.knowledge` says supply it and
-    * `weighed`'s answers (none when `weighed` is `None` or `Unanswered`,
-    * [[grit.core.recipe.Offering.decide]]). A withheld service's tools are left out of the set,
-    * `advertised` and `reached`, and what it may reach there or besides is not said; all of it
-    * is in `shaped`, and its edge's instructions are not carried. A repository workspace's
-    * instructions are carried only where what is said there is believed at member
-    * ([[grit.core.visibility.Visibility.believedAt]]); its tools are offered either way. Its message is dated ([[Zoned]]) in the zone `principals` says its first
-    * entry's account is placed in, else in `deployment`, the deployment's
-    * ([[grit.core.spend.Budget.zone]]). `TurnFailure.Store` when a store fails, the conversation
-    * is gone, or two tools offered share a name. A stored voice this build does not know is the
-    * default, never a failure.
+    * Its root is `Spawned` when its conversation is spawn-rooted ([[SpawnNote]]), offered from its
+    * type's tooling ([[TurnTooling.at]]) at the workspace its type names
+    * ([[Spawnable.Child.workspace]]); else `ByName` for a first entry heard and `answering`
+    * ([[grit.core.speech.Decision.Answering]]), `Heard` for another heard one, `Occasion` for an
+    * occasion, else `Addressed` ([[grit.core.store.Payload]]). A `Heard` or `Occasion` turn
+    * records `venue`, where its decision placed its draft; any other, its thread.
+    *
+    * `tooling.recipe` shapes it by its root ([[grit.core.recipe.Rooted]]) and may withhold a
+    * service's tools, which then join neither `advertised` nor `reached` (the comment below says
+    * how). It records `TurnFailure.Store` when a store fails, the conversation is gone, or two
+    * tools offered share a name; a stored voice this build does not know is the default.
     */
   def decide[C^](
       hosting: TurnHosting,
@@ -261,6 +245,11 @@ object TurnOffer {
       }
       reached <- reachedFrom(hosting, services, engines ++ hosted.map(_.name), at, readOnly)
       reaching = reached.map((service, set, _) => (service, set))
+      // The recipe decides each service it takes tools from (here, then those it reaches) by the
+      // sources `own.knowledge` says supply it and `weighed`'s answers (none when `weighed` is
+      // `None` or `Unanswered`, `Offering.decide`); the shaping's width is recorded for the
+      // window; a withheld service is left out of the set, `advertised` and `reached`, what it
+      // may reach there or besides is not said, and its edge's instructions are not carried.
       took = shape(shaping.offering, own.knowledge, weighed, workspace, hosted, reaching)
       (atWorkspace, reachedTook) = took.partition(_.via == TurnShape.Via.Workspace)
       kept = !atWorkspace.exists(_.offer.withheld)

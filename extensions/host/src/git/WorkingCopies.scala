@@ -36,33 +36,26 @@ import grit.host.checkout.LocalTree
   * through `inCopies`, rooted where the copies are: run in the copy before grit removes it or a
   * hold on it ends, once a turn's `branch_state` has read it, and, at a sweep, for one unused
   * past [[Abandoned]] that it keeps and no process holds, a failure said through `note` and
-  * nothing else changed. Its first call sweeps, and so does its first
-  * after [[SweepEvery]] since: every copy unused for [[Unused]] that is neither held nor holding
-  * changes never committed is removed, its branch kept, and so is every directory there without
-  * its lock; a copy holding such changes goes too, unless held, said through `note` first: with
-  * `leftovers` [[Leftovers.Committed]], once unused for [[Abandoned]], its changes committed to
-  * its branch first, and also when room is wanted at [[Most]]; else once unused for
-  * [[Unpublished]], its changes discarded. A copy unused past [[Abandoned]] that no process
-  * holds and that holds nothing never committed goes too once its branch is done with: origin's
-  * default branch, as last fetched, holds all of it, or, with `branches`, its pull request was
-  * merged or closed with its tip its head; a branch nothing was committed to is never done with.
-  * Its branch, with no copy left, the sweep below then deletes. With no `branches`, the sweep
-  * deletes here each `grit/{work}` branch with no copy that origin's default branch, as last
-  * fetched, holds all of, or whose tip was committed past [[Unpublished]] ago, said through
-  * `note` first. With `branches`, a new branch is cut only when the clone's origin is their
-  * target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no copy or branch
-  * made. With `branches`, and the clone's origin their remote, the sweep also deletes each
-  * `grit/{work}` branch with no copy that is done with, on the remote first and here once it is
-  * gone there, said through `note` first: one origin's default branch holds all of; one whose
-  * pull request was merged or closed with the branch's tip its head; one with none opened whose
-  * tip was committed past [[Unpublished]] ago. One someone pushed to since, or whose remote
-  * refuses its deletion, is kept, there and here, said. A `grit/{work}` branch the clone has none
-  * of is judged the same, its tip as origin lists it, its objects fetched first, and deleted
-  * there alone; one past the head its pull request was merged or closed at is kept, unsaid. The
-  * clone's branches go oldest first, then those only origin has in the order git lists them, on
-  * from where the last sweep stopped, at most [[SweepAsks]] calls to the remote a sweep (so every
-  * branch is reached within ceil(branches / floor([[SweepAsks]] / 3)) sweeps); the first answer
-  * the remote cannot give ends it.
+  * nothing else changed.
+  *
+  * Its first call sweeps, and so does its first after [[SweepEvery]] since: every copy unused for
+  * [[Unused]] that is neither held nor holding changes never committed is removed, its branch kept,
+  * and so is every directory there without its lock; a copy holding such changes goes too, unless
+  * held, said through `note` first: with `leftovers` [[Leftovers.Committed]], once unused for
+  * [[Abandoned]], its changes committed to its branch first, and also when room is wanted at
+  * [[Most]]; else once unused for [[Unpublished]], its changes discarded. A copy unused past
+  * [[Abandoned]] that no process holds and that holds nothing never committed goes too once its
+  * branch is done with: origin's default branch, as last fetched, holds all of it, or, with
+  * `branches`, its pull request was merged or closed with its tip its head; a branch nothing was
+  * committed to is never done with. Its branch, with no copy left, the sweep then deletes.
+  *
+  * With no `branches`, it deletes here each `grit/{work}` branch with no copy that origin's
+  * default branch, as last fetched, holds all of, or whose tip was committed past [[Unpublished]]
+  * ago, said through `note` first. With `branches`, a new branch is cut only when the clone's
+  * origin is their target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no
+  * copy or branch made, and the sweep also deletes each `grit/{work}` branch with no copy that is
+  * done with: on the remote first, then here once it is gone there, at most [[SweepAsks]] calls
+  * to the remote a sweep.
   */
 final class WorkingCopies(
     val repository: Repository,
@@ -697,6 +690,14 @@ final class WorkingCopies(
           .flatMap((_, r) => r.output.text.trim.toLongOption)
       )
 
+  // A `grit/{work}` branch with no copy is done with, and deleted, when origin's default branch
+  // holds all of it, or its pull request was merged or closed with the branch's tip its head, or,
+  // with none opened, its tip was committed past `Unpublished` ago. One someone pushed to since,
+  // or whose remote refuses its deletion, is kept, there and here, said. A branch the clone has
+  // none of is judged the same, its tip as origin lists it, its objects fetched first, and
+  // deleted there alone; one past the head its pull request was merged or closed at is kept,
+  // unsaid. The clone's branches go oldest first, then those only origin has in the order git
+  // lists them, on from where the last sweep stopped; the first answer it cannot give ends it.
   /** At the sweep, with `branches`: the deletion of runs' branches the class's doc names.
     * `asked` is what the sweep's copies' own asking spent. Each branch costs at most three
     * calls, its pull request's read (none when origin's default holds all of it) and its

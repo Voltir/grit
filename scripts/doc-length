@@ -14,7 +14,7 @@ set -uo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-limit=${LIMIT:-60}
+limit=${LIMIT:-30}
 
 # The files this checkout tracks: never a nested worktree's, nor a build's output.
 git ls-files -- '*/src/*.scala' |

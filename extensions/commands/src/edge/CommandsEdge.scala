@@ -16,53 +16,34 @@ import grit.mcp.wire.ServerInfo
 import grit.std.collect.Collect.firstRepeat
 
 /** The commands edge (ADR 0062): an outside harness's way to a deployment's plugins over HTTP at
-  * `at`, each request in `room`. Every request is first admitted by `hosts`, or answered 403; then
-  *   - `POST /command/<name>` runs the command `name` (a plugin's, or one of `own`) with its body,
-  *     a JSON object (an empty body: none; any other, 400), as the request's caller, answered
-  *     as [[grit.commands.routes.RouteReply.command]] says; for the harness session one
-  *     `Grit-Session: <harness>:<local>` header names (none without one; two, or one naming no
-  *     session, 400), whose writes of a key another session's claim works are refused
-  *     ([[grit.core.plugin.KeepingCommand.run]]);
-  *   - `POST /mcp` takes one MCP message: `tools/list` lists the plugins' offered commands and,
-  *     when its stores' `spawns` lists a coding type, `delegate`, `delegate_status` and
-  *     `delegate_findings`;
-  *     `tools/call` runs an offered command as `/command` would, or starts, reads or sends findings
-  *     back to one of those
-  *     runs, refused to a caller believed below member, as
-  *     [[grit.commands.routes.DelegationTools]] says;
-  *   - `POST /wait` waits on the store for a commit, or for what `holding` reads, blocking for the
-  *     whole wait, a body it does not read 400 ([[grit.commands.routes.Waited.watchOf]]);
-  *   - `GET /holder?harness=&dir=[&session=&type=]` answers the claim holder a session in `dir`,
-  *     or an agent of `type` that `session` starts, works as on the caller's machine
-  *     ([[grit.commands.machine.ClaimHolders.of]]): the one way a claim learns it;
+  * `at`, each request in `room`, each first admitted by `hosts` (403 otherwise):
+  *   - `POST /command/<name>`: the command `name` (a plugin's, or one of `own`) with its body, a
+  *     JSON object (empty: none; else 400), in the session the `Grit-Session: <harness>:<local>`
+  *     header names (none, 400; two, or one naming no session, 400), a write of a key another
+  *     session's claim works refused ([[grit.core.plugin.KeepingCommand.run]]);
+  *   - `POST /mcp`, one MCP message: `tools/list` lists the offered commands and, when its
+  *     stores' `spawns` lists a coding type, `delegate`, `delegate_status` and
+  *     `delegate_findings`; `tools/call` runs one as `/command` would, or starts, reads or sends
+  *     findings back to one of those runs, refused below member belief
+  *     ([[grit.commands.routes.DelegationTools]]);
+  *   - `POST /wait`: blocks on the store for a commit, or for what `holding` reads, the whole
+  *     wait; a body it does not read is 400 ([[grit.commands.routes.Waited.watchOf]]);
+  *   - `GET /holder?harness=&dir=[&session=&type=]`: the claim holder a session in `dir`, or an
+  *     agent of `type` it starts, works as ([[grit.commands.machine.ClaimHolders.of]]);
   *   - `GET /brief?harness=&session=&dir=&start=fresh|resume[&agent=&type=][&part=brief|digest]`
-  *     answers, as text, the holder's brief, or with `part=digest` what its newest session did
-  *     lately, through the deployment's session record, empty when that session last did
-  *     something over 24 hours ago (`Briefing.Recent`); which start asks for a digest is the
-  *     harness adapter's choice;
-  *   - `POST /events?harness=` records one session's event lines, in grit's words
-  *     ([[grit.commands.events.Lines.read]] gives every bound a line is refused for), as the
-  *     caller, answering:
-  *     - 200 `{"recorded": <lines logged>, "refused": [{"line": <its number>, "why": ...}]}`:
-  *       every line read is kept, a line sent before not logged twice, and each refused line
-  *       named, `recorded` 0 when every line was; a refused line is refused again as it is, so
-  *       the machine drops it, saying why, rather than resending it;
-  *     - 400 the post refused whole, nothing kept: no `harness`, another query parameter,
-  *       grit's own harness, no line, or lines of two sessions; the machine posts each session's
-  *       lines apart;
-  *     - 403 nothing kept, the store refusing the caller or the session: resending as it is
-  *       will not help, so the machine keeps a bounded number of bytes of lines, dropping the
-  *       oldest and saying so;
-  *     - 413, over [[grit.edge.http.Listener.BodyMost]], nothing kept: split the batch;
-  *     - 503 nothing kept, the database not written: resending is safe;
-  *     - 500 nothing kept, any other store failure: kept as on 403;
-  *   - `GET /join/<harness>` answers the join script of the one of `adapters` for that harness,
-  *     as text, or 404.
-  * A request with no caller ([[Callers.from]]) is 401, carrying its challenge; another verb than its route's 405, so no
-  * GET runs, waits on or writes anything; a query parameter its route does not read (on
-  * `/command`, `/mcp`, `/wait` and `/join`, any) 400, naming it; any other path 404. It attests `realm` as `attester`,
-  * saying each of `callers`' accounts is a full member. The coding runs it starts hold their own
-  * conversations; it holds none, so it asks nothing, and delivers nothing.
+  *     as text: the holder's brief, or with `part=digest` what its newest session did lately,
+  *     empty when that session last did something over 24 hours ago (`Briefing.Recent`);
+  *   - `POST /events?harness=`: one session's event lines, as the caller
+  *     ([[grit.commands.events.Lines.read]]): 200 `{"recorded": <lines logged>, "refused":
+  *     [{"line": <its number>, "why": ...}]}`, a line sent before not logged twice; 400 refused
+  *     whole (no `harness`, grit's own, another parameter, no line, two sessions); 403 the store
+  *     refusing caller or session, not helped by resending; 413 over
+  *     [[grit.edge.http.Listener.BodyMost]] (split the batch); 503 the database not written, so
+  *     resending is safe; 500 any other store failure; nothing kept but on 200;
+  *   - `GET /join/<harness>`: `adapters`' join script for that harness, as text, or 404.
+  * No caller ([[Callers.from]]) is 401 with its challenge; a verb its route does not serve is 405;
+  * a parameter it does not read 400, named; any other path 404. It attests `realm` as `attester`,
+  * each of `callers` a full member, holding no conversation, asking nothing.
   */
 final class CommandsEdge private (
     val name: EdgeName,

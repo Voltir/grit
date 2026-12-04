@@ -67,27 +67,24 @@ import grit.core.visibility.Subject
   * ([[PieceSearch.holding]]), at most [[PieceSearch.PerFile]] of one file, each saying how many
   * more of its file matched.
   *
-  * The closing is paid first and the recent tail next, as in [[LinearAssembler]] (`tail` tokens, or
-  * what is left when less). Its query is asked of a writer as [[QueryWriter]] puts it; `search`,
-  * `documents` and `pieces` rank each kind of candidate against it, `hits` of each, in one pool:
-  * the turn's own scores times the settings' weight, a document's or a piece's times its plugin's,
-  * a tie going to the turn's own, then to entries elsewhere, then to documents. They fill the rest
+  * Its query is asked of a writer as [[QueryWriter]] puts it; `search`, `documents` and `pieces`
+  * rank each kind of candidate against it, `hits` of each, in one pool: the turn's own scores
+  * times the settings' weight, a document's or a piece's times its plugin's. They fill the rest
   * of `budget`, best first, one that does not fit passed over for the next, each costed as it is
-  * shown. A strand's sections fit in `tuning.windowTokens`, paid after the closing and before the
-  * tail. The order each kind joins the window in, and the sections a strand, a post grit was asked
-  * for and a channel's room add: the module's README, "What a retrieval window shows".
+  * shown. The closing is paid first and the recent tail next, as in [[LinearAssembler]] (`tail`
+  * tokens, or what is left when less), a strand's sections in `tuning.windowTokens` after the
+  * closing. The order each kind joins the window in, and the sections a strand, a post grit was
+  * asked for and a channel's room add: the module's README, "What a retrieval window shows".
   *
   * No query is written when the linear window of `budget` holds every earlier turn of the period
-  * and nothing elsewhere and no document or piece is to be drawn.
-  *
-  * A boundary at the deployed width is drawn within half of `budget` ([[LinearAssembler.share]]),
-  * recall filling to that share, not to `budget`; at either width, less what the request reserves
-  * ([[AssemblyRequest.boundary]]). Given a carried window and no task it appends, as
-  * [[LinearAssembler]] does, the turns since its last part's turn, then what a query finds that the
-  * carried window does not hold, filling to the same share of `budget` with the carried window
-  * counted; it draws no closing, asked or strand section: those are its boundary's. Its limit is
-  * [[LinearAssembler]]'s, against `budget`; a request's width bounds what the part drawn now adds,
-  * never the limit. `AssemblyError.Store` when a store fails or the conversation is gone.
+  * and nothing elsewhere and no document or piece is to be drawn. A boundary at the deployed
+  * width is drawn within half of `budget` ([[LinearAssembler.share]]), less what the request
+  * reserves ([[AssemblyRequest.boundary]]). Given a carried window and no task it appends, as
+  * [[LinearAssembler]] does, the turns since its last part's turn, then what a query finds that
+  * the carried window does not hold, filling to that share with the carried window counted, and
+  * draws no closing, asked or strand section: those are its boundary's. Its limit is
+  * [[LinearAssembler]]'s, against `budget`; a request's width bounds what the part drawn now
+  * adds, never the limit. `AssemblyError.Store` when a store fails or the conversation is gone.
   */
 final class RetrievalAssembler(
     entries: EntryStore,

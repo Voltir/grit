@@ -213,59 +213,52 @@ private[moves] object CallMade {
   }
 }
 
+// Every form a step's output is recorded in, by key, that this object writes and reads back:
+//   - an ask's `ask:{n}`: `{"ok":{"digest":d,"message":m,"at":l,"estimate":e}}`, `m` a message as
+//     an entry holds it, `l` a label's written form, `e` its request's estimated tokens; or
+//     `{"refused":k,"why":w,"digest":d}`, `k` an ask's refusal kind (`changed` a strand's
+//     summary's alone, `unread:…` a declassify's); or
+//     `{"refused":"uncleared","why":w,"digest":d,"at":l}`, `l` the label no model or classifier
+//     it could go to was cleared for;
+//   - a JSON ask's `ask:{n}`: `{"shaped":{"digest":d,"reply":j,"at":l,"level":i,"calls":[c…]}}`,
+//     `j` its conforming JSON, `i` an integrity's written form; or
+//     `{"unshaped":{"digest":d,"why":w,"calls":[c…]}}`; or refused as above. Each `c` is
+//     `{"model":m,"usage":u,"estimate":e}`, `u` a usage as an entry holds it, `"upstream":p`
+//     after it when who served it was reported;
+//   - a summary's `ask:{n}`: a JSON ask's, under its `strands` digest, its `shaped` holding
+//     `"shown":[v…]` after `calls`, each `v` a version's number (none when absent, as a record
+//     made before it held them); or `{"refused":"changed","why":w,"digest":d}`;
+//   - a judgment's `ask:{n}`: `{"judged":{"digest":d,"answers":[a…],"model":m,"usage":u,
+//     "estimate":e,"at":l}}` (its call's `"upstream":p` before `at` when reported), each `a` an
+//     answer as answers are written; or `{"unjudged":{"digest":d,"why":w,"model":m,"usage":u,
+//     "estimate":e}}`; or refused as above;
+//   - a sort's `ask:{n}`: a judgment's, under its `sorting` digest, its `judged` holding
+//     `"level":i,"shown":[v…]` after `at`; or `{"refused":"changed"|"unsorted","why":w,
+//     "digest":d}`, never the text it read;
+//   - a workflow's judgment's `ask:{n}`: `{"made":b,"calls":[c…],"at":l}`, `b` what it made in
+//     its own journaled form, `at` only when its pose was asked of a classifier or model;
+//   - `ask:{n}:record`, whatever the ask's shape: `{"recorded":true}` or `{"store":w}`;
+//   - a call's `call:{n}`: `{"sent":{"digest":d}}` or
+//     `{"unsent":"unserved"|"unadvertised"|"refused"|"store","why":w,"digest":d}`;
+//     `call:{n}:expire` and `call:{n}:abandon`: `{"state":"expired"|"claimed"}`,
+//     `{"answered":o}` (an outcome's written form) or `{"store":w}`; `call:{n}:answer`:
+//     `{"done":{"text":t,"at":l,"integrity":i,"stated":s}}` (`i` read at the run's own when it
+//     has none, `s` the facts it kept, `{"answer":f,"parts":[f…]}`, both absent from an older
+//     record), `{"failed":w}`, `{"interrupted":true}` or `{"store":w}`;
+//   - a keep's `keep:{n}`: `{"kept":k}`, `k` its body's result in that result's own journaled
+//     form as a string, or `{"store":w}`.
+//
+// A digest is `v1:` (`v2:` for a summary of more than one strand or of documents) and the
+// lowercase hex SHA-256 of a canonical form of the move's input that this object owns.
 /** How a planner's step outputs are recorded, and the digests of its moves' inputs. A run in
   * flight must read back what an earlier build wrote, so a form here is never changed, only
-  * added to.
-  *   - an ask's `ask:{n}`: `{"ok":{"digest":d,"message":m,"at":l,"estimate":e}}`, `m` a message
-  *     as an entry holds it ([[grit.core.store.PayloadJson]]), `l` a label's written form, `e`
-  *     its request's estimated tokens; or
-  *     `{"refused":k,"why":w,"digest":d}`, `k` an [[AskMade.Kind.key]] (`changed` a strand's
-  *     summary's alone, `unread:…` a declassify's), or
-  *     `{"refused":"uncleared","why":w,"digest":d,"at":l}`, `l` the label no model or
-  *     classifier it could go to was cleared for;
-  *   - a JSON ask's `ask:{n}`: `{"shaped":{"digest":d,"reply":j,"at":l,"level":i,"calls":[c…]}}`,
-  *     `j` its conforming JSON, `i` an [[grit.core.visibility.Integrity.written]], or `{"unshaped":{"digest":d,"why":w,"calls":[c…]}}`, or refused as
-  *     above; each `c` is `{"model":m,"usage":u,"estimate":e}`, `u` a usage as an entry holds
-  *     it ([[grit.core.store.PayloadJson.writeUsage]]), then `"upstream":p` when who served it
-  *     was reported;
-  *   - a summary's `ask:{n}` ([[grit.core.act.Dreaming.summarise]]): a JSON ask's, under its
-  *     [[strands]] digest, its `shaped` holding `"shown":[v…]` after `calls` when it showed
-  *     documents, each `v` a version's number (none when absent, as a record made before it
-  *     held them); or `{"refused":"changed","why":w,"digest":d}` when a strand's messages
-  *     changed;
-  *   - a judgment's `ask:{n}`:
-  *     `{"judged":{"digest":d,"answers":[a…],"model":m,"usage":u,"estimate":e,"at":l}}` (its
-  *     call's `"upstream":p` before `at` when reported), each `a`
-  *     an answer as [[grit.core.classify.AnswersJson]] writes it, or
-  *     `{"unjudged":{"digest":d,"why":w,"model":m,"usage":u,"estimate":e}}`, or refused as
-  *     above;
-  *   - a sort's `ask:{n}` ([[grit.core.act.Dreaming.sort]]): a judgment's, under its
-  *     [[sorting]] digest, its `judged` holding `"level":i,"shown":[v…]` after `at`, what it
-  *     read and the versions it asked about; or `{"refused":"changed"|"unsorted","why":w,
-  *     "digest":d}` when it read no item or no candidate. Never the text it read;
-  *   - a workflow's judgment's `ask:{n}` ([[posed]]): `{"made":b,"calls":[c…],"at":l}`, `b`
-  *     what it made in its own journaled form, `at` only when its pose was asked of a
-  *     classifier or model (a record without it reads with no label);
-  *   - `ask:{n}:record`, whatever the ask's shape: `{"recorded":true}` or `{"store":w}`;
-  *   - a call's `call:{n}`: `{"sent":{"digest":d}}`, or
-  *     `{"unsent":"unserved"|"unadvertised"|"refused"|"store","why":w,"digest":d}`;
-  *   - `call:{n}:expire` and `call:{n}:abandon`: `{"state":"expired"|"claimed"}`,
-  *     `{"answered":o}` (an [[grit.core.edge.OutcomeJson]]), or `{"store":w}`;
-  *   - `call:{n}:answer`: `{"done":{"text":t,"at":l,"integrity":i,"stated":s}}` (`i` an
-  *     [[grit.core.visibility.Integrity.written]]; read at the run's own when it has none, as
-  *     a record made before it held one; `s`, `{"answer":f,"parts":[f…]}`, the facts it kept,
-  *     `answer` only when it had its own, and `s` only when it kept some: none when absent, so
-  *     a record made before it held them reads, and writes back, as it was),
-  *     `{"failed":w}`, `{"interrupted":true}` or `{"store":w}` ([[answered]]);
-  *   - a keep's `keep:{n}`: `{"kept":k}`, `k` its body's result in that result's own journaled
-  *     form as a string, or `{"store":w}` ([[kept]]).
+  * added to: the comment above holds every form, each starting with its own kind's word, so no
+  * two kinds share a digest.
   *
-  * A digest is `v1:` (`v2:` for a summary of more than one strand or of documents,
-  * [[strands]]) and the lowercase hex SHA-256 of a canonical form of the move's input
-  * that this object owns, never an engine codec's, so a change to those between builds cannot
-  * make a run in flight diverge. A form is never changed: a new one is added under the next
+  * A digest's canonical form is this object's, never an engine codec's, so a change to those
+  * between builds cannot make a run in flight diverge; a new form is added under the next
   * version, and a recorded digest is compared under its own ([[sameAsk]], [[sameJson]],
-  * [[sameJudgment]], [[sameCall]]). Each kind's form starts with its own word, so two kinds never share a digest.
+  * [[sameJudgment]], [[sameCall]]).
   */
 object MovesJournal {
 

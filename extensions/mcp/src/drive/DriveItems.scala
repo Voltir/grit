@@ -27,40 +27,35 @@ object DriveItems {
   /** The label command that opens a folder no one has labelled yet, as a person types it. */
   private[drive] val Opening: String = "`label internal at <the folder's link or id>`"
 
-  /** What `reading` makes of `called`:
-    *   - a search: its head (saying that files in folders no one has labelled yet aren't
-    *     searched, and how an administrator opens one: [[Opening]]), then each hit as a names part, one line (its name, or a note that
-    *     it is not shown when [[shown]] refuses it, its type, its id, where it lies, and its
-    *     shared drive by the name the search lists, by its id when none is listed or [[shown]]
-    *     refuses it, and when it last changed, when Drive says), at
-    *     member, at the place it lies within ([[DriveReading.place]]), a folder's at the
-    *     service's own place; a hit lying nowhere is left out;
-    *   - the shared drives: a head (saying, when Drive had more, that only the first
-    *     [[DriveRest.DrivesMost]] are listed, and ending as a search's, "listed" for
-    *     "searched"), then each
-    *     drive as a names part, one line (its name, or a note that it is not shown, and its
-    *     id), at member, at the service's own place, by name;
-    *   - a listing of one folder: a head (saying, when Drive had more, that only the first
-    *     [[DriveRest.ListMost]] are listed, and ending as the drives' does), then each file as
-    *     a search's hit is, its line its name or that note, its type, its id and when it last
-    *     changed, when Drive says;
-    *   - a read: a head that names nothing of the file (for one a format read, it first says
-    *     the whole file is kept under its handle, for how long, and that `file_read` reads any
-    *     other part of it by that handle), then one part, its name, when it last changed when Drive says, and its text
-    *     (cut to whole lines that fit beside the head, saying how many were kept), at the place
-    *     it lies within, at the meet over its writers' integrities: the deployment's own
-    *     address skipped; a declared writer at its integrity; a person, or everyone, in the
-    *     domain at member; a person outside it, a group, or everyone in another domain at
-    *     outside; anyone at untrusted; untrusted when the grants were not read whole or no
-    *     writer is left.
+  /** What `reading` makes of `called`: each hit and each read a part of its own, at the place it
+    * lies within ([[DriveReading.place]]), a folder's at the service's own place, so a label there
+    * decides who reads it (ADR 0036):
+    *   - a search: its head, saying that files in folders no one has labelled yet aren't searched
+    *     and how an administrator opens one ([[Opening]]), then each hit as a names part, one
+    *     line (its name, or a note that it is not shown when [[shown]] refuses it, its type, its
+    *     id, where it lies, its shared drive by the name the search lists, by its id when none is
+    *     listed or [[shown]] refuses it, and when it last changed, when Drive says), at member; a
+    *     hit lying nowhere is left out;
+    *   - the shared drives: a head, saying when Drive had more that only the first
+    *     [[DriveRest.DrivesMost]] are listed, then each drive as a names part, one line (its name
+    *     or that note, and its id), at member, by name;
+    *   - a listing of one folder: a head, saying when Drive had more that only the first
+    *     [[DriveRest.ListMost]] are listed, then each file as a search's hit is, its line its
+    *     name or that note, its type, its id and when it last changed, when Drive says;
+    *   - a read: a head that names nothing of the file (for one a format read, it first says the
+    *     whole file is kept under its handle, for how long, and that `file_read` reads any other
+    *     part by that handle), then one part, its name, when it last changed when Drive says, and
+    *     its text, cut to whole lines that fit beside the head, saying how many were kept, its
+    *     label the meet over its writers' integrities: the deployment's own address skipped; a
+    *     declared writer at its integrity; a person, or everyone, in the domain at member; a
+    *     person outside it, a group, or everyone in another domain at outside; anyone at
+    *     untrusted; untrusted when the grants were not read whole or no writer is left.
     *
-    * Facts ([[DriveFacts]]), each part's text rendered from its own: a listed file's or a
-    * folder's an entry, a drive's its drive, a read's what it opened, and a listing's head its
-    * listing's, as Drive gave it; a search and its hits have none.
-    *
-    * Readers: a file with no owner (a shared drive's) whoever reads its place; one owned by
-    * one address in the domain, only that person; any other is left out. `Left`, in words the
-    * model reads, for a read of a file lying nowhere.
+    * Facts ([[DriveFacts]]): a listed file's or a folder's an entry, a drive's its drive, a read's
+    * what it opened, a listing's head its listing's; a search and its hits have none.
+    * Readers: a file with no owner (a shared drive's) whoever reads its place; one owned by one
+    * address in the domain, only that person; any other is left out. `Left`, in words the model
+    * reads, for a read of a file lying nowhere.
     */
   def items(reading: DriveReading, called: DriveCalled): Either[String, Itemised.Parts] =
     called match {
