@@ -559,6 +559,14 @@ final class WorkingCopies(
     */
   private final case class Swept(branch: String, work: WorkName, tip: String, at: Long)
 
+  /** A branch one sweep visits: the clone's, read with its commit time, or one only origin has, its
+    * tip as listed, its commit time read when the sweep reaches it.
+    */
+  private enum Visit {
+    case Here(swept: Swept)
+    case There(branch: String, work: WorkName, tip: String)
+  }
+
   /** Each `grit/{work}` branch of the clone, oldest commit first. */
   private def local(): Vector[Swept] =
     git(
@@ -662,7 +670,7 @@ final class WorkingCopies(
     * in the order git lists them: one ls-remote of origin, none of its pull requests asked. Empty
     * when origin cannot be read; its branches stay, to be read again at the next sweep.
     */
-  private def elsewhere(here: Set[String]): Vector[(String, WorkName, String)] =
+  private def elsewhere(here: Set[String]): Vector[Visit.There] =
     git(home, "ls-remote", "--heads", "origin", "refs/heads/grit/*").toOption.toVector
       .flatMap(_.output.text.linesIterator.toVector)
       .flatMap { line =>
@@ -673,7 +681,7 @@ final class WorkingCopies(
               ) =>
             val branch = ref.stripPrefix("refs/heads/")
             WorkName.of(branch.stripPrefix("grit/")).toOption match {
-              case Some(w) => Vector((branch, w, tip))
+              case Some(w) => Vector(Visit.There(branch, w, tip))
               case None => Vector.empty
             }
           case _ => Vector.empty
@@ -705,33 +713,33 @@ final class WorkingCopies(
       val all = local()
       // One list, so one cursor turns it round: the clone's branches with no copy, then those
       // only origin has, whose commit time is read from there as the sweep reaches each.
-      val visit: Vector[Either[Swept, (String, WorkName, String)]] =
-        withoutCopies(all).map((swept: Swept) => Left(swept)) ++
-          elsewhere(all.map(_.branch).toSet).map((listed: (String, WorkName, String)) =>
-            Right(listed)
-          )
+      val visit: Vector[Visit] =
+        withoutCopies(all).map(Visit.Here.apply) ++ elsewhere(all.map(_.branch).toSet)
       def handled(branch: String): Unit = { val _ = attempt(Files.writeString(cursor, branch)) }
-      def named(entry: Either[Swept, (String, WorkName, String)]): String = entry match {
-        case Left(swept) => swept.branch
-        case Right((branch, _, _)) => branch
+      def named(entry: Visit): String = entry match {
+        case Visit.Here(swept) => swept.branch
+        case Visit.There(branch, _, _) => branch
       }
       val after = attempt(Files.readString(cursor).trim).toOption
       val from = visit.indexWhere(entry => named(entry) == after.getOrElse("")) + 1
-      @tailrec def each(left: List[Either[Swept, (String, WorkName, String)]], asked: Int): Unit =
+      @tailrec def each(left: List[Visit], asked: Int): Unit =
         left match {
           case entry :: rest =>
             // A branch only origin has is fetched for its commit time; when that comes to nothing
             // the sweep ends here, the cursor where it was.
             val reached = entry match {
-              case Left(swept) => Some(swept)
-              case Right((branch, w, tip)) =>
-                fetchedAt(branch, tip).map((at: Long) => Swept(branch, w, tip, at))
+              case Visit.Here(swept) => Some(swept)
+              case Visit.There(branch, w, tip) =>
+                fetchedAt(branch, tip).map(at => Swept(branch, w, tip, at))
             }
             reached match {
               case None => ()
               case Some(Swept(branch, w, tip, at)) =>
                 val one = b.of(w)
-                val onlyThere = entry.isRight
+                val onlyThere = entry match {
+                  case Visit.There(_, _, _) => true
+                  case Visit.Here(_) => false
+                }
                 // How the branch is named when it is deleted, and when it is old and never
                 // offered.
                 val (deleting, aged) =
