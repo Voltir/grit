@@ -104,7 +104,8 @@ object UnpromptedLiveTests extends TestSuite {
     */
   private def converse(engine: Engine^, thread: String, named: Boolean = false): TurnRef = {
     val origin = Origin.Slack("T1", "C1", thread)
-    val now = Instant.now()
+    // Said as long ago as triage waits for its author's next message, so it need not wait.
+    val now = Instant.now().minusNanos(grit.lifecycle.triage.Triage.Wait.toNanos)
     engine.inbox.hear(
       origin,
       SourceId(s"$thread:0"),

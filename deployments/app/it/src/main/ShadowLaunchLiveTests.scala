@@ -125,7 +125,8 @@ object ShadowLaunchLiveTests extends TestSuite {
         SourceId("1.0"),
         "is the release on Thursday? ~back:question ~0.8",
         Account.Local,
-        Instant.now(),
+        // As long ago as triage waits for its author's next message, so it need not wait.
+        Instant.now().minusNanos(grit.lifecycle.triage.Triage.Wait.toNanos),
         Reach.Nowhere,
         None
       ) ==> Right(())
