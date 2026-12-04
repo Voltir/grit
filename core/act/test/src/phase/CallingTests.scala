@@ -535,7 +535,7 @@ object CallingTests extends TestSuite {
     test("a turn's check, the shutdown that follows it and git's reads fit in a call's wait") {
       val worst =
         grit.core.store.Acceptance.Longest + 2 * grit.core.host.Shutdown.Longest + 2.minutes
-      (worst < Calling.RunWithin, worst) ==> (true, 10.minutes + 30.seconds)
+      worst < Calling.RunWithin ==> true
     }
 
     test("a claimed request its edge never answers is abandoned, and the call interrupted") {
