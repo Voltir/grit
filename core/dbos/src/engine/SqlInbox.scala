@@ -380,7 +380,7 @@ final class SqlInbox(
       .flatMap(identity)
       .flatMap(turn => startTurn(turn).map(_ => turn))
 
-  /** [[Recorder.review]] in a transaction of its own, then the run's newest turn's end, or its
+  /** [[Recorder.sendBack]] in a transaction of its own, then the run's newest turn's end, or its
     * next turn recorded and started after that commits.
     */
   def sentBack(
