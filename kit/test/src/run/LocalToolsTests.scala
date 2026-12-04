@@ -201,9 +201,6 @@ object LocalToolsTests extends TestSuite {
 
   private def argv(words: String*): Argv = right(Argv.of(words.head, words.tail*))
 
-  /** The shutdown that runs `command` with `sh -c`, in whatever copy it is run in. */
-  private def shutdownOf(command: String): Shutdown = Shutdown(argv("sh", "-c", command), None)
-
   /** `body` over `run`'s copy held in a fresh repository whose clone declares `shutdown`. */
   private def inCopyStopping[A](shutdown: Shutdown)(run: WorkName)(
       body: (LocalTools^, GitFixture.Repo^, Path) => A
@@ -547,7 +544,7 @@ object LocalToolsTests extends TestSuite {
       val place = Files.createTempDirectory("grit-shutdown")
       val pidFile = place.resolve("pid")
       val w = GitFixture.work("w-stopped")
-      val shutdown = shutdownOf("kill -9 $(cat " + pidFile + ")")
+      val shutdown = GitFixture.shutdownOf("kill -9 $(cat " + pidFile + ")")
       inCopyStopping(shutdown)(w) { (tools, _, copy) =>
         val _ = new ProcessBuilder(
           "sh",
@@ -564,12 +561,13 @@ object LocalToolsTests extends TestSuite {
       val w = GitFixture.work("w-failing")
       val record = Files.createTempFile("grit-shutdown", ".txt")
       val without = inCopy(w) { (tools, _, _) => branchOf(tools, w, None) }
-      val failing = inCopyStopping(shutdownOf("echo stopped >> " + record + "; exit 7"))(w) {
-        (tools, _, _) =>
-          // Read inside the hold: the shutdown is the one branch_state ran, not the hold's end.
-          (branchOf(tools, w, None), Files.readString(record).trim)
+      val failing = inCopyStopping(GitFixture.shutdownOf("echo stopped >> " + record + "; exit 7"))(
+        w
+      ) { (tools, _, _) =>
+        // Read inside the hold: the shutdown is the one branch_state ran, not the hold's end.
+        (branchOf(tools, w, None), Files.readString(record).trim)
       }
-      (failing._1.isRight, failing._1, failing._2) ==> (true, without, "stopped")
+      (failing._1, failing._2) ==> (without, "stopped")
     }
 
     test("tools once closed run nothing") {

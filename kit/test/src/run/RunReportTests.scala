@@ -143,6 +143,9 @@ object RunReportTests extends TestSuite {
         "  no edit or write",
         "  run wait: 3s"
       )
+    }
+
+    test("a turn read from its entries counts a result's bytes as UTF-8") {
       val asked = ToolCallId("call-1")
       val written = Vector(
         entry(
