@@ -23,7 +23,7 @@ object RunReportLiveTests extends TestSuite {
     e.fold(why => throw new java.lang.AssertionError(why.toString), identity)
 
   val tests = Tests {
-    test("with no engine running, the report reads every turn back and sums them") {
+    test("with no engine running, the report reads every turn back") {
       val config = TestPostgres.freshDatabase("app_run_report")
       val deployment = right(
         Deploying.deployment(
