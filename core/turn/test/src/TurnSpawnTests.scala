@@ -10,6 +10,7 @@ import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.model.TurnProfile
 import grit.core.place.Place
+import grit.core.prompt.Fenced
 import grit.core.store.{
   InMemoryConversationStore,
   InMemoryEntryStore,
@@ -656,13 +657,13 @@ object TurnSpawnTests extends TestSuite {
       summarizer.requests.size ==> 0
       provider.requests.size ==> 3
       summary.zip(last).map((s, l) => s.messages.take(l.messages.size)) ==> last.map(_.messages)
-      // After the last call's messages: its reply, then grit's note asking the summary.
-      tail.map(_.headOption) ==> Some(Some(calling("done")))
-      tail.map(_.size) ==> Some(2)
-      tail.map(_.lastOption.collect { case Message.User(text) =>
-        text.contains("<grit_note>\n")
-      }) ==>
-        Some(Some(true))
+      // After the last call's messages: its reply, then grit's note asking the summary, whole.
+      tail ==> Some(
+        Vector[Message](
+          calling("done"),
+          Message.User(Fenced.noted(Vector(TurnSummary.ItemUnnamed, TurnSummary.AgendaAsk)))
+        )
+      )
     }
 
     test(
