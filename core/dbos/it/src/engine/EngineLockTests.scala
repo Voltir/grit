@@ -287,7 +287,7 @@ object EngineLockTests extends TestSuite {
               "after"
             )
           } finally client.close()
-        Thread.sleep(2000)
+        Thread.sleep(1000) // ten of the engine's polls (Queues.PollEvery)
         (ran.get(), status(config, turn)) ==> (false, Some("ENQUEUED"))
       } finally lost.close()
     }
@@ -296,17 +296,18 @@ object EngineLockTests extends TestSuite {
       val config = fresh("lock_close_order")
       val running = new AtomicBoolean(false)
       val interrupted = new AtomicBoolean(false)
+      val let = new AtomicBoolean(false)
       val closing = engine(config)
       closing.launch(
         _ =>
           d ?=> {
             d.step("stubborn") { () =>
               running.set(true)
-              // Holds on for three seconds past its interrupt, as a step that ignores it would.
+              // Holds on past its interrupt until the test lets it go, as a step that ignores
+              // it would.
               try Thread.sleep(60000)
               catch { case _: InterruptedException => interrupted.set(true) }
-              val until = System.nanoTime() + 3.seconds.toNanos
-              while (System.nanoTime() < until) {}
+              while (!let.get()) Thread.onSpinWait()
               "done"
             }
           },
@@ -325,6 +326,7 @@ object EngineLockTests extends TestSuite {
       assert(eventually(20.seconds)(interrupted.get()))
       Thread.sleep(500)
       val during = free(config)
+      let.set(true)
       closer.join()
       (during, free(config)) ==> (false, true)
     }
@@ -342,10 +344,11 @@ object EngineLockTests extends TestSuite {
           d ?=> {
             d.step("stubborn") { () =>
               running.set(true)
-              // Holds on for two seconds past its interrupt, as a step that ignores it would.
+              // Holds on for half a second past its interrupt, as a step that ignores it would:
+              // longer than a close that did not wait for it would take to return.
               try Thread.sleep(60000)
               catch { case _: InterruptedException => interrupted.set(true) }
-              val until = System.nanoTime() + 2.seconds.toNanos
+              val until = System.nanoTime() + 500.millis.toNanos
               while (System.nanoTime() < until) {}
               returned.set(true)
               "done"

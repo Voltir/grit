@@ -63,7 +63,8 @@ object MachineQueuesLiveTests extends TestSuite {
       try {
         launched(engine)
         val turn = ingested(engine.inbox, work, "pinned")
-        Thread.sleep(5000)
+        // Ten of the engine's polls (Queues.PollEvery): had it listened there, it would have run.
+        Thread.sleep(1000)
         queued(config, turn.workflowId) ==> Some(("turns-laptop", "ENQUEUED", None))
       } finally engine.close()
     }

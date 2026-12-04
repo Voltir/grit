@@ -50,16 +50,19 @@ object StitchOrderLiveTests extends TestSuite {
 
   private def thread(ts: String): Origin = Origin.Slack("T1", "C1", ts)
 
-  /** How long A's placement is held when B's never comes. */
-  private val Hold = 5.seconds
+  /** How long A's placement is held at most, should the test fail before releasing it. */
+  private val Hold = 30.seconds
 
-  /** The stub, except that the stitch question of the message marked `~hold` waits until a
-    * stitch question about another message is asked after it, or [[Hold]] passes.
+  /** The stub, except that the stitch question of the message marked `~hold` waits until
+    * [[Holding.release]], a stitch question about another message asked after it, or [[Hold]].
     */
   private final class Holding extends Classifier.Around {
     val held = new CountDownLatch(1)
     val released = new AtomicBoolean(false)
     private val other = new CountDownLatch(1)
+
+    /** Lets the held question go on. */
+    def release(): Unit = other.countDown()
 
     def apply(
         request: Request,
@@ -139,6 +142,8 @@ object StitchOrderLiveTests extends TestSuite {
         assert(eventually(reply.exists(tagged)))
         val replyTaggedWhileHeld = !holding.released.get()
         right(engine.sweep(Now.plus(java.time.Duration.ofDays(3))))
+        // B's placement waits behind A's, so nothing else would end the hold.
+        holding.release()
 
         val (r, a, b) = (first("2.0"), first("3.0"), first("4.0"))
         assert(

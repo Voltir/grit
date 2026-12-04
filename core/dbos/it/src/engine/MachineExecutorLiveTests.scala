@@ -178,7 +178,8 @@ object MachineExecutorLiveTests extends TestSuite {
         }
       val second = engine(config)
       try {
-        Thread.sleep(3000)
+        // Ten of the engine's polls (Queues.PollEvery), and its recovery at launch.
+        Thread.sleep(1000)
         val afterRestart = status(config, turn)
         val laptop = child(config)
         try {

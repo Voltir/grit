@@ -105,7 +105,7 @@ object CloseLiveTests extends TestSuite {
           .sweep(Instant.now().plusSeconds(120))
           .map(_.enqueued.map(a => (a.period, a.last))) ==>
           Right(Vector((PeriodRef(t0.conversationId, PeriodSeq.First), TurnSeq(0))))
-        Thread.sleep(2000)
+        Thread.sleep(1000) // ten of the engine's polls (Queues.PollEvery)
         events.asScala.toVector ==> Vector("turn started")
         release.countDown()
         assert(eventually(events.contains("close ran")))
@@ -290,7 +290,7 @@ object CloseLiveTests extends TestSuite {
         ) ==>
           (1 to 3).map(_ => attempt.map((Vector.empty, _)))
         assert(attempt.map(_.size) == Right(1))
-        Thread.sleep(1000)
+        Thread.sleep(500) // five of the engine's polls (Queues.PollEvery)
         runs.size ==> 1
       } finally engine.close()
     }
