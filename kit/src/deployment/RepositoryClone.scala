@@ -14,13 +14,12 @@ import grit.tools.SourceTools
   * in, it lets any turn believed at that type's `requires`, in a room that is not a direct
   * message's and whose classification the repository's label dominates, start a child that runs
   * there what the type's allowlist permits, as the user the deployment is served as. `compile`:
-  * the command this repository's coding turns' commits must pass, exiting 0 at the checkout's
-  * root; permitted by the allowlist hosting it. `None`: only the tree is checked. `sources`: the
-  * tools its runs read its code with, named before a shell read of those sources answers; `None`:
-  * none named. `shutdown`: the command that stops what a copy's builds leave running, run in the
-  * copy before grit removes or gives it up and once a turn's `branch_state` has read it; a
-  * deployment declares it only as a rule the allowlist hosting it clears, as it runs a script the
-  * copy's runs may edit. `None`: nothing is run.
+  * the command its coding turns' commits must pass, exiting 0 at the checkout's root, permitted by
+  * the allowlist hosting it; `None`: only the tree is checked. `sources`: the tools its runs read
+  * code with, named before a shell read of them answers; `None`: none. `shutdown`: what stops a
+  * copy's builds' leftovers, run in the copy before grit removes or gives it up and once a turn's
+  * `branch_state` has read it, only as a rule the allowlist hosting it clears, as it runs a script
+  * the copy's runs may edit; `None`: nothing.
   */
 final case class RepositoryClone(
     repository: Repository,

@@ -126,18 +126,16 @@ object Coding {
   /** The tools [[allowlistedHosted]] describes for `runs.allowlist`, each `run` refused, running
     * nothing, when `runs` does not permit it (naming what its list admits instead) or `guard`,
     * judging it at `at`, does not clear it (in the guard's words, [[MachineGuard.Verdict.why]]),
-    * a refusal its turn
-    * was given before saying so ([[Refusals]]); a shell read of `sources`' files answering after
-    * the line naming what reads them ([[SourceTools.line]]) when the guard's classifier finds it
-    * one at [[SourceTools.Points]] ([[SourceTools.question]]), or, when it gives no answer, the
-    * rule does ([[SourceTools.ruled]]); a `git commit` refused, starting nothing, while `tree`
-    * reads files it would leave out, or, with `compile`, while that command, started through
-    * `runs` for at most [[Shell.Longest]], does not exit 0; a `run` of several commands starting
-    * each only when the one before it exited 0, every one of them checked against `runs`'
-    * allowlist before any starts, and `wait` the whole call's, each command waited on for what
-    * `clock` reads is left of it; and `tail` and `stop` reaching only
-    * what `runs` started.
-    * `Left` names a tool that cannot be offered with the others.
+    * or its turn was given that refusal before ([[Refusals]]); a shell read of `sources`' files
+    * answering after the line naming what reads them ([[SourceTools.line]]) when `guard`'s
+    * classifier finds it one at [[SourceTools.Points]] ([[SourceTools.question]]), or, when it
+    * gives no answer, the rule does ([[SourceTools.ruled]]); a `git commit` refused, starting
+    * nothing, while `tree` reads files it would leave out, or, with `compile`, while that command,
+    * started through `runs` for at most [[Shell.Longest]], does not exit 0; a `run` of several
+    * commands starting each only when the one before it exited 0, every one of them checked
+    * against `runs`' allowlist before any starts, `wait` the whole call's, each command waited on
+    * for what `clock` reads is left of it; and `tail` and `stop` reaching only what `runs`
+    * started. `Left` names a tool that cannot be offered with the others.
     */
   def allowlisted(
       ws: Workspace^,

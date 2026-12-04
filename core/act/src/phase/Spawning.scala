@@ -128,20 +128,21 @@ object Spawning {
     * [[Delegation.narrowed]] refuses it, at what the parent's model has read (the transaction's
     * floor joined with `bound`), its spend counting the caps its earlier children were granted;
     * the room and the type's cap read there are the ones the later steps use, however the
-    * deployment changes after. It is made and started once however often it is rerun; its
-    * end taken from its ring ([[SpawnInbox.returned]]), else read after each [[Every]] that
-    * passes without one, up to [[Within]]; its reply and spend read in the
-    * parent's transaction. At most 21 steps. In a rehearsal, whose waits return at once and whose
-    * children run only after it returns, `Unanswered`. [[PerTurn]] and the cap count hold only
-    * while one turn's spawns run one after another: each is counted in one step and made in the
-    * next, so two run at once both count the children before either. A run is given at most
-    * [[SpawnInbox.Turns]] turns, so a parent turn's children have at most `Turns - 1` next turns each.
+    * deployment changes after. It is made and started once however often it is rerun; its end
+    * taken from its ring ([[SpawnInbox.returned]]), else read after each [[Every]] that passes
+    * without one, up to [[Within]]; its reply and spend read in the parent's transaction. At most
+    * 21 steps. In a rehearsal, whose waits return at once and whose children run only after it
+    * returns, `Unanswered`. [[PerTurn]] and the cap hold only when one turn's spawns run one
+    * after another, not when two run at once. A run is given at most [[SpawnInbox.Turns]] turns,
+    * so a parent turn's children have at most `Turns - 1` next turns each.
     */
   def spawn[I](steps: SpawnSteps[I], asked: I -> Request): Flow[SpawnEnv, I, Nothing, Delegated] = {
     val narrow =
       Step.transact[SpawnEnv, I, Narrowing](steps.narrow, i => asked(i).parent.subject)(env =>
         i => narrowing(env, asked(i))
       )
+    // The cap is counted in this step and the child made in it, so a second spawn that runs at
+    // the same time counts the child this one is about to make ([[PerTurn]], and the spend cap).
     val made = Step[SpawnEnv, Narrowed[I], Made](steps.spawn.on(_.in))(env =>
       n => making(env.spawns, asked(n.in), n)
     )

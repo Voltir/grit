@@ -155,17 +155,15 @@ object TurnJudge {
       }
 
   /** The judge's state for a draft `draft`, from `all` of its conversation's entries so far,
-    * `showing` what the turn's request was shown ([[TurnShown.shown]]), `strand`
-    * what its strand said, and `speakers` who wrote `all` and the strand: the message and the
-    * thread are [[told]]'s, so the heard message is read once, under the message, and the
-    * thread holds what came before it and every reply after it. Recalled is what the model was
-    * shown ([[Shown]]) of each other
-    * conversation's section but its strand's, then of each document but its pointer's line,
-    * then of each piece of a file the window held, as the model was shown it, then of each
-    * record among the window's entries whose earlier messages the thread does
-    * not show whole (some cut whole or cut inside, or none in it), then each of the turn's own
-    * tool results but a failed one, under its call as a person is shown it: a strand is context,
-    * not recall. `atTop` when the draft goes at its room's top level. For an occasion's, the message
+    * `showing` what the turn's request was shown ([[TurnShown.shown]]), `strand` what its strand
+    * said, and `speakers` who wrote `all` and the strand: the message and the thread are
+    * [[told]]'s, the thread holding what came before the heard message under it and every reply
+    * after. Recalled is what the model was shown ([[Shown]]) of each other conversation's section
+    * but its strand's, then of each document but its pointer's line, then each piece of a file
+    * the window held, as the model was shown it, then each record among the window's entries
+    * whose earlier messages the thread does not show whole, then each of the turn's own tool
+    * results but a failed one, under its call as a person is shown it: a strand is context, not
+    * recall. `atTop` when the draft goes at its room's top level. For an occasion's, the message
     * is its brief and recalled begins with its document, when it is still kept.
     */
   private[turn] def state(

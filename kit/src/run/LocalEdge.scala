@@ -146,19 +146,18 @@ object LocalEdge {
       clone.shutdown
     )
 
-  /** The edge, named [[Deployment.edgeOf]] its repository, that serves `hosted`'s repository at
-    * its place: registered for grit, it offers there the coding tools `hosted.allowlist`
-    * permits, run in the working copy of the run each request is routed to (a spawned child's,
-    * by its name) on `grit/{work}`, each `run` judged by a machine guard asking
-    * [[Launch.guarding]] of `deployment` and `secrets`, and each commit compiled first with the
-    * clone's `compile` when it declares one, each shell read of its sources answering after the
-    * line naming the clone's `sources` when it declares them, with the repository's instruction
-    * file read again every `every`, as [[over]]'s is; it offers no pull request. What a run leaves uncommitted is
-    * committed to its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]);
-    * what its copies' sweeps remove, and any advert that later fails, is logged under
-    * `grit.serve`. Refused at open when the clone is no directory, or its place cannot be
-    * registered or first advertised. Closing it stops its server and its adverts, then ends
-    * every command its tools left running.
+  /** The edge that serves `hosted`'s repository at its place, named [[Deployment.edgeOf]] it:
+    * registered for grit, it offers there the coding tools `hosted.allowlist` permits, run in the
+    * working copy of the run each request is routed to (a spawned child's, by its name) on
+    * `grit/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
+    * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
+    * shell read of its sources answering after the line naming the clone's `sources` when it
+    * declares them, the repository's instruction file read again every `every`, as [[over]]'s is;
+    * it offers no pull request. What a run leaves uncommitted is committed to its branch once its
+    * copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its copies' sweeps remove,
+    * and any advert that later fails, is logged under `grit.serve`. Refused at open when the
+    * clone is no directory, or its place cannot be registered or first advertised. Closing it
+    * stops its server, its adverts, and every command its tools left running.
     */
   private[run] def served(
       hosted: Deployment.Hosted,

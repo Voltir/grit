@@ -379,25 +379,21 @@ private[turn] object TurnShown {
   }
 
   /** The request [[request]] builds from `showing`, each item `stubs` names shown as its stub
-    * there ([[hiding]]), to be shaped ([[Unshaped]]): each part in order, then the turn's own.
-    * A part shows its brief as one user message ([[Shown.brief]]), its task as [[Shown.of]]
-    * shows it, each nearby section as one
-    * ([[Shown.section]], a section with none of its entries left dropped), then each document
-    * as one ([[Shown.document]]), then each piece as one ([[Shown.piece]]), then what the
+    * ([[hiding]]), to be shaped ([[Unshaped]]): each part in order, then the turn's own. A part
+    * shows its brief as one user message ([[Shown.brief]]), its task as [[Shown.of]] shows it,
+    * each nearby section as one ([[Shown.section]], one with none of its entries left dropped),
+    * then each document ([[Shown.document]]), then each piece ([[Shown.piece]]), then what the
     * model is shown of its entries ([[Shown.own]]: its messages, a closing entry as one user
-    * message, and a gap line wherever turns are left out, the turn before them the part
-    * before's), then its digest as one ([[Shown.sessionLog]]); then, for a carried part,
-    * its record's dated line as one user message and its turn's own entries as
-    * [[Shown.turn]] shows them, its record's note added to its asking message
-    * ([[TurnVerdict.taggedWith]]). The turn's own follow: when it has an own entry,
-    * [[dated]] of its first, in `zoned` (its offer's, [[TurnOffer.Recorded]]), in a direct
-    * message when `place`, its conversation's ([[placeOf]]), is one's, as one user message, then,
-    * for an occasion, its document under grit's note, or the note that it is no longer kept
-    * ([[TurnPrompt.occasionShown]]), then its
-    * own, its tool loop's exchange among them in order. A summary is not shown to the model yet.
-    * `system` is sent as it is given, and the request's cache key is the digest of `place`
-    * written ([[Place.written]]): TUI sessions in one directory share it. A part's seq with no
-    * entry is an `Assembly` failure naming every such seq.
+    * message, a gap line wherever turns are left out), then its digest ([[Shown.sessionLog]]);
+    * then, for a carried part, its record's dated line as one user message and its turn's own
+    * entries as [[Shown.turn]] shows them, its record's note added to its asking message
+    * ([[TurnVerdict.taggedWith]]). The turn's own follow: [[dated]] of its first, in `zoned` (its
+    * offer's, [[TurnOffer.Recorded]]), as one user message in a direct message when `place`
+    * ([[placeOf]]) is one's, then, for an occasion, its document under grit's note, or the note
+    * that it is no longer kept ([[TurnPrompt.occasionShown]]), then its own, its tool loop's
+    * exchange among them in order; a summary is not shown yet. `system` is sent as given, its
+    * cache key `place`'s digest written ([[Place.written]]), shared by TUI sessions in one
+    * directory. A part's seq with no entry is an `Assembly` failure naming every such seq.
     */
   def requestOf(
       system: String,
