@@ -39,10 +39,12 @@ object AnalyticsToolsTests extends TestSuite {
     AnalyticsTools.report(properties(declared*)).spec.does.split("\n").toVector.drop(1)
 
   private val webDimensions =
-    "- dimensions: date, pagePath, pageTitle, sessionSourceMedium, country, deviceCategory"
+    "dimensions: date, pagePath, pageTitle, sessionSourceMedium, country, deviceCategory"
 
   private val webMetrics =
-    "- metrics: screenPageViews, activeUsers, sessions, engagementRate, eventCount"
+    "metrics: screenPageViews, activeUsers, sessions, engagementRate, eventCount"
+
+  private val webMenu = s"$webDimensions; $webMetrics"
 
   private val service = Service.literal("analytics")
 
@@ -247,34 +249,24 @@ object AnalyticsToolsTests extends TestSuite {
 
     test("the description lists each property and the names declared for it") {
       AnalyticsTools.report(properties(site)).spec.does ==>
-        "Read how people use a website or app, from Google Analytics: one report of one " +
-        "property, its rows grouped by 0 to 3 dimensions and counted by 1 to 5 metrics, over a " +
-        "range of days in the property's time zone (by default the seven days through " +
-        "yesterday). Each answer gives the totals, says when Google withheld, estimated or " +
-        "grouped rows, and warns when the newest two days, whose counts may still grow, are in " +
-        "the range. Name dimensions and metrics as Google Analytics' API does: below are the " +
-        "ones that mean something on each property, and any other the property offers works " +
-        "too.\nProperties: site (the site's readers).\nOn site:\n" + webDimensions + "\n" +
-        webMetrics
+        "One report of one GA4 property: 0–3 dimensions, 1–5 metrics, over a day range in the " +
+        "property's time zone (default: last 7 days through yesterday). Rows rank by the first " +
+        "metric, or run in time order when a dimension is a date or time. Use GA4 API names — " +
+        "each property's offered names are below, and any other name it offers works too.\n" +
+        "Properties: site (the site's readers)\nOn site: " + webMenu
     }
 
     test("a menu two properties share is listed once, and one of a property's own apart") {
       (menu(site, blog), menu(crawlers, site, blog)) ==> (
         Vector(
-          "Properties: site (the site's readers); blog (the blog's readers).",
-          "On site and blog:",
-          webDimensions,
-          webMetrics
+          "Properties: site (the site's readers); blog (the blog's readers)",
+          s"On site and blog: $webMenu"
         ),
         Vector(
           "Properties: crawlers (visits by crawlers); site (the site's readers); blog (the " +
-            "blog's readers).",
-          "On crawlers:",
-          "- dimensions: customEvent:crawler (the crawler's name)",
-          "- metrics: eventCount",
-          "On site and blog:",
-          webDimensions,
-          webMetrics
+            "blog's readers)",
+          "On crawlers: dimensions: customEvent:crawler (the crawler's name); metrics: eventCount",
+          s"On site and blog: $webMenu"
         )
       )
     }
@@ -289,6 +281,42 @@ object AnalyticsToolsTests extends TestSuite {
         ujson.Arr("site", "blog"),
         ujson.Arr("property", "metrics"),
         Vector("property", "dimensions", "metrics", "start", "end", "filter", "rows")
+      )
+    }
+
+    test(
+      "the fields state the caps, the day tokens and defaults, and the filter's case, " +
+        "and no GA4 name's meaning"
+    ) {
+      val fields = AnalyticsTools
+        .report(properties(site))
+        .spec
+        .schema(false)
+        .parameters(
+          "properties"
+        )
+      def said(field: ujson.Value): String = field("description").str
+      (
+        Vector("property", "dimensions", "metrics", "start", "end", "filter", "rows")
+          .map(f => said(fields(f))),
+        Vector("on", "test", "value").map(f => said(fields("filter")("properties")(f)))
+      ) ==> (
+        Vector(
+          "Which property.",
+          "0–3 GA4 dimension names; none gives the totals alone.",
+          "1–5 GA4 metric names; the rows rank by the first.",
+          "YYYY-MM-DD, today, yesterday or NdaysAgo, in the property's time zone. Default: six " +
+            "days before the last day.",
+          "Written as the first. Default: yesterday, or today when the first day is today.",
+          "To count only some rows: a dimension, exact/contains/begins, and the text to match " +
+            "(case-insensitive).",
+          "How many rows, 1–100. Default: 25."
+        ),
+        Vector(
+          "The dimension to match.",
+          "How the text matches the dimension's value.",
+          "The text to match."
+        )
       )
     }
 

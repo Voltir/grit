@@ -153,47 +153,43 @@ object AnalyticsTools {
         .of(
           (
             property = Field.oneOf(
-              "The property to report on.",
+              "Which property.",
               PropertyName.value(properties.first.name),
               properties.rest.map(p => PropertyName.value(p.name))*
             ),
             dimensions = Field
               .texts(
-                s"What each row is: 0 to $DimensionsMost dimension names, such as pagePath. " +
-                  "None gives the totals alone.",
+                s"0–$DimensionsMost GA4 dimension names; none gives the totals alone.",
                 0,
                 DimensionsMost
               )
               .optional,
             metrics = Field.texts(
-              s"What each row counts: 1 to $MetricsMost metric names, such as activeUsers. The " +
-                "rows are ranked by the first, most first, unless a dimension is a date or a " +
-                "time, when they run in time order.",
+              s"1–$MetricsMost GA4 metric names; the rows rank by the first.",
               1,
               MetricsMost
             ),
             start = Field
               .text(
-                "The first day, in the property's time zone: YYYY-MM-DD, today, yesterday or " +
-                  "NdaysAgo, such as 28daysAgo. Default: six days before the last day."
+                "YYYY-MM-DD, today, yesterday or NdaysAgo, in the property's time zone. " +
+                  "Default: six days before the last day."
               )
               .optional,
             end = Field
               .text(
-                "The last day, written as the first is. Default: yesterday, or today when the " +
-                  "first day is today."
+                "Written as the first. Default: yesterday, or today when the first day is today."
               )
               .optional,
             filter = Field
               .one(
-                "To count only some rows: a dimension, how to match it, and the text to match, " +
-                  "ignoring case.",
+                "To count only some rows: a dimension, exact/contains/begins, and the text to " +
+                  "match (case-insensitive).",
                 Args
                   .of(
                     (
-                      on = Field.text("The dimension to match, by name, such as pagePath."),
+                      on = Field.text("The dimension to match."),
                       test = Field.oneOf(
-                        "exact: the whole value; contains: any part of it; begins: its start.",
+                        "How the text matches the dimension's value.",
                         "exact",
                         "contains",
                         "begins"
@@ -213,7 +209,7 @@ object AnalyticsTools {
               )
               .optional,
             rows = Field
-              .count(s"How many rows, 1 to $RowsMost. Default: $RowsDefault.", 1, RowsMost)
+              .count(s"How many rows, 1–$RowsMost. Default: $RowsDefault.", 1, RowsMost)
               .optional
           )
         )
@@ -381,27 +377,22 @@ object AnalyticsTools {
       def glossed(kind: String, meant: Vector[(String, Option[String])]): Vector[String] =
         Option
           .when(meant.nonEmpty)(
-            s"- $kind: " + meant
+            s"$kind: " + meant
               .map((field, gloss) => gloss.fold(field)(g => s"$field ($g)"))
               .mkString(", ")
           )
           .toVector
-      (Vector(s"On ${joined(on.map(p => PropertyName.value(p.name)))}:") ++
-        glossed("dimensions", dimensions.map(m => (Dimension.value(m.field), m.gloss))) ++
-        glossed("metrics", metrics.map(m => (Metric.value(m.field), m.gloss)))).mkString("\n")
+      s"On ${joined(on.map(p => PropertyName.value(p.name)))}: " +
+        (glossed("dimensions", dimensions.map(m => (Dimension.value(m.field), m.gloss))) ++
+          glossed("metrics", metrics.map(m => (Metric.value(m.field), m.gloss)))).mkString("; ")
     }
     (Vector(
-      "Read how people use a website or app, from Google Analytics: one report of one " +
-        s"property, its rows grouped by 0 to $DimensionsMost dimensions and counted by 1 to " +
-        s"$MetricsMost metrics, over a range of days in the property's time zone (by default " +
-        "the seven days through yesterday). Each answer gives the totals, says when Google " +
-        "withheld, estimated or grouped rows, and warns when the newest two days, whose counts " +
-        "may still grow, are in the range. Name dimensions and metrics as Google Analytics' API " +
-        "does: below are the ones that mean something on each property, and any other the " +
-        "property offers works too.",
-      "Properties: " + all
-        .map(p => s"${PropertyName.value(p.name)} (${p.holds})")
-        .mkString("; ") + "."
+      s"One report of one GA4 property: 0–$DimensionsMost dimensions, 1–$MetricsMost metrics, " +
+        "over a day range in the property's time zone (default: last 7 days through " +
+        "yesterday). Rows rank by the first metric, or run in time order when a dimension is a " +
+        "date or time. Use GA4 API names — each property's offered names are below, and any " +
+        "other name it offers works too.",
+      "Properties: " + all.map(p => s"${PropertyName.value(p.name)} (${p.holds})").mkString("; ")
     ) ++ listed).mkString("\n")
   }
 
