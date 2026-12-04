@@ -199,17 +199,10 @@ object Spawning {
   }
 
   /** `asked`'s findings sent back to the run it names, one a turn of this conversation spawned,
-    * that run's next turn begun and waited for. In the parent's transaction, what its model has
-    * read is taken as [[spawn]] takes it; then its run is found by name (`Unspawned` when no
-    * turn of this conversation spawned one of that name), refused as [[Delegation.below]]
-    * refuses its type at what the parent is believed at, and given the findings as its next
-    * turn ([[SpawnInbox.sentBack]]) through the account its spawn note was written through,
-    * believed as the parent's is, refused above what the parent's model has read, and with this
-    * turn as its waiter: a run still working answers `Unanswered`, one that has had its turns
-    * `OverLimit`. Its end is taken from its ring, waited for in each [[Every]] up to [[Within]];
-    * a ring whose word is no ending fails the call, and a wait that lapses answers
-    * `Unanswered`. Its reply and spend are read in the parent's transaction. In a rehearsal,
-    * which reviews no run, `Unspawned`.
+    * that run's next turn begun and waited for. `Unspawned` when no turn of this conversation
+    * spawned one of that name, or in a rehearsal; `Unanswered` for a run still working, and for
+    * one whose wait lapses; `OverLimit` for one that has had its turns; `Failed` when its ring's
+    * word names no ending.
     */
   def sendBack[I](
       steps: ReviewSteps[I],
