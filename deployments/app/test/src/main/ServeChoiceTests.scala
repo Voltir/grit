@@ -9,6 +9,7 @@ import grit.core.spend.DailyCap
 import grit.core.visibility.{Accounted, Group, Integrity, Itemised, Label, Party, Provenance, Room}
 import grit.kit.deployment.Offered
 import grit.knowledge.plugin.TopicDocuments
+import grit.mcp.analytics.{PropertyId, PropertyName}
 import grit.mcp.client.{Credential, KeyFiles}
 import grit.mcp.wire.McpCalled
 import grit.slack.edge.{Backfill, ReplyNote, SlackAccounts, SlackCommand, SlackEdge}
@@ -556,6 +557,78 @@ object ServeChoiceTests extends TestSuite {
     }
 
     test(
+      "GRIT_ANALYTICS_PROPERTIES declares each comma-separated name=id:holds, split at its first = and first :, as a web property; refused naming the variable at an item that is not one"
+    ) {
+      def declared(listed: String) =
+        ServedEdges
+          .analyticsProperties(Map("GRIT_ANALYTICS_PROPERTIES" -> listed))
+          .map(_.all.map(p => (PropertyName.value(p.name), PropertyId.value(p.id), p.holds)))
+      (
+        declared(AnalyticsEnv.getOrElse("GRIT_ANALYTICS_PROPERTIES", "")),
+        declared("shop=123456789:visits, docs"),
+        declared("Shop=123456789:visits"),
+        declared("shop=G-123:visits"),
+        declared("shop=123456789: "),
+        declared("shop=1:visits,shop=2:orders"),
+        declared(" , ")
+      ) ==> (
+        Right(
+          Vector(
+            ("shop", "123456789", "the shop's visits"),
+            ("docs", "987654321", "the docs site by page=path:query")
+          )
+        ),
+        Left("GRIT_ANALYTICS_PROPERTIES: \"docs\" is not name=id:what the property holds"),
+        Left(
+          "GRIT_ANALYTICS_PROPERTIES: A property's name is 1 to 40 lower-case letters, digits or dashes; \"Shop\" is not."
+        ),
+        Left(
+          "GRIT_ANALYTICS_PROPERTIES: A property's id is its digits, as Google Analytics shows it; \"G-123\" is not."
+        ),
+        Left("GRIT_ANALYTICS_PROPERTIES: shop says nothing of what the property holds"),
+        Left(
+          "GRIT_ANALYTICS_PROPERTIES: Two properties are named shop; each needs a name of its own."
+        ),
+        Left("GRIT_ANALYTICS_PROPERTIES: No property is declared.")
+      )
+    }
+
+    test(
+      "GRIT_ANALYTICS_PROPERTIES is served as Analytics at service:analytics, reached from Slack, when its key opens; otherwise refused naming the variable at fault"
+    ) {
+      def served(env: Map[String, String]) =
+        ServedEdges
+          .analytics(env, KeyFiles.Local)
+          .map(
+            _.map(a =>
+              (
+                EdgeName.value(a.edge.name),
+                a.edge.needs,
+                a.reaches.within.written,
+                a.reaches.service.place.written
+              )
+            )
+          )
+      (
+        served(AnalyticsEnv),
+        served(AnalyticsEnv - "GRIT_DRIVE_SA_KEY"),
+        served(AnalyticsEnv + ("GRIT_ANALYTICS_PROPERTIES" -> "shop")),
+        served(AnalyticsEnv + ("GRIT_DRIVE_SA_KEY" -> "/nonexistent/grit-key.json")),
+        served(AnalyticsEnv - "GRIT_ANALYTICS_PROPERTIES")
+      ) ==> (
+        Right(
+          Some(("analytics", Vector(Variable("GRIT_DRIVE_SA_KEY")), "slack:", "service:analytics"))
+        ),
+        Left(
+          "GRIT_ANALYTICS_PROPERTIES is set, but GRIT_DRIVE_SA_KEY, whose service account reads them, is unset"
+        ),
+        Left("GRIT_ANALYTICS_PROPERTIES: \"shop\" is not name=id:what the property holds"),
+        Left("GRIT_DRIVE_SA_KEY: no file is at its path"),
+        Right(None)
+      )
+    }
+
+    test(
       "with GRIT_CONSOLE_SITE set, the deployment declares service:search_console an internal service read at member; unset, nothing of it"
     ) {
       val declared = declaredOf("search_console", "service:search_console/property")
@@ -615,5 +688,12 @@ object ServeChoiceTests extends TestSuite {
   private lazy val ConsoleEnv: Map[String, String] = Map(
     "GRIT_DRIVE_SA_KEY" -> DriveKey,
     "GRIT_CONSOLE_SITE" -> "sc-domain:example.com"
+  )
+
+  /** Analytics declared: two properties, read with Drive's key. */
+  private lazy val AnalyticsEnv: Map[String, String] = Map(
+    "GRIT_DRIVE_SA_KEY" -> DriveKey,
+    "GRIT_ANALYTICS_PROPERTIES" ->
+      "shop=123456789:the shop's visits, docs = 987654321 : the docs site by page=path:query"
   )
 }

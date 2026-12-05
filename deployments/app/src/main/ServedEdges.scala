@@ -7,6 +7,14 @@ import grit.core.edge.{ServedEdge, Variable}
 import grit.core.identity.{Domain, Email, Identities}
 import grit.core.place.{Namespace, Place, Reaches, Service, WorksIn}
 import grit.core.visibility.Integrity
+import grit.mcp.analytics.{
+  AnalyticsEdge,
+  AnalyticsRest,
+  Properties,
+  Property,
+  PropertyId,
+  PropertyName
+}
 import grit.mcp.client.{Credential, KeyFiles, McpServer, McpTransport}
 import grit.mcp.drive.{DriveEdge, DriveReading, DriveRest}
 import grit.mcp.edge.McpEdge
@@ -14,9 +22,10 @@ import grit.mcp.github.GitHubItems
 import grit.mcp.scope.McpScope
 import grit.mcp.searchconsole.{ConsoleEdge, ConsoleRest, SiteUrl}
 import grit.slack.edge.{Conversations, ReplyNote, SlackCommand}
+import grit.std.either.Traversal.traverse
 
 /** The edges `grit serve` serves besides Slack's events: Slack's command and reply note, and
-  * GitHub's, Drive's and Search Console's tools.
+  * GitHub's, Drive's, Search Console's and Analytics' tools.
   */
 private[main] object ServedEdges {
 
@@ -289,5 +298,74 @@ private[main] object ServedEdges {
           (credential, _) <- serviceAccount(ConsoleRest.ReadOnly, env, files)
           edge <- ConsoleEdge.serving(credential, service, site)
         } yield Some(Console(edge, Reaches(SlackRoot, service)))
+    }
+
+  /** The variable listing, comma-separated, the GA4 properties `grit serve` serves, each
+    * `name=id:what it holds`; unset, no Analytics edge. Read with [[DriveKeyVar]]'s service
+    * account.
+    */
+  private[main] val AnalyticsPropertiesVar = "GRIT_ANALYTICS_PROPERTIES"
+
+  /** The service Analytics is served at: `service:analytics`. */
+  private[main] val AnalyticsAt: Either[String, Service] = Service.of("analytics")
+
+  /** What `grit serve` serves of Analytics: its edge, and the link that offers its tool to every
+    * Slack conversation's turns addressed to grit.
+    */
+  private[main] final case class Analytics(edge: ServedEdge, reaches: Reaches) extends Beside
+
+  /** The properties `env` lists in [[AnalyticsPropertiesVar]], each with
+    * [[Properties.web]]'s menu, its item split at its first `=` and the first `:` after it, each
+    * part trimmed; or why not, naming the variable: an item not `name=id:what it holds`, a name
+    * or id refused, nothing said of what a property holds, or none listed or two of one name.
+    */
+  private[main] def analyticsProperties(env: Map[String, String]): Either[String, Properties] = {
+    def parts(item: String): Option[(String, String, String)] =
+      item.split("=", 2) match {
+        case Array(name, rest) =>
+          rest.split(":", 2) match {
+            case Array(id, holds) => Some((name.trim, id.trim, holds.trim))
+            case _ => None
+          }
+        case _ => None
+      }
+    def property(item: String): Either[String, Property] =
+      for {
+        (name, id, holds) <- parts(item).toRight(
+          s"\"$item\" is not name=id:what the property holds"
+        )
+        n <- PropertyName.of(name)
+        i <- PropertyId.of(id)
+        _ <- Either.cond(holds.nonEmpty, (), s"$name says nothing of what the property holds")
+      } yield Properties.web(n, i, holds)
+    traverse(csv(env, AnalyticsPropertiesVar))(property)
+      .flatMap(Properties.of)
+      .left
+      .map(why => s"$AnalyticsPropertiesVar: $why")
+  }
+
+  /** The Analytics edge `grit serve` serves when `env` sets [[AnalyticsPropertiesVar]]
+    * ([[AnalyticsEdge]], over [[AnalyticsRest.ReadOnly]] alone, with [[DriveKeyVar]]'s key read
+    * from `files`); `None` when it is unset. Why not, naming the variable: [[DriveKeyVar]]
+    * unset, the properties refused as [[analyticsProperties]] says, or the key's file unread or
+    * not a service account's key.
+    */
+  private[main] def analytics(
+      env: Map[String, String],
+      files: KeyFiles
+  ): Either[String, Option[Analytics]] =
+    env.get(AnalyticsPropertiesVar) match {
+      case None => Right(None)
+      case Some(_) if !env.contains(DriveKeyVar) =>
+        Left(
+          s"$AnalyticsPropertiesVar is set, but $DriveKeyVar, whose service account reads them, is unset"
+        )
+      case Some(_) =>
+        for {
+          service <- AnalyticsAt
+          properties <- analyticsProperties(env)
+          (credential, _) <- serviceAccount(AnalyticsRest.ReadOnly, env, files)
+          edge <- AnalyticsEdge.serving(credential, service, properties)
+        } yield Some(Analytics(edge, Reaches(SlackRoot, service)))
     }
 }
