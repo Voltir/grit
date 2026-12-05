@@ -128,7 +128,7 @@ In dependency order:
   service's place. A deployment serves it by `AnalyticsEdge.serving` with a
   `Credential.serviceAccount` made for `AnalyticsRest.ReadOnly` alone; opening opens every
   declared property and is refused, naming the property, when one lacks a declared name or
-  cannot be read. Imports `google` and `client`; nothing else in mcp imports it.
+  cannot be read; the reference deployment's cap is member (`ServedEdges.analytics`). Imports `google` and `client`; nothing else in mcp imports it.
 - **`edge`**: `McpEdge`, the `ServedEdge` a deployment declares: it registers the service place,
   advertises there (with the instructions the deployment declared for the place, if any, as its
   Place layer), and runs each request by calling its server. A tool whose schema declares `to`

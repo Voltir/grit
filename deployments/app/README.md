@@ -43,7 +43,11 @@ In dependency order:
     (`ServedEdges.console`), read with `GRIT_DRIVE_SA_KEY`'s service account, which an owner
     adds to the property as a Restricted user. `service:search_console` is shared and capped
     at member, which every row is believed at: Google's counts over many searches have no one
-    author.
+    author. With `GRIT_ANALYTICS_PROPERTIES` set, comma-separated `name=id:what it holds`
+    (`shop=123456789:the shop's visits`), those GA4 properties' reports at `service:analytics`
+    (`ServedEdges.analytics`), read with the same service account, a Viewer on each property.
+    `service:analytics` is shared and capped at member as Search Console's is, for another
+    reason: a row may carry text a site's visitor wrote, such as a page's path or title.
   - `grit backfill`: the Slack edge's catch-up over the last `GRIT_BACKFILL_DAYS`.
   - Both trust Slack to say who the people of the workspace its bot token is installed in are,
     and no one otherwise, and end what the deployment's identities no longer trust as they
