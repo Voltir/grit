@@ -58,7 +58,10 @@ private[main] object Deploying {
     * up to member, and Drive is cleared for the top label, since its files are already
     * Google's. With [[ConsoleSiteVar]] set, `service:search_console` is shared and cleared for
     * the top label as Drive is, and its rows believed at member, a row being Google's count over
-    * many searches with no one author. With [[ChatEdges.ScoutVar]] set, every conversation in a directory reaches
+    * many searches with no one author. With [[AnalyticsPropertiesVar]] set, `service:analytics`
+    * is shared and cleared for the top label as Drive is, and its rows believed at member: a row
+    * may carry text a site's visitor wrote (a page's path or title, a session's source), and the
+    * tool writes each value as a JSON string. With [[ChatEdges.ScoutVar]] set, every conversation in a directory reaches
     * `service:scout` and its results are believed up to member, since scout reports what the
     * compiler read of that conversation's own checkout. The first
     * variable malformed, or the deployment refused, is the failure.
@@ -106,17 +109,23 @@ private[main] object Deploying {
       console <- ConsoleAt
       // Serving Search Console, the same: the cap alone decides what its rows are believed at.
       consoling = env.contains(ConsoleSiteVar)
+      analytics <- AnalyticsAt
+      // Serving Analytics, the same: a row may carry what a visitor wrote, believed at member.
+      analysing = env.contains(AnalyticsPropertiesVar)
       visible <- visibility(
         named,
         slackIn,
         cleared(models) ++
           Option.when(driving)(Cleared(Party.Service(drive), Compartments.Shipped.top)) ++
-          Option.when(consoling)(Cleared(Party.Service(console), Compartments.Shipped.top)),
+          Option.when(consoling)(Cleared(Party.Service(console), Compartments.Shipped.top)) ++
+          Option.when(analysing)(Cleared(Party.Service(analytics), Compartments.Shipped.top)),
         capped ++ Option.when(driving)(Cap(drive.place, Integrity.Member)) ++
           Option.when(consoling)(Cap(console.place, Integrity.Member)) ++
+          Option.when(analysing)(Cap(analytics.place, Integrity.Member)) ++
           Option.when(scouting)(Cap(scout.place, Integrity.Member)),
         Option.when(driving)(drive.place).toVector ++
-          Option.when(consoling)(console.place)
+          Option.when(consoling)(console.place) ++
+          Option.when(analysing)(analytics.place)
       )
       plugins <- pluginChoice(env, visible, zone, Formatted)
       deployment <- Deployment

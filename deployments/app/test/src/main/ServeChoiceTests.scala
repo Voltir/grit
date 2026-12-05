@@ -629,6 +629,17 @@ object ServeChoiceTests extends TestSuite {
     }
 
     test(
+      "with GRIT_ANALYTICS_PROPERTIES set, the deployment declares service:analytics an internal service read at member; unset, nothing of it"
+    ) {
+      val declared = declaredOf("analytics", "service:analytics/property")
+      (declared(AnalyticsEnv), declared(Map.empty)) ==> (
+        // The shipped compartments' top: every level, and what no one has labelled yet.
+        Right((true, "internal", "member", "restricted+unmapped")),
+        Right((false, "public", "untrusted", "public"))
+      )
+    }
+
+    test(
       "with GRIT_CONSOLE_SITE set, the deployment declares service:search_console an internal service read at member; unset, nothing of it"
     ) {
       val declared = declaredOf("search_console", "service:search_console/property")
