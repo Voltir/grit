@@ -148,6 +148,37 @@ object MachineGuardTests extends TestSuite {
     }
 
     test(
+      "a program at a path outside the checkout, of a cleared shape with every argument inside, starts, nothing asked"
+    ) {
+      val jev = new Judging(Right(clean))
+      val wrapped = Allowlist.Rule.Leading(argv("/opt/wrap/run", "sbt"))
+      val verdict =
+        guard(Right(jev), cleared = Vector(wrapped))
+          .judge(argv("/opt/wrap/run", "sbt", "compile", "src"), AtPublic)
+      (verdict, jev.states) ==> (Verdict.Cleared, Vector.empty)
+    }
+
+    test(
+      "a program at a path outside the checkout, not cleared, is asked without being called outside, and unjudged with no classifier"
+    ) {
+      val run = argv("/opt/wrap/run", "make", "src")
+      val jev = new Judging(Right(clean))
+      val asked = guard(Right(jev)).judge(run, AtPublic)
+      val none = guard(Left("JEV_API_KEY is not set")).judge(run, AtPublic)
+      (asked.why, jev.states.map(_.obj.keySet.toSet), none) ==> (
+        None,
+        Vector(Set("command", "checkout")),
+        Verdict.Unjudged(
+          None,
+          s"Nothing ran: the check that guards this machine clears by itself only $unasked, " +
+            "each with every argument inside the checkout, and this command is not one of " +
+            "them. No check is configured here to ask (JEV_API_KEY is not set), so it will be " +
+            "refused again: do not retry it."
+        )
+      )
+    }
+
+    test(
       "a command needing a classifier that gives no answer is refused: try again when unavailable, not at all when there is none"
     ) {
       val rm = argv("rm", "out/x")
