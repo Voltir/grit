@@ -61,6 +61,17 @@ object AllowlistTests extends TestSuite {
       ).map(list.permits) ==> Vector(true, false, false, false, true, true, false, false)
     }
 
+    test("a wrapper's rule naming its inner program permits that program alone through it") {
+      val wrapped =
+        Allowlist.Rule.Following(argv("/opt/wrap/run", "make"), "the targets to make")
+      Vector(
+        argv("/opt/wrap/run", "make", "test"),
+        argv("/opt/wrap/run", "sh", "-c", "make test"),
+        argv("/opt/wrap/run", "other", "make"),
+        argv("/opt/wrap/run", "make")
+      ).map(wrapped.permits) ==> Vector(true, false, false, false)
+    }
+
     test("of refuses no rules, and a longest under a second or past Runs.Longest") {
       (
         Allowlist.of(Vector.empty, 1.minute),

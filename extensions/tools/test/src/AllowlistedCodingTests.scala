@@ -765,6 +765,40 @@ object AllowlistedCodingTests extends TestSuite {
     }
 
     test(
+      "a wrapper cleared alone runs its inner build as sent, never bare, and a wrapper named without its directory runs as the listed one"
+    ) {
+      val wrapped = Allowlist.Rule.Following(argv("/opt/wrap/boxed", "./mill"), "the tasks to run")
+      val list = Allowlist
+        .of(Vector(wrapped, Allowlist.Rule.Leading(argv("./mill"))), 2.minutes, Vector(wrapped))
+        .fold(e => throw new java.lang.AssertionError(e), identity)
+      val inner = argv("/opt/wrap/boxed", "./mill", "compile")
+      val noting =
+        new Noting(Map(inner -> ScriptedRuns.Script("compiled\n", "", Some(Duration.Zero), 0)))
+      val runs = Allowlisted.over(noting, list)
+      val host = new CodingTests.Scripted()
+      def ran(program: String) =
+        settle(
+          host,
+          runs,
+          "run",
+          ujson.Obj("program" -> program, "args" -> ujson.Arr("./mill", "compile"))
+        )
+      (ran("/opt/wrap/boxed"), ran("boxed"), noting.log.map(_._1)) ==> (
+        Right((false, Outcome.Done("Exit code 0. Output:\ncompiled\n"))),
+        Right(
+          (
+            false,
+            Outcome.Done(
+              "Exit code 0. Output:\ncompiled\n\n`boxed` is not on the list, so it ran as " +
+                "`/opt/wrap/boxed`, the listed program of that name."
+            )
+          )
+        ),
+        Vector.fill(2)(inner)
+      )
+    }
+
+    test(
       "a build's first argument is read as a build only when the list clears both: otherwise `./mill scripts/check` runs as sent"
     ) {
       val noting = new Noting(scripts)

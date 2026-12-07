@@ -72,7 +72,9 @@ object Allowlist {
     * not, refused at the deployment's start: no rules, `longest` under a second or over
     * [[Runs.Longest]], or a cleared rule that is not one of `rules`. A cleared rule's commands
     * are started without asking the machine guard's classifier when every argument leads inside
-    * the checkout: a build's, whose effects its words do not show (ADR 0069).
+    * the checkout: a build's, whose effects its words do not show (ADR 0069). A program run
+    * through a wrapper (`wrapper program …`) is not also listed bare, and a wrapper's rule names
+    * the program it runs, since one of the wrapper alone admits any (`wrapper sh -c …`).
     */
   def of(
       rules: Vector[Rule],
