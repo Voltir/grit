@@ -1,6 +1,6 @@
 # 0069. A command an allowlist admits starts only once a machine guard clears it: code first, then Jev, failing closed
 
-Status: accepted (2026-11-27)
+Status: accepted (2026-11-27); revised (2026-12-07)
 
 Context: ADR 0055's allowlist names which programs `run` starts, not what one invocation does.
 Once it lists the shell's common reads and git's stash (`find`, `sed`, `git stash pop`), one
@@ -38,7 +38,18 @@ Decision:
   command changes, let through. A `find` with an action that writes or runs a program
   (`-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint…`, `-fls`) and a `sed` but
   `sed -n` printing a line range or a pattern's lines are refused, so no `find` or `sed`
-  reaches Jev, whose questions ask nothing of starting a program.
+  reaches Jev, whose questions ask nothing of starting a program. So is git's `log`, `show`
+  or `diff` with `--output`, glued or as the next word, which writes what the read would
+  print to a file: after `git commit --allow-empty -m '<text>'`, chosen text in any file of
+  the checkout, with no `write`. git takes no shorter spelling of it, and none of the three
+  has another option that writes a file.
+- **A program outside the checkout.** A listed program may be written as an absolute path
+  outside the checkout (a wrapper that runs the checkout's commands elsewhere). The guard
+  reads its arguments, never its path: of a cleared shape with every argument inside, it
+  starts unasked; otherwise Jev is asked as of any command, and is not told the program lies
+  outside. It starts as the machine's user, in the checkout, with the passed variables
+  (`HOME` and `PATH` among them, no secret-named one, no `SSH_AUTH_SOCK`). What it may reach
+  beyond them, the home directory included, is its own to limit, not the guard's.
 - **The stash, by code alone.** A clone's stash is shared by all its worktrees. In a checkout
   that is its own clone, `pop`, `drop` and `clear` start. In a shared one, `pop` and `drop`
   start only for an entry its `git stash list` label says was made on the checkout's own
@@ -68,5 +79,7 @@ command reaching past its checkout. What the guard does not bound is ADR 0055's:
 build runs the checkout's code, and reading outside the checkout (a credentials file) is not
 refused of a command that is no read. A read is held by the words it is given: a recursive
 `grep -r` or `diff -r` reads a secrets file it meets inside the tree, and `grep -R` follows
-the links it meets, as a listed build may. Each change to an allowlist reviews the corpus. Enforced by `MachineGuardTests` and
-`MachineGuardCorpusTests`, and the probe `MachineGuardCaptureTests`.
+the links it meets, as a listed build may. Arguments are read as paths from the checkout, so a
+URL or an id reads as inside. A git read may still run a configured program (`--ext-diff`,
+`--textconv`), as the clone's configuration names it. Each change to an allowlist reviews the corpus. Enforced by `MachineGuardTests`,
+`MachineGuardCorpusTests`, `ShellReadsTests` and `LocalRunsOutsideTests`, and the probe `MachineGuardCaptureTests`.

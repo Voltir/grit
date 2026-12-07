@@ -1,6 +1,6 @@
 # 0055. In an allowlisted tool set the deployment's declared command list stands in for a person's approval, and bounds what `run` starts, not what runs
 
-Status: accepted (2026-11-02); revised (2026-11-27)
+Status: accepted (2026-11-02); revised (2026-11-27, 2026-12-07)
 
 Context: ADR 0017 has a person approve each `write`, `edit` and `run` before it runs, and a
 deployment with no one to answer (a run with arguments, `grit serve`) offers only the tools that
@@ -38,6 +38,14 @@ Decision:
   those programs do. What it buys is an accident bound: no one-line `rm -rf` or `curl … | sh`,
   and two deliberate calls before foreign code runs. What one admitted command would do to the
   machine beyond the checkout is the machine guard's to judge (ADR 0069).
+- **A program outside the checkout.** A rule may name a program by an absolute path outside the
+  checkout, such as a wrapper that runs the checkout's commands in a container. It starts as
+  the machine's user, in the checkout, with that user's `HOME` and the other passed variables;
+  the guard reads its arguments, never its path (ADR 0069). What it may reach is its own to
+  limit: a wrapper that keeps commands from the home directory enforces that wholly itself. A
+  wrapper's rule names the program it runs (`wrapper make …`), since a rule of the wrapper
+  alone admits `wrapper sh -c …`, and that program is not also listed bare, which would let
+  `run` start it outside the wrapper.
 - **Why it is accepted:** it is the grant a Claude Code coder runs under, its allowed commands
   and no prompts, so a bench compares the two harnesses on like terms; and it holds only until an
   OS boundary contains what runs.
