@@ -2,7 +2,7 @@ package grit.core.host
 
 /** The shell's reads as a coding tool's machine guard holds them to the checkout (ADR 0069):
   * which commands are reads, which of a read's words may name a path or a pattern, and the
-  * `find` and `sed` that would write or run a program.
+  * `find`, `sed` and git reads that would write a file or run a program.
   */
 object ShellReads {
 
@@ -52,10 +52,18 @@ object ShellReads {
   }
 
   /** Why `argv` may not start, when it is a `find` with an action that writes or runs a
-    * program, or a `sed` but `sed -n` printing a line range or a pattern's lines; `None`
-    * otherwise. Said after the guard's lead.
+    * program, a `sed` but `sed -n` printing a line range or a pattern's lines, or git's `log`,
+    * `show` or `diff` writing to a file with `--output`; `None` otherwise. Said after the
+    * guard's lead.
     */
   def writing(argv: Argv): Option[String] = argv.program match {
+    case "git"
+        if argv.args.headOption.exists(GitWriters) &&
+          argv.args.exists(w => w == "--output" || w.startsWith("--output=")) =>
+      Some(
+        "runs `git log`, `git show` and `git diff` only to print what they show: with no " +
+          "`--output`. Change files with `edit` and `write`."
+      )
     case "find" if argv.args.exists(w => FindActions(w) || w.startsWith("-fprint")) =>
       Some(
         "runs `find` only to list what it finds: with no " +
@@ -73,6 +81,9 @@ object ShellReads {
 
   private val FindShown: Vector[String] =
     Vector("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf")
+
+  /** git's reads that `--output` turns into writers of a file; git takes no shorter spelling. */
+  private val GitWriters: Set[String] = Set("log", "show", "diff")
 
   /** GNU find's actions that write a file or run a program, `-fprint…` besides. */
   private val FindActions: Set[String] =
