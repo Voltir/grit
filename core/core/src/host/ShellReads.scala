@@ -2,7 +2,7 @@ package grit.core.host
 
 /** The shell's reads as a coding tool's machine guard holds them to the checkout (ADR 0069):
   * which commands are reads, which of a read's words may name a path or a pattern, and the
-  * `find`, `sed` and git reads that would write a file or run a program.
+  * `find`, `sed` and `git` that would write a file or run a program.
   */
 object ShellReads {
 
@@ -52,17 +52,15 @@ object ShellReads {
   }
 
   /** Why `argv` may not start, when it is a `find` with an action that writes or runs a
-    * program, a `sed` but `sed -n` printing a line range or a pattern's lines, or git's `log`,
-    * `show` or `diff` writing to a file with `--output`; `None` otherwise. Said after the
-    * guard's lead.
+    * program, a `sed` but `sed -n` printing a line range or a pattern's lines, or any `git`
+    * with `--output`, which writes what it would print to a file; `None` otherwise. Said after
+    * the guard's lead.
     */
   def writing(argv: Argv): Option[String] = argv.program match {
-    case "git"
-        if argv.args.headOption.exists(GitWriters) &&
-          argv.args.exists(w => w == "--output" || w.startsWith("--output=")) =>
+    case "git" if argv.args.exists(w => w == "--output" || w.startsWith("--output=")) =>
       Some(
-        "runs `git log`, `git show` and `git diff` only to print what they show: with no " +
-          "`--output`. Change files with `edit` and `write`."
+        "runs `git` with no `--output`: what git prints is shown here, never written to a " +
+          "file. Change files with `edit` and `write`."
       )
     case "find" if argv.args.exists(w => FindActions(w) || w.startsWith("-fprint")) =>
       Some(
@@ -81,9 +79,6 @@ object ShellReads {
 
   private val FindShown: Vector[String] =
     Vector("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf")
-
-  /** git's reads that `--output` turns into writers of a file; git takes no shorter spelling. */
-  private val GitWriters: Set[String] = Set("log", "show", "diff")
 
   /** GNU find's actions that write a file or run a program, `-fprint…` besides. */
   private val FindActions: Set[String] =

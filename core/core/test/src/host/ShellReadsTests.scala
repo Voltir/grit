@@ -9,15 +9,18 @@ object ShellReadsTests extends TestSuite {
     Argv.of(words.head, words.tail*).fold(e => throw new java.lang.AssertionError(e), identity)
 
   val tests = Tests {
-    test("git's log, show and diff with `--output`, glued or as the next word, are writing") {
+    test("any git command with `--output`, glued or as the next word, is writing") {
       val output =
-        "runs `git log`, `git show` and `git diff` only to print what they show: with no " +
-          "`--output`. Change files with `edit` and `write`."
-      Vector("log", "show", "diff")
+        "runs `git` with no `--output`: what git prints is shown here, never written to a " +
+          "file. Change files with `edit` and `write`."
+      (Vector("log", "show", "diff")
         .flatMap { c =>
           Vector(argv("git", c, "--output=x"), argv("git", c, "--output", "x"))
-        }
-        .map(ShellReads.writing) ==> Vector.fill(6)(Some(output))
+        } ++ Vector(
+        argv("git", "stash", "show", "--output=x"),
+        argv("git", "stash", "show", "--output", "x"),
+        argv("git", "stash", "list", "--output=x")
+      )).map(ShellReads.writing) ==> Vector.fill(9)(Some(output))
     }
 
     test(

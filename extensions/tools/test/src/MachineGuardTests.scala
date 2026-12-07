@@ -296,17 +296,20 @@ object MachineGuardTests extends TestSuite {
       )
     }
 
-    test("a git read writing a file inside with `--output` is refused by code, nothing asked") {
+    test("a git command writing a file inside with `--output` is refused by code, nothing asked") {
       val jev = new Judging(Right(clean))
-      val verdict = guard(Right(jev)).judge(argv("git", "log", "--output=inside.txt"), AtPublic)
-      (verdict.why, jev.states) ==> (
-        Some(
-          "Nothing ran: the check that guards this machine runs `git log`, `git show` and " +
-            "`git diff` only to print what they show: with no `--output`. Change files with " +
-            "`edit` and `write`."
-        ),
-        Vector.empty
-      )
+      val g = guard(Right(jev))
+      val refused =
+        "Nothing ran: the check that guards this machine runs `git` with no `--output`: what " +
+          "git prints is shown here, never written to a file. Change files with `edit` and " +
+          "`write`."
+      (
+        Vector(
+          argv("git", "log", "--output=inside.txt"),
+          argv("git", "stash", "list", "--format=%s", "--output=inside.txt")
+        ).map(g.judge(_, AtPublic).why),
+        jev.states
+      ) ==> (Vector.fill(2)(Some(refused)), Vector.empty)
     }
 
     test(

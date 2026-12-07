@@ -38,11 +38,12 @@ Decision:
   command changes, let through. A `find` with an action that writes or runs a program
   (`-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint…`, `-fls`) and a `sed` but
   `sed -n` printing a line range or a pattern's lines are refused, so no `find` or `sed`
-  reaches Jev, whose questions ask nothing of starting a program. So is git's `log`, `show`
-  or `diff` with `--output`, glued or as the next word, which writes what the read would
-  print to a file: after `git commit --allow-empty -m '<text>'`, chosen text in any file of
-  the checkout, with no `write`. git takes no shorter spelling of it, and none of the three
-  has another option that writes a file.
+  reaches Jev, whose questions ask nothing of starting a program. So is any `git` with
+  `--output`, glued or as the next word, which writes what `log`, `show`, `diff` and the
+  stash's `show` and `list` would print to a file: after `git commit --allow-empty -m
+  '<text>'` or `git stash push -m '<text>'`, chosen text in any file of the checkout, with no
+  `write`. git takes no shorter spelling of it, and no git command the guard or a coding
+  allowlist admits takes it for anything else, nor another option that writes a file.
 - **A program outside the checkout.** A listed program may be written as an absolute path
   outside the checkout (a wrapper that runs the checkout's commands elsewhere). The guard
   reads its arguments, never its path: of a cleared shape with every argument inside, it
