@@ -202,7 +202,8 @@ import Backfills.*
   *     [[grit.core.place.WorkName.named]] of the text, so the same text said again resumes it.
   *     The repository is one `GRIT_REPOSITORIES` declares (`name=path`, its clone on this
   *     machine), the deployment's clone of it ([[Deploying.clones]]), and the run works in its
-  *     own working copy of the clone, on the branch `grit/<run>` under `GRIT_COPIES`, held while
+  *     own working copy of the clone under `GRIT_COPIES`, on the branch `grit/<run>` (its clone's
+  *     [[grit.kit.deployment.RepositoryClone.branchPrefix]], `grit` by default), held while
   *     it runs, compiled and read as a run here is; its check runs there. Its tools default to
   *     `allowlist`, not `read`: the run is there to change its copy and commit, and nobody can
   *     approve a call. It runs only on an engine this process starts, whose deployment believes

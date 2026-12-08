@@ -69,11 +69,11 @@ object DelegatedTests extends TestSuite {
           )
       )
     }
-    test("a failed run's status names the branch its work would be on") {
+    test("a failed run's status says its work so far is on its branch, naming no branch") {
       assert(
         Delegated.said(run, Delegated.Failed(turn, "its workflow failed")) == Outcome.Failed(
-          "The run scratch/fix-parse ended without a reply. If it made the branch " +
-            "grit/fix-parse, its work so far is there."
+          "The run scratch/fix-parse ended without a reply. If it committed anything, its work " +
+            "so far is on its branch."
         )
       )
     }

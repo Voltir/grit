@@ -15,9 +15,6 @@ object WorkName {
 
   def value(work: WorkName): String = work
 
-  /** `grit/{work}`: the branch a run's copy works on. */
-  def branch(work: WorkName): String = s"grit/$work"
-
   /** The run `text` is when none is named: `w` and the first 11 hex digits of its UTF-8
     * SHA-256, so the same text is the same run.
     */

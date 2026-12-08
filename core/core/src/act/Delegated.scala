@@ -200,8 +200,8 @@ object Delegated {
         )
       case Failed(_, _) =>
         Outcome.Failed(
-          (s"$run ended without a reply." +: status.toVector.map(w =>
-            s"If it made the branch ${WorkName.branch(w.work)}, its work so far is there."
+          (s"$run ended without a reply." +: status.toVector.map(_ =>
+            "If it committed anything, its work so far is on its branch."
           )).mkString(" ")
         )
       case Unread(_) =>
