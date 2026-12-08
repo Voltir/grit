@@ -2,7 +2,7 @@ package grit.kit.deployment
 
 import java.nio.file.Path
 
-import grit.core.host.{Argv, Shutdown}
+import grit.core.host.{Argv, RemoteRepository, Shutdown}
 import grit.core.place.Repository
 import grit.tools.SourceTools
 
@@ -19,7 +19,9 @@ import grit.tools.SourceTools
   * code with, named before a shell read of them answers; `None`: none. `shutdown`: what stops a
   * copy's builds' leftovers, run in the copy before grit removes or gives it up and once a turn's
   * `branch_state` has read it, only as a rule the allowlist hosting it clears, as it runs a script
-  * the copy's runs may edit; `None`: nothing.
+  * the copy's runs may edit; `None`: nothing. `remote`: where `work --in`'s runs push their
+  * branches and offer their pull requests; `None`: they push nothing. A served deployment's coding
+  * children push nothing either way.
   */
 final case class RepositoryClone(
     repository: Repository,
@@ -27,5 +29,6 @@ final case class RepositoryClone(
     copies: Path,
     compile: Option[Argv],
     sources: Option[SourceTools] = None,
-    shutdown: Option[Shutdown] = None
+    shutdown: Option[Shutdown] = None,
+    remote: Option[RemoteRepository.Declared] = None
 ) extends caps.Pure

@@ -242,6 +242,18 @@ trait extending `caps.SharedCapability` is itself a capability, so its type alwa
 Return `Reads^` (`Db.as`). Likewise a helper typed `: Reads^{env}` cannot be passed where a
 parameter is `Reads^`; give the helper `Reads^` too (`Close.reads`).
 
+**A pure function value that returns a new capability.** A field typed
+`(Secret, Clock^) -> Either[String, RemoteRepository^]`, given a lambda calling a maker that
+returns `RemoteRepository^`, is rejected: *"capability `any` cannot flow into capture set {any²}
+because any in an enclosing function is not visible from any²"*. Naming the argument,
+`RemoteRepository^{clock}`, fails too, since a `new` capability always holds `any` (above). Make
+it an abstract method of a class extending `caps.Pure` (`RemoteRepository.Declared.open`).
+
+**A capability only boxed into a fresh result is not charged.** A `caps.Pure` class whose
+method answers `Right(r)` as `Either[String, RemoteRepository^]`, `r` a capability it closed
+over, compiles: `r` is boxed in `Either` and never used, so the class captures nothing. One that
+calls a method of what it closed over is rejected. `RemoteRepositoryCaptureTests` pins both.
+
 **Mutable collections are pure types.** A typed `ArrayBuffer` field passes, even under
 separation checking. Nothing catches it; keep mutation in scoped locals (STYLE rule 7), and
 never lean on the gap to hide an effect: a local `var` written through a function handed on is

@@ -10,7 +10,9 @@ import scala.jdk.DurationConverters.*
 
 import grit.core.clock.Clock
 import grit.core.host.{HostError, RemoteRepository}
-import grit.mcp.client.{Authorizer, McpServer}
+import grit.core.place.Service
+import grit.core.secret.{Secret, Variable}
+import grit.mcp.client.{Authorizer, Credential, McpServer}
 
 /** [[RemoteRepository]] over GitHub's REST API at `api`, for one repository, each request
   * carrying `authorizer`'s bearer got at `clock`'s time, timing out after
@@ -210,9 +212,36 @@ object GitHubRepository {
       authorizer: Authorizer,
       clock: Clock
   ): Either[String, GitHubRepository^] =
-    GitHubScope.named(fullName) match {
+    checked(fullName) match {
       case _ if !McpServer.secure(api) =>
         Left(s"GitHub's API must be https (http only on a loopback host): '$api'")
+      case Left(why) => Left(why)
+      case Right((owner, name)) => Right(new GitHubRepository(api, owner, name, authorizer, clock))
+    }
+
+  /** The GitHub repository `fullName`, `{owner}/{name}`, declared with the token `token` holds:
+    * at its place under the service `github` ([[GitHubItems.repository]]), opened at [[Api]];
+    * why not, as [[of]] refuses `fullName`. Opening refuses the token as
+    * [[grit.mcp.client.Credential.bearing]] does.
+    */
+  def declared(fullName: String, token: Variable): Either[String, RemoteRepository.Declared] =
+    for {
+      _ <- checked(fullName)
+      service <- Service.of("github")
+      place <- GitHubItems.repository(service, fullName)
+    } yield new RemoteRepository.Declared(fullName, place, token) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
+        Credential.bearing(secret) match {
+          case Left(refused) => Left(refused.message)
+          case Right(authorizer) => of(URI.create(Api), fullName, authorizer, clock)
+        }
+    }
+
+  /** `fullName`'s owner and name, or why not: not two segments each of ASCII letters, digits,
+    * `.`, `_` or `-`, neither `.` nor `..`.
+    */
+  private def checked(fullName: String): Either[String, (String, String)] =
+    GitHubScope.named(fullName) match {
       case Left(why) => Left(why)
       case Right((owner, name))
           if !Vector(owner, name).forall(s => Segment.matches(s) && s != "." && s != "..") =>
@@ -220,7 +249,7 @@ object GitHubRepository {
           s"a repository is {owner}/{name}, each of ASCII letters, digits, '.', '_' or '-': " +
             s"not '$fullName'"
         )
-      case Right((owner, name)) => Right(new GitHubRepository(api, owner, name, authorizer, clock))
+      case Right(named) => Right(named)
     }
 
   private val Segment = "[A-Za-z0-9._-]+".r

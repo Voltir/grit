@@ -20,6 +20,7 @@ import grit.core.clock.Clock
 import grit.core.edge.{EdgeRefusal, Variable}
 import grit.core.identity.Email
 import grit.core.json.Fields
+import grit.core.secret.{Reveal, Secret}
 import grit.mcp.wire.McpError
 
 /** How a server's requests are authorised: where the secret is read, never the secret. */
@@ -77,6 +78,16 @@ object Credential {
           case Right(_) => Right(None)
         })
     }
+
+  /** `secret`'s value as the bearer each request carries; refused as [[Bearer.of]] refuses a
+    * value, naming its variable.
+    */
+  def bearing(secret: Secret): Either[EdgeRefusal, Authorizer] =
+    Bearer
+      .read(Reveal.text(secret))
+      .map(b => new Authorizer(Right(b)))
+      .left
+      .map(EdgeRefusal.Malformed(secret.variable, _))
 
   /** Opened over `env`, a service account's key read from `files`, or why not: a variable
     * unset or blank, a key's path not absolute, its file missing or unreadable, a key not JSON

@@ -5,6 +5,8 @@ import java.net.URI
 import grit.core.clock.Clock
 import grit.core.edge.Variable
 import grit.core.host.{HostError, RemoteRepository}
+import grit.core.place.{Namespace, Place}
+import grit.core.secret.TestSecrets
 import grit.mcp.client.{Credential, KeyFiles}
 
 import utest.*
@@ -152,6 +154,34 @@ object GitHubRepositoryTests extends TestSuite {
         of("https://api.github.com/", "ac me/app").isLeft,
         of("https://api.github.com/", "acme/app/x").isLeft
       ) ==> (Right("https://github.com/acme/app.git"), true, true, true, true)
+    }
+    test(
+      "a declared repository is at its lowercased place under github, opened with the secret given; a name of other than plain segments is refused"
+    ) {
+      val token = Variable("GRIT_REMOTE_REPOSITORY_TOKEN")
+      val declared = GitHubRepository.declared("Acme/App", token)
+      def opened(value: String) =
+        declared.flatMap(d =>
+          d.open(TestSecrets.of(token, value), Clock.system()) match {
+            case Right(r) => Right(r.pushedTo)
+            case Left(why) => Left(why)
+          }
+        )
+      (
+        declared.map(d => (d.named, d.place, d.token)),
+        opened("ghs_x"),
+        opened("ghs x").left.map(_.contains("GRIT_REMOTE_REPOSITORY_TOKEN")),
+        GitHubRepository.declared("acme/..", token).isLeft,
+        GitHubRepository.declared("ac me/app", token).isLeft,
+        GitHubRepository.declared("acme/app/x", token).isLeft
+      ) ==> (
+        Right(("Acme/App", Place.under(Namespace.Service, Vector("github", "acme", "app")), token)),
+        Right("https://github.com/Acme/App.git"),
+        Left(true),
+        true,
+        true,
+        true
+      )
     }
   }
 }
