@@ -533,8 +533,9 @@ object Work {
             )
           case Some(clone) if machines.of(repository.place) != machines.engine =>
             Left(
-              s"$asked: the machine ${MachineName.value(machines.of(repository.place))} holds " +
-                s"its clone, not the engine's, ${MachineName.value(machines.engine)}: run it there"
+              s"$asked: its clone is on the machine " +
+                s"${MachineName.value(machines.of(repository.place))}, and work --in runs only " +
+                s"in a clone on the engine's machine, ${MachineName.value(machines.engine)}"
             )
           case Some(clone) =>
             pushed(clone, under, clock) { (pushing, branches) =>

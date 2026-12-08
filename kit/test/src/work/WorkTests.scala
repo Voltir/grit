@@ -568,8 +568,8 @@ object WorkTests extends TestSuite {
       ) { (run, printed) =>
         (run(Some(Work.InRepository(GitFixture.repository, None))), printed()) ==> (
           Left(
-            "acme work --in grit: the machine box holds its clone, not the engine's, local: " +
-              "run it there"
+            "acme work --in grit: its clone is on the machine box, and work --in runs only in a " +
+              "clone on the engine's machine, local"
           ),
           Vector()
         )
