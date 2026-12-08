@@ -1261,6 +1261,30 @@ object WorkingCopiesTests extends TestSuite {
     }
 
     test(
+      "a set-up that fails on a copy there that was never set up keeps the copy and what it " +
+        "held, and says so"
+    ) {
+      inRepository { repo =>
+        val unready = made(over(repo, new SetClock(start)), "fix-a")
+        Files.writeString(unready.resolve("note.txt"), "kept")
+        val failed = settingUp(repo, "echo nope; exit 3").opened(work("fix-a")).left.map(_.message)
+        (
+          failed,
+          Files.exists(unready.resolve(".git")),
+          Files.readString(unready.resolve("note.txt"))
+        ) ==> (
+          Left(
+            s"Setting up the copy of ${repository.name} for fix-a failed. The copy and the files " +
+              "in it are kept, and the set-up runs again the next time this work is started: " +
+              "`sh -c 'echo nope; exit 3'` exited 3: nope"
+          ),
+          true,
+          "kept"
+        )
+      }
+    }
+
+    test(
       "a copy there that was never set up is set up at its next opened, keeping what it held, " +
         "and only once"
     ) {

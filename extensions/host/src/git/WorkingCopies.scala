@@ -189,8 +189,9 @@ final class WorkingCopies(
           case Left(why) =>
             Left(
               HostError.Failed(
-                s"Setting up the copy of ${repository.name} for $name failed, so it is kept as " +
-                  s"it was and set up again at its next open: ${why.message}"
+                s"Setting up the copy of ${repository.name} for $name failed. The copy and the " +
+                  "files in it are kept, and the set-up runs again the next time this work is " +
+                  s"started: ${why.message}"
               )
             )
         }
