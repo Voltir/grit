@@ -569,7 +569,7 @@ object Work {
       case None => Right(use(None, None))
       case Some(remote) =>
         Secret.read(under.env, remote.token) match {
-          case Left(refused) => Left(refused.message)
+          case Left(refused) => Left(s"${remote.named}: its token, ${refused.message}")
           case Right(secret) =>
             remote.open(secret, clock) match {
               case Left(why) => Left(s"${remote.named}: $why")

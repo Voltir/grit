@@ -21,6 +21,7 @@ import grit.host.git.GitFixture
 import grit.kit.deployment.{Deployment, Deployments, Offered, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearsed}
+import grit.kit.run.Pushing
 
 import utest.*
 
@@ -576,6 +577,16 @@ object WorkTests extends TestSuite {
       }
     }
 
+    test("work --in a clone whose remote's token is unset is refused, naming the remote") {
+      placing(
+        declaringAt(Path.of("/nowhere"), Some(declaring("/nowhere/origin.git"))),
+        Map.empty,
+        Some(Work.InRepository(GitFixture.repository, None))
+      )((_, _) => ()) ==> Left(
+        "acme work --in grit: acme/app: its token, GRIT_REMOTE_REPOSITORY_TOKEN is not set"
+      )
+    }
+
     test("a run in a working copy goes on only on an engine this process runs") {
       (
         Work.startedHere("acme")(Console.Runner.Here),
@@ -622,6 +633,27 @@ object WorkTests extends TestSuite {
       }
     }
   }
+
+  /** What [[Work.placed]] answers for a run of `in` under `deployment` and `env`, `use` given
+    * its tools' push and admission.
+    */
+  private def placing[A](
+      deployment: Deployment,
+      env: Map[String, String],
+      in: Option[Work.InRepository]
+  )(use: (Option[Pushing^], Work.Placed) => A): Either[String, A] = {
+    val dir = Files.createTempDirectory("work-placed")
+    try
+      Work.placed(in, "say hello", supplied(deployment, env), here(dir), Clock.system(), _ => ()) {
+        (_, _, pushing, at) => use(pushing, at)
+      }
+    finally removed(dir)
+  }
+
+  private def declaringAt(at: Path, remote: Option[RemoteRepository.Declared]): Deployment =
+    Deployments
+      .of(repositories = Vector(clone(GitFixture.repository, at, remote)))
+      .fold(r => sys.error(r.message), identity)
 
   private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
 
