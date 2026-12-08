@@ -1277,8 +1277,8 @@ object DeploymentTests extends TestSuite {
     }
 
     test(
-      "a set-up no rule of its repository's allowlist clears is refused, naming both, and so is " +
-        "one no coding subagent hosts; one its allowlist clears is hosted with it"
+      "a set-up no rule of its repository's allowlist clears is refused, naming both; one no " +
+        "coding subagent hosts is refused, saying so; one its allowlist clears is hosted with it"
     ) {
       import SubagentFixtures.{coder, ok, scratch}
       val install = ok(grit.core.host.Argv.of("npm", "ci"))
@@ -1304,10 +1304,12 @@ object DeploymentTests extends TestSuite {
         subagents = hosted(SubagentFixtures.coding.allowlist),
         repositories = declaring
       )
+      val unhosted = Deployments.of(repositories = declaring)
       (
         refused.map(_ => ()),
         refused.left.map(_.message),
-        Deployments.of(repositories = declaring).map(_ => ()),
+        unhosted.map(_ => ()),
+        unhosted.left.map(_.message),
         Deployments
           .of(subagents = hosted(clears), repositories = declaring)
           .map(_.hosted.map(_.cloned.setUp))
@@ -1317,7 +1319,11 @@ object DeploymentTests extends TestSuite {
           "the repository scratch declares the set-up `npm ci`, which no allowlist its coding " +
             "subagents run under clears"
         ),
-        Left(DeploymentRefusal.SetUpUncleared(scratch, install)),
+        Left(DeploymentRefusal.SetUpUnhosted(scratch, install)),
+        Left(
+          "the repository scratch declares the set-up `npm ci`, but no coding subagent works in " +
+            "it, so no allowlist clears it"
+        ),
         Right(Vector(Some(setUp)))
       )
     }

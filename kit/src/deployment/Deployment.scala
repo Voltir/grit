@@ -413,6 +413,11 @@ enum DeploymentRefusal {
     */
   case SetUpUncleared(repository: Repository, setUp: Argv)
 
+  /** `repository` declares the set-up `setUp`, but no coding subagent works in it, so no
+    * allowlist clears it.
+    */
+  case SetUpUnhosted(repository: Repository, setUp: Argv)
+
   /** Its engine's machine, the machines holding its repositories and their run limits are
     * refused by [[Machines.of]], saying `why`.
     */
@@ -498,6 +503,8 @@ enum DeploymentRefusal {
       s"the repository ${repository.name} declares the shutdown `${shutdown.written}`, which the allowlist its coding subagents run under does not clear"
     case SetUpUncleared(repository, setUp) =>
       s"the repository ${repository.name} declares the set-up `${setUp.written}`, which no allowlist its coding subagents run under clears"
+    case SetUpUnhosted(repository, setUp) =>
+      s"the repository ${repository.name} declares the set-up `${setUp.written}`, but no coding subagent works in it, so no allowlist clears it"
     case MachinesMisdeclared(why) => why
   }
 }
@@ -927,10 +934,14 @@ object Deployment {
       _ <- repositories
         .sortBy(_.repository.name)
         .flatMap(c =>
-          c.setUp
-            .map(_.command)
-            .filterNot(s => hosted.exists(h => h.cloned.repository == c.repository && clears(h, s)))
-            .map(DeploymentRefusal.SetUpUncleared(c.repository, _))
+          c.setUp.map(_.command).flatMap { s =>
+            hosted.find(_.cloned.repository == c.repository) match {
+              case None => Some(DeploymentRefusal.SetUpUnhosted(c.repository, s))
+              case Some(h) if !clears(h, s) =>
+                Some(DeploymentRefusal.SetUpUncleared(c.repository, s))
+              case Some(_) => None
+            }
+          }
         )
         .headOption
         .toLeft(())
