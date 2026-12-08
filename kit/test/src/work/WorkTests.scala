@@ -693,8 +693,8 @@ object WorkTests extends TestSuite {
   ): RepositoryClone =
     RepositoryClone(repository, at, at.resolveSibling("copies"), None, remote = remote)
 
-  private def supplied(deployment: Deployment, env: Map[String, String]): Work.Supplied =
-    Work.Supplied(
+  private def supplied(deployment: Deployment, env: Map[String, String]): Work.Under =
+    Work.Under(
       "acme",
       deployment,
       // A database no run reaches: each refusal comes before the console opens.
@@ -733,7 +733,7 @@ object WorkTests extends TestSuite {
       val printed = scala.collection.mutable.ArrayBuffer.empty[String]
       body(
         in =>
-          Work.runSupplied(
+          Work.run(
             Work.Asked(file, dry = false, None, in),
             Work.DefaultTurns,
             supplied(deployment, Map.empty),

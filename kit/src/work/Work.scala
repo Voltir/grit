@@ -333,7 +333,7 @@ object Work {
     }
 
   /** Where a work run's text is said and its check runs. */
-  enum Where {
+  private[kit] enum Where {
 
     /** At `origin`, its check in the directory `root`. */
     case At(origin: Origin, root: Path)
@@ -369,22 +369,6 @@ object Work {
     }
   }
 
-  /** What a deployment supplies a work run: the `deployment` run over the database `secrets`
-    * names, `where` its text is said and its check runs, under the environment `env` with what
-    * it shows cleared by `redaction`, how long the stub model, when `secrets` holds no key,
-    * waits before it answers (`stubDelay`), and `admit`, whether a run, dry or not, may go on
-    * given who runs the database's engine (`Left`: why not).
-    */
-  final case class Under(
-      deployment: Deployment,
-      secrets: Secrets,
-      where: Where^,
-      env: Map[String, String],
-      redaction: Redaction,
-      stubDelay: FiniteDuration,
-      admit: Console.Runner -> Either[String, Unit]
-  )
-
   /** What a deployment supplies a work run: its program's name `program` (`grit`), the
     * `deployment` over the database `secrets` names, the environment `env` (a remote's token is
     * read from it; a check sees only what [[grit.host.checkout.LocalShell.passed]] keeps of it),
@@ -392,7 +376,7 @@ object Work {
     * `secrets` holds no key (`stubDelay`), and `admit`, whether a run, dry or not, may go on given
     * who runs the database's engine (`Left`: why not).
     */
-  final case class Supplied(
+  final case class Under(
       program: String,
       deployment: Deployment,
       secrets: Secrets,
@@ -439,10 +423,10 @@ object Work {
     * run `--in`, another process runs the engine (a lock taken here is held until the process
     * ends); the copy cannot be held; or as [[shown]] and [[said]] say.
     */
-  def runSupplied(
+  def run(
       asked: Asked,
       cap: Int,
-      under: Supplied,
+      under: Under,
       here: Here,
       beside: Option[Console.Edge^],
       clock: Clock^,
@@ -468,19 +452,13 @@ object Work {
             at.compile,
             org.slf4j.LoggerFactory.getLogger("grit.edge")
           ) { coding =>
-            run(
+            served(
               asked,
               text,
               cap,
-              Under(
-                under.deployment,
-                under.secrets,
-                where,
-                under.env,
-                under.redaction,
-                under.stubDelay,
-                at.admit
-              ),
+              under,
+              where,
+              at.admit,
               joined(coding, beside),
               clock,
               fresh,
@@ -496,12 +474,12 @@ object Work {
     * the run `in` names (or [[WorkName.named]] names `text`'s) of its repository's clone, in its
     * own working copy, pushed as the clone's `remote` says, with the clone's compile and sources,
     * admitted only as `under.admit` and [[startedHere]] both allow. Why not, before `use` runs:
-    * as [[runSupplied]] says of the repository.
+    * as [[run]] says of the repository.
     */
   private[kit] def placed[A](
       in: Option[InRepository],
       text: String,
-      under: Supplied,
+      under: Under,
       here: Here,
       clock: Clock^,
       print: String -> Unit
@@ -563,7 +541,7 @@ object Work {
     */
   private def pushed[A](
       clone: RepositoryClone,
-      under: Supplied,
+      under: Under,
       clock: Clock^
   )(use: (Option[Pushing^], Option[Branches^]) => A): Either[String, A] =
     clone.remote match {
@@ -623,27 +601,29 @@ object Work {
 
   /** `asked` run as `under` supplies it, through the console of the deployment's engine
     * ([[Kit.console]]), `here` served first and each model call printed through `print` as it
-    * goes and once answered, once `under.admit` allows who runs the engine: dry, the first
-    * model call `text` said would make, shown ([[shown]]) and nothing said; otherwise `text` said
-    * and its turns awaited, up to `cap` ([[said]]), `asked.check` run among runs where
-    * `under.where` says ([[checked]]); a run in a working copy holds it while it runs. Why not,
-    * and then nothing is said: the database cannot be reached, `under.admit` refuses (the
-    * console is never opened, and an engine lock taken here is held until the process ends),
-    * the copy cannot be held (as [[HostError.message]] says, [[HostError.NoCopyFree]] among
-    * them), or as [[shown]] and [[said]] say.
+    * goes and once answered, once `admit` allows who runs the engine: dry, the first model call
+    * `text` said would make, shown ([[shown]]) and nothing said; otherwise `text` said and its
+    * turns awaited, up to `cap` ([[said]]), `asked.check` run among runs where `where` says
+    * ([[checked]]); a run in a working copy holds it while it runs. Why not, and then nothing is
+    * said: the database cannot be reached, `admit` refuses (the console is never opened, and an
+    * engine lock taken here is held until the process ends), the copy cannot be held (as
+    * [[HostError.message]] says, [[HostError.NoCopyFree]] among them), or as [[shown]] and
+    * [[said]] say.
     */
-  def run(
+  private def served(
       asked: Asked,
       text: String,
       cap: Int,
-      under: Under^,
+      under: Under,
+      where: Where^,
+      admit: Console.Runner -> Either[String, Unit],
       here: Console.Edge^,
       clock: Clock^,
       fresh: Fresh^,
       print: String -> Unit
   ): Either[String, Unit] = {
     // The same composition either way: only the last step differs.
-    val origin = under.where.saidAt
+    val origin = where.saidAt
     def saidIn(
         console: Console^,
         root: Path,
@@ -654,13 +634,13 @@ object Work {
       try said(console, origin, text, cap, asked.check, checks, git, stands, print)
       finally checks.close()
     }
-    val step: Console^ ->{under, clock, fresh} Either[String, Unit] = console =>
+    val step: Console^ ->{where, clock, fresh} Either[String, Unit] = console =>
       if (asked.dry)
         shown(under.secrets.database, under.deployment, origin, text, clock, print)
       else
-        under.where.within(saidIn(console, _, _)).left.map(_.message).flatten.map { offered =>
+        where.within(saidIn(console, _, _)).left.map(_.message).flatten.map { offered =>
           // Its pull request open or merged, the run's copy is done with; its branch stays.
-          (under.where, offered) match {
+          (where, offered) match {
             case (Where.Copy(copies, work, _), Some(_)) =>
               copies.removed(work) match {
                 case WorkingCopies.Removed.Gone => ()
@@ -684,7 +664,7 @@ object Work {
     ) match {
       case Left(refused) => Left(refused.message)
       case Right(opener) =>
-        under.admit(opener.runner).flatMap(_ => opened(opener)(step))
+        admit(opener.runner).flatMap(_ => opened(opener)(step))
     }
   }
 

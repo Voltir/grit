@@ -24,7 +24,7 @@ import grit.kit.work.Work
 
 import utest.*
 
-/** `grit work` against Postgres and DBOS, through the kit's `work` ([[Work.runSupplied]]) over
+/** `grit work` against Postgres and DBOS, through the kit's `work` ([[Work.run]]) over
   * the reference deployment, or its steps over this directory's edge ([[ChatEdges.serving]]) and
   * the console of an engine this process starts ([[Kit.console]]), the stub answering, with a
   * script in scout's place.
@@ -144,7 +144,7 @@ object WorkLiveTests extends TestSuite {
       val printed = mutable.ArrayBuffer.empty[String]
       // Which runner it was asked about is in its refusal: the engine `working` started holds
       // the database, so the run's own console would attach to it.
-      val under = Work.Supplied(
+      val under = Work.Under(
         "grit",
         deployment,
         secrets,
@@ -162,7 +162,7 @@ object WorkLiveTests extends TestSuite {
       var begun: Option[Boolean] = None
       val held = working(root, config, deployment) { console =>
         ran = Some(
-          Work.runSupplied(
+          Work.run(
             asked,
             Work.DefaultTurns,
             under,
@@ -442,10 +442,10 @@ object WorkLiveTests extends TestSuite {
           )
           val printed = mutable.ArrayBuffer.empty[String]
           val _ = Files.writeString(asked.file, "say hello")
-          val ran = Work.runSupplied(
+          val ran = Work.run(
             asked,
             Work.DefaultTurns,
-            Work.Supplied(
+            Work.Under(
               "grit",
               deployment,
               secrets,
@@ -524,7 +524,7 @@ object WorkLiveTests extends TestSuite {
     }
   }
 
-  /** A run `w1` of `repo` said through the stub model by the kit's `work --in` ([[Work.runSupplied]]),
+  /** A run `w1` of `repo` said through the stub model by the kit's `work --in` ([[Work.run]]),
     * its check passing, its branch pushed to `repo`'s bare origin and offered on a fake remote
     * repository the clone declares; with `offerFirst`, the branch offered before the run, as a run
     * killed after its offer left it. What it came to, what it printed, and the fake.
@@ -615,10 +615,10 @@ object WorkLiveTests extends TestSuite {
     )
     val printed = mutable.ArrayBuffer.empty[String]
     val _ = Files.writeString(asked.file, "say hello")
-    val ran = Work.runSupplied(
+    val ran = Work.run(
       asked,
       Work.DefaultTurns,
-      Work.Supplied(
+      Work.Under(
         "grit",
         deployment,
         secrets,

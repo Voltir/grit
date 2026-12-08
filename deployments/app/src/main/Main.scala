@@ -206,7 +206,7 @@ import Backfills.*
   *     `allowlist`, not `read`: the run is there to change its copy and commit, and nobody can
   *     approve a call. It runs only on an engine this process starts, whose deployment believes
   *     the repository's files at member ([[Clearances.caps]]). A clone that is no directory is
-  *     refused before anything runs, and a repository not declared as [[Work.runSupplied]]
+  *     refused before anything runs, and a repository not declared as [[Work.run]]
   *     refuses it. When `GRIT_REMOTE_REPOSITORIES` names a GitHub repository for it
   *     (`name=owner/repo`), the run may offer its branch there as a pull request, pushed and
   *     opened with the token `GRIT_REMOTE_REPOSITORY_TOKEN` holds, and a new branch is cut only
@@ -446,10 +446,10 @@ object Main {
           // only on one it starts.
           exitOnLeft(
             ChatEdges.scouting(root, scoutServer, redaction, clock) { scout =>
-              Work.runSupplied(
+              Work.run(
                 asked,
                 cap,
-                Work.Supplied(
+                Work.Under(
                   Program,
                   deployment,
                   secrets,
