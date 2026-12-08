@@ -39,15 +39,9 @@ object Shutdown {
       case Left(why) => Released.Failed(why)
       case Right(false) => Released.NothingRunning
       case Right(true) =>
-        processes.run(shutdown.command, dir, Longest) match {
+        processes.succeeded(shutdown.command, dir, Longest) match {
           case Left(why) => Released.Failed(why)
-          case Right(run) if run.exit == 0 => Released.Stopped
-          case Right(run) =>
-            Released.Failed(
-              HostError.Failed(
-                s"`${shutdown.command.written}` exited ${run.exit}: ${run.output.text.trim}"
-              )
-            )
+          case Right(_) => Released.Stopped
         }
     }
   }

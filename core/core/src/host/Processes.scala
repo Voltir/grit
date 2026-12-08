@@ -59,6 +59,13 @@ trait Processes extends caps.SharedCapability {
   def started[A](argv: Argv, dir: RelPath)(
       body: Started^ => A
   ): Either[HostError, A]
+
+  /** As [[run]], a non-zero exit a `Failed` naming `argv`, its exit and the end of its output. */
+  final def succeeded(argv: Argv, dir: RelPath, timeout: FiniteDuration): Either[HostError, Ran] =
+    run(argv, dir, timeout).flatMap { r =>
+      if (r.exit == 0) Right(r)
+      else Left(HostError.Failed(s"`${argv.written}` exited ${r.exit}: ${r.output.text.trim}"))
+    }
 }
 
 /** A program started by [[Processes.started]], for as long as its scope lasts. */
