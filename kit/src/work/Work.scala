@@ -527,7 +527,7 @@ object Work {
           case None =>
             val declared = under.deployment.repositories.map(_.repository.name).sorted
             Left(
-              s"$asked: the deployment declares no clone of it, " +
+              s"$asked: the deployment declares no clone of ${repository.name}, " +
                 (if (declared.isEmpty) "nor of any repository"
                  else s"only of ${declared.mkString(", ")}")
             )

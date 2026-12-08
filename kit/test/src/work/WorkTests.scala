@@ -554,7 +554,7 @@ object WorkTests extends TestSuite {
       inRun(Vector(clone(GitFixture.repository, Path.of("/nowhere"), None))) { (run, printed) =>
         val other = Repository.of("other").fold(sys.error, identity)
         (run(Some(Work.InRepository(other, None))), printed()) ==> (
-          Left("acme work --in other: the deployment declares no clone of it, only of grit"),
+          Left("acme work --in other: the deployment declares no clone of other, only of grit"),
           Vector()
         )
       }
