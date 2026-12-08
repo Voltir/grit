@@ -519,7 +519,7 @@ object Main {
                       Work.Under(
                         deployment,
                         secrets,
-                        Work.Where.Copy(copies, work),
+                        Work.Where.Copy(copies, work, pushing),
                         sys.env,
                         redaction,
                         stubDelay.millis,

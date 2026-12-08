@@ -338,9 +338,10 @@ object Work {
     case At(origin: Origin, root: Path)
 
     /** As the run `work` of `copies`' repository ([[Origin.Work]]), its check in that run's
-      * working copy, held for the run ([[WorkingCopies.held]]).
+      * working copy, held for the run ([[WorkingCopies.held]]), its branch offered as `pushing`
+      * does; `None`: the run offers no branch.
       */
-    case Copy(copies: WorkingCopies^, work: WorkName, pushing: Option[Pushing^] = None)
+    case Copy(copies: WorkingCopies^, work: WorkName, pushing: Option[Pushing^])
 
     /** The origin its text is said at. */
     def saidAt: Origin = this match {

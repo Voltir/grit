@@ -473,7 +473,7 @@ object WorkLiveTests extends TestSuite {
                 Work.Under(
                   deployment,
                   secrets,
-                  Work.Where.Copy(copies, run),
+                  Work.Where.Copy(copies, run, None),
                   sys.env,
                   Redaction.of(Map.empty),
                   scala.concurrent.duration.Duration.Zero,
