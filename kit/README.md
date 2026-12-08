@@ -66,11 +66,16 @@ In dependency order:
   runs a `Situation` so over a database as it stands, and shows each call's input by part as
   `Rehearsed`.
 - **`work`**: `work`, one task said to a deployment in a directory and its turns awaited, a
-  check run after each that answers, or its first model call shown dry (`Work.run`). Each
-  deployment runs it under its own program's name, over its own edge for the directory
-  (`LocalEdge.serving`, with whatever it adds), and says through `Work.Under`'s `admit` whether
-  a run may go on when another process runs the engine: a turn runs on the engine holding the
-  database, so an attached run is offered that engine's deployment's tools, not its own.
+  check run after each that answers, or its first model call shown dry (`Work.runSupplied`).
+  Each deployment runs it under its own program's name, passing only what is its own:
+  `Work.Supplied` (its program, deployment, secrets, environment, redaction and admission) and
+  `Work.Here` (its directory and session, and the tools it offers), and any edge it serves
+  beside them. The kit builds the rest: for `--in`, the repository's clone as `Deployment`'s
+  `repositories` declares it, its working copies, and the push to the clone's `remote`, its
+  token read from the environment; one held on another machine, or an engine another process
+  runs, is refused. `Work.Supplied`'s `admit` says whether any run may go on when another
+  process runs the engine: a turn runs on the engine holding the database, so an attached run
+  is offered that engine's deployment's tools, not its own.
   `Work.Where` says where its text is said and its check runs: at an origin in a directory, or
   as a run of work in that run's working copy, held while the run goes on. A task that goes on carries in
   its note what `Work.checkout` read of the checkout after the turn before (ADR 0058).
