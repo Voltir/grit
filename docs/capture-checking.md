@@ -253,6 +253,8 @@ it an abstract method of a class extending `caps.Pure` (`RemoteRepository.Declar
 method answers `Right(r)` as `Either[String, RemoteRepository^]`, `r` a capability it closed
 over, compiles: `r` is boxed in `Either` and never used, so the class captures nothing. One that
 calls a method of what it closed over is rejected. `RemoteRepositoryCaptureTests` pins both.
+A production maker opens a new repository on each call (`GitHubRepository.declared`); only a
+test fake may hand one back.
 
 **Mutable collections are pure types.** A typed `ArrayBuffer` field passes, even under
 separation checking. Nothing catches it; keep mutation in scoped locals (STYLE rule 7), and

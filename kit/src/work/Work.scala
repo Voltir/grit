@@ -387,9 +387,10 @@ object Work {
 
   /** What a deployment supplies a work run: its program's name `program` (`grit`), the
     * `deployment` over the database `secrets` names, the environment `env` (a remote's token is
-    * read from it, and checks run under it), what runs show cleared by `redaction`, how long the
-    * stub model waits before it answers when `secrets` holds no key (`stubDelay`), and `admit`,
-    * whether a run, dry or not, may go on given who runs the database's engine (`Left`: why not).
+    * read from it; a check sees only what [[grit.host.checkout.LocalShell.passed]] keeps of it),
+    * what runs show cleared by `redaction`, how long the stub model waits before it answers when
+    * `secrets` holds no key (`stubDelay`), and `admit`, whether a run, dry or not, may go on given
+    * who runs the database's engine (`Left`: why not).
     */
   final case class Supplied(
       program: String,
@@ -401,8 +402,8 @@ object Work {
       admit: Console.Runner -> Either[String, Unit]
   ) extends caps.Pure
 
-  /** Where a deployment runs `work` from: the directory `directory`, its links resolved, the text
-    * said in its session `session`; the coding tools `offered`; and, for a run in the directory,
+  /** Where a deployment runs `work` from: the directory `directory`, the text said in its session
+    * `session`; the coding tools `offered`; and, for a run in the directory,
     * each commit compiled first with `compile` when given, and a shell read of `sources`' files
     * answering after the line naming what reads them. A run `--in` takes both from its clone.
     */
@@ -494,8 +495,8 @@ object Work {
     * `here`'s directory in its session, with `here`'s compile and sources and `under.admit`; or as
     * the run `in` names (or [[WorkName.named]] names `text`'s) of its repository's clone, in its
     * own working copy, pushed as the clone's `remote` says, with the clone's compile and sources,
-    * admitted only as `under.admit` and [[startedHere]] both allow. What `use` answers must not
-    * hold the [[Where]]. Why not, before `use` runs: as [[runSupplied]] says of the repository.
+    * admitted only as `under.admit` and [[startedHere]] both allow. Why not, before `use` runs:
+    * as [[runSupplied]] says of the repository.
     */
   private[kit] def placed[A](
       in: Option[InRepository],

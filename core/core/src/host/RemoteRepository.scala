@@ -32,7 +32,7 @@ object RemoteRepository {
   abstract class Declared(val named: String, val place: Place, val token: Variable)
       extends caps.Pure {
 
-    /** The repository, its requests carrying `secret`, at `clock`'s time; why not, as its maker
+    /** The repository, its requests carrying `secret`, timed by `clock`; why not, as its maker
       * says.
       */
     def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^]
