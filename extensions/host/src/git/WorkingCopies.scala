@@ -147,7 +147,8 @@ final class WorkingCopies(
     }
 
   /** `name`'s copy at `dir` set up by `setUp`, outside [[Made]], and marked set up when it
-    * passes; when it fails, removed when `fresh` (made by this open), else kept as it was. Its
+    * passes; when it fails, removed as far as it can be when `fresh` (made by this open), else
+    * kept as it was. Its
     * entry in [[Pending]] and its hold end either way, and `latch` is let go.
     */
   private def settled(
@@ -173,12 +174,16 @@ final class WorkingCopies(
           case Right(()) => used(dir)
           case Left(why) if fresh =>
             stoppedIn(name)
-            val _ = LocalTree.removed(dir)
+            val left = LocalTree.removed(dir)
             pruned()
             Left(
               HostError.Failed(
-                s"Setting up the copy of ${repository.name} for $name failed, so the copy was " +
-                  s"removed and its branch kept: ${why.message}"
+                if (left.isEmpty)
+                  s"Setting up the copy of ${repository.name} for $name failed, so the copy was " +
+                    s"removed and its branch kept: ${why.message}"
+                else
+                  s"Setting up the copy of ${repository.name} for $name failed, and the copy " +
+                    s"could not be fully removed; its branch is kept: ${why.message}"
               )
             )
           case Left(why) =>

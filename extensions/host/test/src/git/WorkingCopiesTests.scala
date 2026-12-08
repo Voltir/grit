@@ -1240,6 +1240,26 @@ object WorkingCopiesTests extends TestSuite {
       }
     }
 
+    test("a set-up that fails on a copy that cannot be fully removed says so, its branch kept") {
+      inRepository { repo =>
+        val script = "mkdir stuck && touch stuck/f && chmod 555 stuck; echo nope; exit 3"
+        val copies = settingUp(repo, script)
+        val dir = repo.root.resolve("grit").resolve("fix-a")
+        val failed = copies.opened(work("fix-a")).left.map(_.message)
+        val stuck = Files.exists(dir.resolve("stuck").resolve("f"))
+        // Writable again, so the fixture's own clean-up can delete it.
+        val _ = dir.resolve("stuck").toFile.setWritable(true)
+        (failed, stuck, hasBranch(repo, repo.source, "grit/fix-a")) ==> (
+          Left(
+            s"Setting up the copy of ${repository.name} for fix-a failed, and the copy could not " +
+              s"be fully removed; its branch is kept: `sh -c '$script'` exited 3: nope"
+          ),
+          true,
+          true
+        )
+      }
+    }
+
     test(
       "a copy there that was never set up is set up at its next opened, keeping what it held, " +
         "and only once"
