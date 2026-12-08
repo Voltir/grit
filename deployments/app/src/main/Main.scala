@@ -22,7 +22,7 @@ import grit.dbos.engine.{Engine, Link, NotTaken, Unopened}
 import grit.host.checkout.Redaction
 import grit.host.git.{PushTarget, WorkingCopies}
 import grit.host.machine.LocalMachine
-import grit.kit.deployment.{Assembly, Deployment}
+import grit.kit.deployment.{Assembly, Deployment, Offered}
 import grit.kit.environment.{DotEnv, Exit, Secrets}
 import grit.kit.run.{Kit, Launch, LocalEdge, Pushing}
 import grit.kit.work.Work
@@ -313,6 +313,14 @@ object Main {
     val slackIn =
       if (slack) Some(exitOnLeft(SlackEdge.installedIn(env).left.map(_.message))) else None
     val (worksIn, reaches) = links(githubEdge, beside)
+    // The clones `grit work --in` runs in, each compiled and read as a run here is; nothing else
+    // this deployment runs works in a clone, so nothing else reads them.
+    val repositories =
+      if (working.exists(_.in.nonEmpty))
+        exitOnLeft(
+          Deploying.clones(env, compile, scoutServer.map(_ => Offered.ReferenceSources))
+        )
+      else Vector.empty
     val deployment =
       exitOnLeft(
         Deploying.deployment(
@@ -325,7 +333,8 @@ object Main {
           reaches,
           // `grit work` says one task, with no conversation to recall or person to explain grit
           // to: its turn is briefed for it (ADR 0056).
-          if (working.nonEmpty) TurnRecipe.Tasked else TurnRecipe.Shipped
+          if (working.nonEmpty) TurnRecipe.Tasked else TurnRecipe.Shipped,
+          repositories
         )
       )
     val secrets = exitOnLeft(Secrets.of(env, deployment).left.map(_.message))

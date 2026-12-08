@@ -5,6 +5,7 @@ import grit.assembly.linear.LinearAssembler
 import grit.assembly.retrieval.RetrievalAssembler
 import grit.core.edge.{ServedEdge, Variable}
 import grit.core.files.{FileArea, Formats}
+import grit.core.host.Argv
 import grit.core.identity.{Identities, Vouching}
 import grit.core.model.Policy
 import grit.core.persona.Persona
@@ -14,9 +15,11 @@ import grit.core.speech.Speaking
 import grit.core.visibility.{Cap, Cleared, Compartments, Integrity, Party}
 import grit.formats.choice.Defaults
 import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer, RepositoryClone}
+import grit.mcp.github.GitHubRepository
 import grit.models.{JevConfig, OpenRouterConfig, Seed}
 import grit.slack.edge.SlackAccounts
 import grit.slack.event.TeamId
+import grit.tools.SourceTools
 
 import RunChoices.*
 import PluginChoices.*
@@ -66,6 +69,57 @@ private[main] object Deploying {
     * compiler read of that conversation's own checkout. It declares the clones `repositories`.
     * The first variable malformed, or the deployment refused, is the failure.
     */
+  /** The clones `env` declares ([[RepositoriesEnv.declared]]), each a directory on this machine,
+    * its working copies made where [[RepositoriesEnv.copies]] says, its commits compiled first
+    * with `compile` and its sources read as `sources` names, and its runs pushed to the GitHub
+    * repository [[RepositoriesEnv.remotes]] names for it, with the token
+    * [[RepositoriesEnv.RemoteTokenVar]] holds; none when [[RepositoriesEnv.RepositoriesVar]] is
+    * unset. Why not: as those refuse, a clone that is no directory, or a remote that is not
+    * `owner/repo`.
+    */
+  private[main] def clones(
+      env: Map[String, String],
+      compile: Option[Argv],
+      sources: Option[SourceTools]
+  ): Either[String, Vector[RepositoryClone]] =
+    RepositoriesEnv.declared(env).flatMap { declared =>
+      if (declared.isEmpty) Right(Vector.empty)
+      else
+        for {
+          named <- RepositoriesEnv.remotes(env, declared)
+          copies <- RepositoriesEnv.copies(env)
+          made <- declared.foldLeft[Either[String, Vector[RepositoryClone]]](Right(Vector.empty)) {
+            case (kept, (repository, at)) =>
+              for {
+                made <- kept
+                _ <- Either.cond(
+                  java.nio.file.Files.isDirectory(at),
+                  (),
+                  s"${RepositoriesEnv.RepositoriesVar} names $at as a clone, which is no " +
+                    "directory here"
+                )
+                remote <- named.get(repository) match {
+                  case None => Right(None)
+                  case Some(full) =>
+                    GitHubRepository
+                      .declared(full, grit.core.secret.Variable(RepositoriesEnv.RemoteTokenVar))
+                      .map(Some(_))
+                      .left
+                      .map(why => s"${RepositoriesEnv.RemoteRepositoriesVar}: $why")
+                }
+              } yield made :+ RepositoryClone(
+                repository,
+                at,
+                copies,
+                compile,
+                sources,
+                None,
+                remote
+              )
+          }
+        } yield made
+    }
+
   private[main] def deployment(
       env: Map[String, String],
       offered: Offered,
