@@ -156,7 +156,7 @@ object GitHubRepositoryTests extends TestSuite {
       ) ==> (Right("https://github.com/acme/app.git"), true, true, true, true)
     }
     test(
-      "a declared repository is at its lowercased place under github, opened with the secret given; a name of other than plain segments is refused"
+      "a declared repository is at its lowercased place under github, opened with the secret given, a token of other than visible ASCII refused"
     ) {
       val token = Variable("GRIT_REMOTE_REPOSITORY_TOKEN")
       val declared = GitHubRepository.declared("Acme/App", token)
@@ -167,18 +167,23 @@ object GitHubRepositoryTests extends TestSuite {
             case Left(why) => Left(why)
           }
         )
-      (
-        declared.map(d => (d.named, d.place, d.token)),
-        opened("ghs_x"),
-        opened("ghs x").left.map(_.contains("GRIT_REMOTE_REPOSITORY_TOKEN")),
-        GitHubRepository.declared("acme/..", token).isLeft,
-        GitHubRepository.declared("ac me/app", token).isLeft,
-        GitHubRepository.declared("acme/app/x", token).isLeft
-      ) ==> (
+      (declared.map(d => (d.named, d.place, d.token)), opened("ghs_x"), opened("ghs x")) ==> (
         Right(("Acme/App", Place.under(Namespace.Service, Vector("github", "acme", "app")), token)),
         Right("https://github.com/Acme/App.git"),
-        Left(true),
-        true,
+        Left(
+          "GRIT_REMOTE_REPOSITORY_TOKEN: it holds a character that is not visible ASCII " +
+            "(a space or a line break?)"
+        )
+      )
+    }
+    test("a repository declared by a name of other than two plain segments is refused") {
+      val token = Variable("GRIT_REMOTE_REPOSITORY_TOKEN")
+      def refused(name: String) = GitHubRepository.declared(name, token).map(_.named)
+      (refused("ac me/app"), refused("acme/..").isLeft, refused("acme/app/x").isLeft) ==> (
+        Left(
+          "a repository is {owner}/{name}, each of ASCII letters, digits, '.', '_' or '-': " +
+            "not 'ac me/app'"
+        ),
         true,
         true
       )
