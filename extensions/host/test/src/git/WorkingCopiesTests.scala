@@ -3,10 +3,11 @@ package grit.host.git
 import java.nio.file.{Files, Path}
 import java.time.Instant
 
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.SetClock
-import grit.core.host.{HostError, Shutdown}
+import grit.core.host.{Argv, HostError, SetUp, Shutdown}
 import grit.host.git.GitFixture.*
 
 import utest.*
@@ -191,6 +192,23 @@ object WorkingCopiesTests extends TestSuite {
   /** What the shutdowns given `record` said of the copies they ran in, in order. */
   private def recorded(record: Path): Vector[String] =
     if (Files.exists(record)) Files.readAllLines(record).asScala.toVector else Vector.empty
+
+  /** Copies of `repo`'s clone, each set up by `script` run by `sh -c`, within a minute. */
+  private def settingUp(repo: Repo^, script: String): WorkingCopies^ = {
+    val setUp = Argv
+      .of("sh", "-c", script)
+      .flatMap(SetUp.of(_, 1.minute))
+      .fold(why => throw new java.lang.AssertionError(why), identity)
+    new WorkingCopies(
+      repository,
+      repo.source,
+      repo.root,
+      repo.processes,
+      repo.inCopies,
+      new SetClock(start),
+      setUp = Some(setUp)
+    )
+  }
 
   /** A file path no copy holds, which a shutdown may append to. */
   private def recordingTo(): Path = Files.createTempFile("grit-shutdown", ".txt")
@@ -1179,6 +1197,102 @@ object WorkingCopiesTests extends TestSuite {
           "grit/fix-a",
           Right(first),
           true
+        )
+      }
+    }
+
+    test("a copy made is set up before it is given, once: the next opened sets up nothing") {
+      inRepository { repo =>
+        val record = recordingTo()
+        val copies = settingUp(repo, s"basename \"$$(pwd -P)\" >> $record; touch ready.txt")
+        val first = made(copies, "fix-a")
+        val readied = Files.exists(first.resolve("ready.txt"))
+        (readied, copies.opened(work("fix-a")), recorded(record)) ==>
+          (true, Right(first), Vector("fix-a"))
+      }
+    }
+
+    test(
+      "a set-up that fails leaves no copy, keeps its branch and says why; the next opened makes " +
+        "the copy again and sets it up"
+    ) {
+      inRepository { repo =>
+        val flag = Files.createTempDirectory("grit-set-up").resolve("go")
+        val copies =
+          settingUp(repo, s"if [ -e $flag ]; then touch ready.txt; else echo nope; exit 3; fi")
+        val dir = repo.root.resolve("grit").resolve("fix-a")
+        val failed = copies.opened(work("fix-a")).left.map(_.message)
+        val after = (Files.exists(dir), hasBranch(repo, repo.source, "grit/fix-a"))
+        Files.writeString(flag, "")
+        val again = copies.opened(work("fix-a"))
+        (
+          failed.left.map(
+            _.startsWith(
+              s"Setting up the copy of ${repository.name} for fix-a failed, so the copy was " +
+                "removed and its branch kept: `sh -c "
+            )
+          ),
+          failed.left.map(_.endsWith(" exited 3: nope")),
+          after,
+          again,
+          Files.exists(dir.resolve("ready.txt"))
+        ) ==> (Left(true), Left(true), (false, true), Right(dir), true)
+      }
+    }
+
+    test(
+      "a copy there that was never set up is set up at its next opened, keeping what it held, " +
+        "and only once"
+    ) {
+      inRepository { repo =>
+        val record = recordingTo()
+        // Made where no set-up is declared: as a copy whose set-up a killed process never finished.
+        val unready = made(over(repo, new SetClock(start)), "fix-a")
+        Files.writeString(unready.resolve("note.txt"), "kept")
+        val copies = settingUp(repo, s"basename \"$$(pwd -P)\" >> $record")
+        val opened = copies.opened(work("fix-a"))
+        val again = copies.opened(work("fix-a"))
+        (opened, again, recorded(record), Files.readString(unready.resolve("note.txt"))) ==>
+          (Right(unready), Right(unready), Vector("fix-a"), "kept")
+      }
+    }
+
+    test(
+      "two opens of one run set it up once, the second given the copy only when its set-up is " +
+        "done; another run's open does not wait on it"
+    ) {
+      inRepository { repo =>
+        val record = recordingTo()
+        val go = Files.createTempDirectory("grit-set-up").resolve("go")
+        val copies = settingUp(
+          repo,
+          "name=$(basename \"$(pwd -P)\"); " +
+            s"if [ \"$$name\" = fix-a ]; then while [ ! -e $go ]; do sleep 0.02; done; fi; " +
+            s"echo $$name >> $record; touch ready.txt"
+        )
+        val dir = repo.root.resolve("grit").resolve("fix-a")
+        val firstOpen = new java.util.concurrent.atomic.AtomicReference[Any]()
+        val secondOpen = new java.util.concurrent.atomic.AtomicReference[Any]()
+        // Each thread is joined before `copies`' scope ends, so neither outlives what it uses.
+        val first = new Thread(() => firstOpen.set(copies.opened(work("fix-a"))))
+        val second = new Thread(() => {
+          val at = copies.opened(work("fix-a"))
+          secondOpen.set((at, Files.exists(dir.resolve("ready.txt"))))
+        })
+        first.start()
+        var waited = 0
+        while (!Files.exists(dir.resolve(".git")) && waited < 500) { Thread.sleep(10); waited += 1 }
+        second.start()
+        val other = copies.opened(work("fix-b"))
+        Thread.sleep(200)
+        Files.writeString(go, "")
+        first.join(10000)
+        second.join(10000)
+        (other.isRight, firstOpen.get, secondOpen.get, recorded(record).sorted) ==> (
+          true,
+          Right(dir),
+          (Right(dir), true),
+          Vector("fix-a", "fix-b")
         )
       }
     }

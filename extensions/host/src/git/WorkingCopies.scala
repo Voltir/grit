@@ -4,8 +4,8 @@ import java.net.URI
 import java.nio.channels.FileChannel
 import java.nio.file.attribute.FileTime
 import java.nio.file.{Files, Path, StandardOpenOption}
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.annotation.tailrec
 import scala.concurrent.duration.FiniteDuration
@@ -22,6 +22,7 @@ import grit.core.host.{
   RelPath,
   RemoteRepository,
   RepositoryInstructions,
+  SetUp,
   Shutdown,
   Started,
   Workspace
@@ -36,7 +37,8 @@ import grit.host.checkout.LocalTree
   * through `inCopies`, rooted where the copies are: run in the copy before grit removes it or a
   * hold on it ends, once a turn's `branch_state` has read it, and, at a sweep, for one unused
   * past [[Abandoned]] that it keeps and no process holds, a failure said through `note` and
-  * nothing else changed.
+  * nothing else changed; each copy readied by `setUp` through `inCopies` before it is given
+  * ([[opened]]).
   *
   * Its first call sweeps, and so does its first after [[SweepEvery]] since: every copy unused for
   * [[Unused]] that is neither held nor holding changes never committed is removed, its branch kept,
@@ -67,7 +69,8 @@ final class WorkingCopies(
     branches: Option[Branches^] = None,
     note: String -> Unit = _ => (),
     leftovers: WorkingCopies.Leftovers = WorkingCopies.Leftovers.Kept,
-    shutdown: Option[Shutdown] = None
+    shutdown: Option[Shutdown] = None,
+    setUp: Option[SetUp] = None
 ) extends caps.SharedCapability {
   import WorkingCopies.*
 
@@ -82,21 +85,125 @@ final class WorkingCopies(
     * never committed is removed first, its branch kept; [[HostError.NoCopyFree]] when there is
     * none. `Failed`, no copy or branch made, when a new branch is wanted and the clone has no
     * origin, it cannot be fetched, or its default branch cannot be read: never cut from HEAD.
+    *
+    * With `setUp`, a copy is given only once it has passed ([[SetUp.ran]] through `inCopies`):
+    * one made now is set up first, and so is one there that never passed (its process killed
+    * mid-way, or made before a set-up was declared). Another open of the same run in this process
+    * waits for that set-up rather than running its own, and other runs' opens do not wait on it;
+    * another process's [[held]] is refused while it runs, but its bare `opened` is not made to
+    * wait. When it fails, `Failed` says why: a copy made now has its builds stopped and is
+    * removed, its branch kept; one that was there is kept as it was. Either is set up again at
+    * its next open.
     */
-  def opened(work: WorkName): Either[HostError, Path] = Made.synchronized {
-    sweep()
-    val dir = dirOf(WorkName.value(work))
+  def opened(work: WorkName): Either[HostError, Path] = {
+    val name = WorkName.value(work)
+    val dir = dirOf(name)
     val lock = lockOf(dir)
-    if (isCopy(dir) && Files.exists(lock)) used(dir)
-    else
-      for {
-        _ <- cleared(dir)
-        _ <- bounded(WorkName.value(work))
-        _ <- locked(lock)
-        _ <- made(work, dir)
-        at <- used(dir)
-      } yield at
+    val opening = Made.synchronized {
+      sweep()
+      Option(Pending.get(dir)) match {
+        case Some(latch) => Opening.Waiting(latch)
+        case None if isCopy(dir) && Files.exists(lock) =>
+          setUp match {
+            case None => Opening.Ready(used(dir))
+            case Some(s) =>
+              marker(dir) match {
+                case Left(why) => Opening.Ready(Left(why))
+                case Right(m) if Files.exists(m) => Opening.Ready(used(dir))
+                case Right(_) => pending(dir, lock, s, fresh = false)
+              }
+          }
+        case None =>
+          val making = for {
+            _ <- cleared(dir)
+            _ <- bounded(name)
+            _ <- locked(lock)
+            _ <- made(work, dir)
+          } yield ()
+          (making, setUp) match {
+            case (Left(why), _) => Opening.Ready(Left(why))
+            case (Right(()), None) => Opening.Ready(used(dir))
+            case (Right(()), Some(s)) => pending(dir, lock, s, fresh = true)
+          }
+      }
+    }
+    opening match {
+      case Opening.Ready(at) => at
+      case Opening.Waiting(latch) =>
+        latch.await()
+        opened(work)
+      case Opening.SettingUp(s, latch, fresh) => settled(name, dir, lock, s, latch, fresh)
+    }
   }
+
+  /** `dir`'s copy entered as being set up by `setUp`, held while it is: under [[Made]]. */
+  private def pending(dir: Path, lock: Path, setUp: SetUp, fresh: Boolean): Opening =
+    hold(lock) match {
+      case Left(why) => Opening.Ready(Left(why))
+      case Right(()) =>
+        val latch = new CountDownLatch(1)
+        val _ = Pending.put(dir, latch)
+        Opening.SettingUp(setUp, latch, fresh)
+    }
+
+  /** `name`'s copy at `dir` set up by `setUp`, outside [[Made]], and marked set up when it
+    * passes; when it fails, removed when `fresh` (made by this open), else kept as it was. Its
+    * entry in [[Pending]] and its hold end either way, and `latch` is let go.
+    */
+  private def settled(
+      name: String,
+      dir: Path,
+      lock: Path,
+      setUp: SetUp,
+      latch: CountDownLatch,
+      fresh: Boolean
+  ): Either[HostError, Path] =
+    try {
+      val readied = for {
+        at <- RelPath
+          .of(s"${repository.name}/$name")
+          .left
+          .map(e => HostError.Failed(s"`${repository.name}/$name` is no copy's path: $e"))
+        _ <- SetUp.ran(setUp, inCopies, at)
+        m <- marker(dir)
+        _ <- attempt(Files.writeString(m, ""))
+      } yield ()
+      Made.synchronized {
+        readied match {
+          case Right(()) => used(dir)
+          case Left(why) if fresh =>
+            stoppedIn(name)
+            val _ = LocalTree.removed(dir)
+            pruned()
+            Left(
+              HostError.Failed(
+                s"Setting up the copy of ${repository.name} for $name failed, so the copy was " +
+                  s"removed and its branch kept: ${why.message}"
+              )
+            )
+          case Left(why) =>
+            Left(
+              HostError.Failed(
+                s"Setting up the copy of ${repository.name} for $name failed, so it is kept as " +
+                  s"it was and set up again at its next open: ${why.message}"
+              )
+            )
+        }
+      }
+    } finally
+      Made.synchronized {
+        val _ = Pending.remove(dir)
+        latch.countDown()
+        release(lock, dir)
+      }
+
+  /** Where `dir`'s copy is marked as set up: a file in the clone's records of that worktree,
+    * which git deletes with them, outside the copy's tree.
+    */
+  private def marker(dir: Path): Either[HostError, Path] =
+    git(dir, "rev-parse", "--absolute-git-dir").map(r =>
+      Path.of(r.output.text.trim).resolve(SetUpMarker)
+    )
 
   /** `body` given `work`'s copy, as [[opened]] gives it, held while it runs: neither the bound
     * nor a sweep removes a held copy. The path outlives the hold; the copy may not. `Failed`
@@ -996,6 +1103,23 @@ object WorkingCopies {
 
   /** What this process's copies are made, held and removed under, one at a time. */
   private object Made
+
+  /** What an open came to under [[Made]]: the copy, or why not; another open's set-up of it to
+    * wait on; or its set-up to run.
+    */
+  private enum Opening {
+    case Ready(at: Either[HostError, Path])
+    case Waiting(latch: CountDownLatch)
+    case SettingUp(setUp: SetUp, latch: CountDownLatch, fresh: Boolean)
+  }
+
+  /** The copies being set up in this process, by directory, each with what its waiters wait on:
+    * touched only under [[Made]].
+    */
+  private val Pending = new java.util.HashMap[Path, CountDownLatch]()
+
+  /** The file, in a worktree's records in the clone, that says its copy passed its set-up. */
+  private val SetUpMarker = "grit-set-up"
 
   /** A lock this process holds, and how many holds are open on it. */
   private final case class Holding(channel: FileChannel, depth: Int)

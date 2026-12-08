@@ -123,7 +123,7 @@ object LocalEdge {
     * by `redaction`, their leftovers as `leftovers` says, deleting done branches on their
     * remote with `branches` when given, saying what a sweep removes to `note`, and, when the
     * clone declares one, its shutdown run in each copy through the environment's own processes
-    * rooted where the copies are.
+    * rooted where the copies are, and its set-up run in each copy made, the same way.
     */
   def copies(
       clone: RepositoryClone,
@@ -143,7 +143,8 @@ object LocalEdge {
       branches,
       note,
       leftovers,
-      clone.shutdown
+      clone.shutdown,
+      clone.setUp
     )
 
   /** The edge that serves `hosted`'s repository at its place, named [[Deployment.edgeOf]] it:
