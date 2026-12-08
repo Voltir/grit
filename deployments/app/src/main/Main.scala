@@ -191,8 +191,8 @@ import Backfills.*
   *     awaits the turns it started, so a `grit work` restarted mid-turn resumes where it stopped,
   *     running no check a later turn already followed. It exits 0 when the task ended with a
   *     reply (and its check passed), 1 when a turn left no reply or its check failed for good or
-  *     could not run or the kit refused it (the file unread or blank among its refusals), 2 when
-  *     a setting it reads first is refused. A command the turn left
+  *     could not run, 2 when it was refused before its text was said (the file unread or blank
+  *     among those refusals, [[Work.Stopped.Refused]]). A command the turn left
   *     running, or a check, ends with it; a signal leaves either to the next start's sweep in
   *     the directory. With `--dry`, nothing is said and no model is called: it prints the turn's
   *     first model call as a dry rehearsal shows it ([[Work.shown]]), every part whole, over the
@@ -466,7 +466,11 @@ object Main {
                 println
               )
             }
-          ).swap.toOption
+          ) match {
+            case Left(Work.Stopped.Refused(why)) => exitOnLeft.refuse(why)
+            case Left(Work.Stopped.Failed(why)) => Some(why)
+            case Right(()) => None
+          }
         }
       else if (tui) {
         // The lock first, before anything paints (ADR 0015): held, this grit is the engine;

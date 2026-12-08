@@ -320,17 +320,30 @@ object Work {
       .filterOrElse(_.trim.nonEmpty, s"$program work was given $file, which is empty")
 
   /** `step` run on the console `opener` opens, which is closed after it returns or throws; why
-    * not, when it cannot be opened, or as `step` says.
+    * not, when it cannot be opened.
     */
-  def opened(
-      opener: Console.Opener^
-  )(step: Console^ => Either[String, Unit]): Either[String, Unit] =
+  def opened[A](opener: Console.Opener^)(step: Console^ => A): Either[String, A] =
     opener.open() match {
       case Left(why) => Left(why)
       case Right(console) =>
-        try step(console)
+        try Right(step(console))
         finally console.close()
     }
+
+  /** Why a work run ended short of a task that ended well, for a person in [[message]]. */
+  enum Stopped extends caps.Pure {
+
+    /** Refused before its text was said: nothing was said. */
+    case Refused(why: String)
+
+    /** Its text was said, and the task did not end well. */
+    case Failed(why: String)
+
+    def message: String = this match {
+      case Refused(why) => why
+      case Failed(why) => why
+    }
+  }
 
   /** Where a work run's text is said and its check runs. */
   private[kit] enum Where {
@@ -416,12 +429,13 @@ object Work {
     * run after each that answers. The run goes on in `here`'s directory, or with `asked.in` as a
     * run of work in that repository's clone (from `under.deployment.repositories`), in its own
     * working copy, held while it runs and removed once its pull request is open or merged. Its
-    * branch is pushed and offered on the clone's `remote` when the clone declares one. Why not,
-    * and then nothing is said: the file unread or blank ([[text]]); dry while a model key is set
+    * branch is pushed and offered on the clone's `remote` when the clone declares one.
+    * [[Stopped.Refused]]: the file unread or blank ([[text]]); dry while a model key is set
     * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, or its
-    * remote's token unset or refused; the database unreachable; `under.admit` refuses, or, for a
-    * run `--in`, another process runs the engine (a lock taken here is held until the process
-    * ends); the copy cannot be held; or as [[shown]] and [[said]] say.
+    * remote's token unset or refused; a tool `here` offers that cannot be served; the database
+    * unreachable; `under.admit` refuses, or, for a run `--in`, another process runs the engine (a
+    * lock taken here is held until the process ends); the copy cannot be held; or, dry, as
+    * [[shown]] refuses. [[Stopped.Failed]]: as [[said]] fails.
     */
   def run(
       asked: Asked,
@@ -432,10 +446,14 @@ object Work {
       clock: Clock^,
       fresh: Fresh^,
       print: String -> Unit
-  ): Either[String, Unit] =
+  ): Either[Stopped, Unit] =
     for {
-      _ <- if (asked.dry && under.secrets.keys.nonEmpty) Left(keyed(under.program)) else Right(())
-      text <- text(under.program, asked.file)
+      _ <- Either.cond(
+        !(asked.dry && under.secrets.keys.nonEmpty),
+        (),
+        Stopped.Refused(keyed(under.program))
+      )
+      text <- text(under.program, asked.file).left.map(Stopped.Refused(_))
       ran <- placed(asked.in, text, under, here, clock, print) { (where, copies, pushing, at) =>
         LocalEdge
           .serving(
@@ -465,8 +483,10 @@ object Work {
               print
             )
           }
+          .left
+          .map(Stopped.Refused(_))
           .flatten
-      }.flatten
+      }.left.map(Stopped.Refused(_)).flatten
     } yield ran
 
   /** `use` given where a run of `text` goes on, as `in` asks, and what that place adds to it: at
@@ -604,11 +624,11 @@ object Work {
     * goes and once answered, once `admit` allows who runs the engine: dry, the first model call
     * `text` said would make, shown ([[shown]]) and nothing said; otherwise `text` said and its
     * turns awaited, up to `cap` ([[said]]), `asked.check` run among runs where `where` says
-    * ([[checked]]); a run in a working copy holds it while it runs. Why not, and then nothing is
-    * said: the database cannot be reached, `admit` refuses (the console is never opened, and an
-    * engine lock taken here is held until the process ends), the copy cannot be held (as
-    * [[HostError.message]] says, [[HostError.NoCopyFree]] among them), or as [[shown]] and
-    * [[said]] say.
+    * ([[checked]]); a run in a working copy holds it while it runs. [[Stopped.Refused]]: the
+    * database cannot be reached, `admit` refuses (the console is never opened, and an engine lock
+    * taken here is held until the process ends), the copy cannot be held (as
+    * [[HostError.message]] says, [[HostError.NoCopyFree]] among them), or, dry, as [[shown]]
+    * refuses. [[Stopped.Failed]]: as [[said]] fails.
     */
   private def served(
       asked: Asked,
@@ -621,7 +641,7 @@ object Work {
       clock: Clock^,
       fresh: Fresh^,
       print: String -> Unit
-  ): Either[String, Unit] = {
+  ): Either[Stopped, Unit] = {
     // The same composition either way: only the last step differs.
     val origin = where.saidAt
     def saidIn(
@@ -634,26 +654,32 @@ object Work {
       try said(console, origin, text, cap, asked.check, checks, git, stands, print)
       finally checks.close()
     }
-    val step: Console^ ->{where, clock, fresh} Either[String, Unit] = console =>
+    val step: Console^ ->{where, clock, fresh} Either[Stopped, Unit] = console =>
       if (asked.dry)
-        shown(under.secrets.database, under.deployment, origin, text, clock, print)
+        shown(under.secrets.database, under.deployment, origin, text, clock, print).left
+          .map(Stopped.Refused(_))
       else
-        where.within(saidIn(console, _, _)).left.map(_.message).flatten.map { offered =>
-          // Its pull request open or merged, the run's copy is done with; its branch stays.
-          (where, offered) match {
-            case (Where.Copy(copies, work, _), Some(_)) =>
-              copies.removed(work) match {
-                case WorkingCopies.Removed.Gone => ()
-                case WorkingCopies.Removed.Uncommitted(at) =>
-                  print(
-                    s"[main] its working copy holds changes never committed, so it is kept: $at"
-                  )
-                case WorkingCopies.Removed.Held(at) =>
-                  print(s"[main] another process holds its working copy, so it is kept: $at")
-              }
-            case _ => ()
+        where
+          .within(saidIn(console, _, _).left.map(Stopped.Failed(_)))
+          .left
+          .map(held => Stopped.Refused(held.message))
+          .flatten
+          .map { offered =>
+            // Its pull request open or merged, the run's copy is done with; its branch stays.
+            (where, offered) match {
+              case (Where.Copy(copies, work, _), Some(_)) =>
+                copies.removed(work) match {
+                  case WorkingCopies.Removed.Gone => ()
+                  case WorkingCopies.Removed.Uncommitted(at) =>
+                    print(
+                      s"[main] its working copy holds changes never committed, so it is kept: $at"
+                    )
+                  case WorkingCopies.Removed.Held(at) =>
+                    print(s"[main] another process holds its working copy, so it is kept: $at")
+                }
+              case _ => ()
+            }
           }
-        }
     Kit.console(
       under.deployment,
       under.secrets,
@@ -662,9 +688,13 @@ object Work {
       here,
       announced = true
     ) match {
-      case Left(refused) => Left(refused.message)
+      case Left(refused) => Left(Stopped.Refused(refused.message))
       case Right(opener) =>
-        admit(opener.runner).flatMap(_ => opened(opener)(step))
+        admit(opener.runner)
+          .flatMap(_ => opened(opener)(step))
+          .left
+          .map(Stopped.Refused(_))
+          .flatten
     }
   }
 

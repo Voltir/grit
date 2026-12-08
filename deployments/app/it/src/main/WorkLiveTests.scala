@@ -119,7 +119,7 @@ object WorkLiveTests extends TestSuite {
           announced = true
         ) match {
           case Left(refused) => Left(refused.message)
-          case Right(opener) => Work.opened(opener)(step)
+          case Right(opener) => Work.opened(opener)(step).flatten
         }
       }
     )
@@ -131,7 +131,7 @@ object WorkLiveTests extends TestSuite {
     */
   private def admitRefused(
       dry: Boolean
-  ): (Either[String, Unit], Option[Either[String, Unit]], Vector[String], Option[Boolean]) =
+  ): (Either[String, Unit], Option[Either[Work.Stopped, Unit]], Vector[String], Option[Boolean]) =
     checkout { root =>
       val config = TestPostgres.freshDatabase(if (dry) "work_admit_dry" else "work_admit")
       val deployment = deployed(root)
@@ -158,7 +158,7 @@ object WorkLiveTests extends TestSuite {
       )
       val asked = Work.Asked(root.resolve("task.md"), dry, None, None)
       val _ = Files.writeString(asked.file, "say hello")
-      var ran: Option[Either[String, Unit]] = None
+      var ran: Option[Either[Work.Stopped, Unit]] = None
       var begun: Option[Boolean] = None
       val held = working(root, config, deployment) { console =>
         ran = Some(
@@ -384,12 +384,22 @@ object WorkLiveTests extends TestSuite {
 
     test("a run admit refuses says nothing and starts no turn") {
       admitRefused(dry = false) ==>
-        (Right(()), Some(Left("refused elsewhere")), Vector.empty, Some(false))
+        (
+          Right(()),
+          Some(Left(Work.Stopped.Refused("refused elsewhere"))),
+          Vector.empty,
+          Some(false)
+        )
     }
 
     test("a dry run admit refuses shows nothing") {
       admitRefused(dry = true) ==>
-        (Right(()), Some(Left("refused elsewhere")), Vector.empty, Some(false))
+        (
+          Right(()),
+          Some(Left(Work.Stopped.Refused("refused elsewhere"))),
+          Vector.empty,
+          Some(false)
+        )
     }
 
     test("a dry run's first call carries scout's declared guidance in its system prompt") {
@@ -501,7 +511,10 @@ object WorkLiveTests extends TestSuite {
         GitFixture.inRepository { repo =>
           val (ran, printed, remote) = pushed(root, repo, "work_not_offered", offerFirst = false)
           (
-            ran.left.map(_.replaceFirst("^\\S+:", "")),
+            ran.left.map {
+              case Work.Stopped.Failed(why) => Work.Stopped.Failed(why.replaceFirst("^\\S+:", ""))
+              case refused => refused
+            },
             printed.exists(
               _.endsWith(
                 "the check passed, but its branch is not pushed; going on in a fresh turn (turn 2 " +
@@ -512,8 +525,10 @@ object WorkLiveTests extends TestSuite {
             Files.exists(repo.root.resolve("grit").resolve("w1"))
           ) ==> (
             Left(
-              " the check passed, but its branch is not pushed again after grit went on to ask " +
-                "for it; stopping, since another turn is unlikely to change it"
+              Work.Stopped.Failed(
+                " the check passed, but its branch is not pushed again after grit went on to ask " +
+                  "for it; stopping, since another turn is unlikely to change it"
+              )
             ),
             true,
             0,
@@ -534,7 +549,7 @@ object WorkLiveTests extends TestSuite {
       repo: GitFixture.Repo^,
       database: String,
       offerFirst: Boolean
-  ): (Either[String, Unit], Vector[String], GitFixture.FakeRemoteRepository) = {
+  ): (Either[Work.Stopped, Unit], Vector[String], GitFixture.FakeRemoteRepository) = {
     val config = TestPostgres.freshDatabase(database)
     val clock = Clock.system()
     val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)

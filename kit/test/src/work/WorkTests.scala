@@ -554,7 +554,12 @@ object WorkTests extends TestSuite {
       inRun(Vector(clone(GitFixture.repository, Path.of("/nowhere"), None))) { (run, printed) =>
         val other = Repository.of("other").fold(sys.error, identity)
         (run(Some(Work.InRepository(other, None))), printed()) ==> (
-          Left("acme work --in other: the deployment declares no clone of other, only of grit"),
+          Left(
+            Work.Stopped
+              .Refused(
+                "acme work --in other: the deployment declares no clone of other, only of grit"
+              )
+          ),
           Vector()
         )
       }
@@ -569,12 +574,36 @@ object WorkTests extends TestSuite {
       ) { (run, printed) =>
         (run(Some(Work.InRepository(GitFixture.repository, None))), printed()) ==> (
           Left(
-            "acme work --in grit: its clone is on the machine box, and work --in runs only in a " +
-              "clone on the engine's machine, local"
+            Work.Stopped.Refused(
+              "acme work --in grit: its clone is on the machine box, and work --in runs only in a " +
+                "clone on the engine's machine, local"
+            )
           ),
           Vector()
         )
       }
+    }
+
+    test("a blank file is refused before its text is said, and nothing is printed") {
+      val deployment = Deployments.of().fold(r => sys.error(r.message), identity)
+      val dir = Files.createTempDirectory("work-blank")
+      try {
+        val file = Files.writeString(dir.resolve("task.md"), "  \n")
+        val printed = scala.collection.mutable.ArrayBuffer.empty[String]
+        (
+          Work.run(
+            Work.Asked(file, dry = false, None, None),
+            Work.DefaultTurns,
+            supplied(deployment, Map.empty),
+            here(dir),
+            None,
+            Clock.system(),
+            Fresh.random(),
+            line => { printed += line; () }
+          ),
+          printed.toVector
+        ) ==> (Left(Work.Stopped.Refused(s"acme work was given $file, which is empty")), Vector())
+      } finally removed(dir)
     }
 
     test("work --in a clone whose remote's token is unset is refused, naming the remote") {
@@ -723,7 +752,9 @@ object WorkTests extends TestSuite {
       clones: Vector[RepositoryClone],
       holding: Vector[(Repository, MachineName)] = Vector.empty,
       runs: Map[MachineName, Int] = Map.empty
-  )(body: (Option[Work.InRepository] => Either[String, Unit], () => Vector[String]) => A): A = {
+  )(
+      body: (Option[Work.InRepository] => Either[Work.Stopped, Unit], () => Vector[String]) => A
+  ): A = {
     val deployment = Deployments
       .of(repositories = clones, holding = holding, runs = runs)
       .fold(r => sys.error(r.message), identity)
