@@ -6,26 +6,24 @@ import grit.core.edge.{Console, Desks}
 import grit.core.host.Argv
 import grit.core.place.{Directory, Namespace, Place, Reaches, Service}
 import grit.host.checkout.{LocalProcesses, Redaction}
-import grit.host.git.WorkingCopies
 import grit.kit.deployment.Offered
-import grit.kit.run.{LocalEdge, Pushing}
+import grit.kit.run.LocalEdge
 import grit.mcp.client.{McpServer, McpTransport}
 import grit.mcp.edge.McpEdge
 import grit.mcp.scope.McpScope
+import grit.tools.SourceTools
 
 /** The edge the chat and `grit work` serve from their own process: the coding tools, and
   * scout's.
   */
 private[main] object ChatEdges {
 
-  /** `use` given the edge this process serves for `directory`: the coding tools `offered`
-    * names, run in `root` ([[LocalEdge.serving]]) and in each working copy of `copies` for its
-    * run, its branch offered as `pushing` does, each allowlisted `run` judged by a machine guard
-    * asking `guarding` under `clearances`, each commit compiled first with `compile` when given, with the instruction files around `root`, and scout's
-    * tools when `scout` declares its server, its program started now. Both are closed once `use`
-    * returns or throws, which ends any command the tools left running. Why not, before `use`
-    * runs: the coding tools' edge cannot be made, or scout's program cannot start or lists no
-    * tool.
+  /** `use` given the edge the chat serves for `directory`: the coding tools `offered` names, run
+    * in `root` ([[LocalEdge.serving]]), each allowlisted `run` judged by a machine guard asking
+    * `guarding` under `clearances`, each commit compiled first with `compile` when given, with
+    * the instruction files around `root`, and scout's tools as [[scouting]] serves them. Both are
+    * closed once `use` returns or throws, which ends any command the tools left running. Why not,
+    * before `use` runs: the coding tools' edge cannot be made, or as [[scouting]] refuses.
     */
   private[main] def serving[A](
       directory: Directory,
@@ -37,11 +35,8 @@ private[main] object ChatEdges {
       fresh: Fresh^,
       guarding: ClearedClassifier^,
       clearances: grit.core.visibility.Clearances,
-      compile: Option[Argv],
-      copies: Option[WorkingCopies^],
-      pushing: Option[Pushing^] = None
-  )(use: Console.Edge^ => A): Either[String, A] = {
-    val log = org.slf4j.LoggerFactory.getLogger("grit.edge")
+      compile: Option[Argv]
+  )(use: Console.Edge^ => A): Either[String, A] =
     LocalEdge
       .serving(
         directory,
@@ -49,44 +44,67 @@ private[main] object ChatEdges {
         redaction,
         clock,
         fresh,
-        copies,
-        pushing,
+        None,
+        None,
         guarding,
         clearances,
-        // A shell read of Scala names scout's tools only where scout serves them.
-        scout.map(_ => Offered.ReferenceSources),
+        sources(scout),
         compile,
-        log
+        org.slf4j.LoggerFactory.getLogger("grit.edge")
       ) { coding =>
-        scout match {
-          case None => Right(use(coding))
-          case Some(server) =>
-            ScoutAt match {
-              case Left(why) => Left(s"$ScoutVar: $why")
-              case Right(at) =>
-                // scout's program is started now, so a binary that cannot start refuses the start.
-                McpEdge.local(
-                  at,
-                  server,
-                  new LocalProcesses(root, sys.env, redaction),
-                  clock,
-                  Some(ScoutInstructions),
-                  line => log.info(line)
-                ) match {
-                  case Left(why) => Left(s"$ScoutVar: $why")
-                  case Right(local) =>
-                    try
-                      Right(use((desks: Desks^) => {
-                        coding.serve(desks)
-                        local.serve(desks)
-                      }))
-                    finally local.close()
-                }
-            }
+        scouting(root, scout, redaction, clock) { scouted =>
+          scouted match {
+            case None => use(coding)
+            case Some(local) =>
+              use((desks: Desks^) => {
+                coding.serve(desks)
+                local.serve(desks)
+              })
+          }
         }
       }
       .flatten
-  }
+
+  /** What a shell read of sources names where `scout` is served: scout's tools, only when it
+    * declares its server.
+    */
+  private[main] def sources(scout: Option[McpServer[McpTransport.Stdio]]): Option[SourceTools] =
+    scout.map(_ => Offered.ReferenceSources)
+
+  /** `use` given scout's tools when `scout` declares its server, its program started now in
+    * `root` with what it shows cleared by `redaction`, and closed once `use` returns or throws;
+    * `None` when it declares none. Why not, before `use` runs: scout's program cannot start or
+    * lists no tool.
+    */
+  private[main] def scouting[A](
+      root: java.nio.file.Path,
+      scout: Option[McpServer[McpTransport.Stdio]],
+      redaction: Redaction,
+      clock: Clock^
+  )(use: Option[Console.Edge^] => A): Either[String, A] =
+    scout match {
+      case None => Right(use(None))
+      case Some(server) =>
+        ScoutAt match {
+          case Left(why) => Left(s"$ScoutVar: $why")
+          case Right(at) =>
+            val log = org.slf4j.LoggerFactory.getLogger("grit.edge")
+            // scout's program is started now, so a binary that cannot start refuses the start.
+            McpEdge.local(
+              at,
+              server,
+              new LocalProcesses(root, sys.env, redaction),
+              clock,
+              Some(ScoutInstructions),
+              line => log.info(line)
+            ) match {
+              case Left(why) => Left(s"$ScoutVar: $why")
+              case Right(local) =>
+                try Right(use(Some(local)))
+                finally local.close()
+            }
+        }
+    }
 
   /** The variable naming the absolute path of a scout binary (`~` is not expanded); unset, the
     * chat serves no scout.

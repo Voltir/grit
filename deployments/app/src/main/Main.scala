@@ -2,7 +2,7 @@ package grit.app.main
 
 import scala.concurrent.duration.DurationLong
 
-import grit.app.config.{PrefsEnv, RepositoriesEnv}
+import grit.app.config.PrefsEnv
 import grit.assembly.estimate.CharEstimate
 import grit.chat.run.Chat
 import grit.chat.settings.Prefs
@@ -15,16 +15,15 @@ import grit.core.identity.Account
 import grit.core.inbox.InboxError
 import grit.core.message.Message
 import grit.core.model.ModelId
-import grit.core.place.{Directory, WorkName}
+import grit.core.place.Directory
 import grit.core.recipe.TurnRecipe
 import grit.core.store.Origin
 import grit.dbos.engine.{Engine, Link, NotTaken, Unopened}
 import grit.host.checkout.Redaction
-import grit.host.git.{PushTarget, WorkingCopies}
 import grit.host.machine.LocalMachine
-import grit.kit.deployment.{Assembly, Deployment, Offered}
+import grit.kit.deployment.{Assembly, Deployment}
 import grit.kit.environment.{DotEnv, Exit, Secrets}
-import grit.kit.run.{Kit, Launch, LocalEdge, Pushing}
+import grit.kit.run.{Kit, Launch}
 import grit.kit.work.Work
 import grit.mcp.client.KeyFiles
 import grit.models.{OpenRouterConfig, StubProvider}
@@ -198,19 +197,20 @@ import Backfills.*
   *     first model call as a dry rehearsal shows it ([[Work.shown]]), every part whole, over the
   *     same composition; it is refused while a model key is set, so it cannot spend. With
   *     `--in <repository>`, the text is said as a run of work in that repository
-  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else [[WorkName.named]] of
-  *     the text, so the same text said again resumes it. The repository is one
-  *     `GRIT_REPOSITORIES` declares (`name=path`, its clone on this machine; [[RepositoriesEnv]]),
-  *     and the run works in its own working copy of the clone, on the branch `grit/<run>` under
-  *     `GRIT_COPIES`, held while it runs; its check runs there. Its tools default to `allowlist`,
-  *     not `read`: the run is there to change its copy and commit, and nobody can approve a
-  *     call. It runs only on an engine this process starts, whose deployment believes the
-  *     repository's files at member ([[Clearances.caps]]). A repository not declared, or a
-  *     clone that is no directory, is refused before anything runs. When
-  *     `GRIT_REMOTE_REPOSITORIES` names a GitHub repository for it (`name=owner/repo`), the run
-  *     may offer its branch there as a pull request, pushed and opened with the token
-  *     `GRIT_REMOTE_REPOSITORY_TOKEN` holds, and a new branch is cut only when the clone's
-  *     origin is that repository ([[RemoteRepositories]]).
+  *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else
+  *     [[grit.core.place.WorkName.named]] of the text, so the same text said again resumes it.
+  *     The repository is one `GRIT_REPOSITORIES` declares (`name=path`, its clone on this
+  *     machine), the deployment's clone of it ([[Deploying.clones]]), and the run works in its
+  *     own working copy of the clone, on the branch `grit/<run>` under `GRIT_COPIES`, held while
+  *     it runs, compiled and read as a run here is; its check runs there. Its tools default to
+  *     `allowlist`, not `read`: the run is there to change its copy and commit, and nobody can
+  *     approve a call. It runs only on an engine this process starts, whose deployment believes
+  *     the repository's files at member ([[Clearances.caps]]). A clone that is no directory is
+  *     refused before anything runs, and a repository not declared as [[Work.runSupplied]]
+  *     refuses it. When `GRIT_REMOTE_REPOSITORIES` names a GitHub repository for it
+  *     (`name=owner/repo`), the run may offer its branch there as a pull request, pushed and
+  *     opened with the token `GRIT_REMOTE_REPOSITORY_TOKEN` holds, and a new branch is cut only
+  *     when the clone's origin is that repository.
   *   - **Other arguments: each is a message**, answered by one turn and printed. Repeat a
   *     message to watch a redelivery come back as the same turn; run again to watch
   *     finished turns replay without calling the model. Nothing here answers a gated call,
@@ -318,7 +318,7 @@ object Main {
     val repositories =
       if (working.exists(_.in.nonEmpty))
         exitOnLeft(
-          Deploying.clones(env, compile, scoutServer.map(_ => Offered.ReferenceSources))
+          Deploying.clones(env, compile, ChatEdges.sources(scoutServer))
         )
       else Vector.empty
     val deployment =
@@ -439,109 +439,33 @@ object Main {
           .toOption
       else if (working.nonEmpty)
         working.flatMap { asked =>
-          if (asked.dry && secrets.keys.nonEmpty) exitOnLeft(Left(Work.keyed(Program)))
-          val text = exitOnLeft(Work.text(Program, asked.file))
           val cap = exitOnLeft(Work.turns(env))
           // A command the turn left going, or a check, ends with the run; a signal leaves it to
-          // the next start's sweep in this directory, or in the run's working copy.
-          asked.in match {
-            case None =>
-              // grit work runs on whichever engine holds the database, this process's or
-              // another's.
-              val under =
-                Work.Under(
+          // the next start's sweep in this directory, or in the run's working copy. grit work
+          // runs on whichever engine holds the database, this process's or another's; `--in`,
+          // only on one it starts.
+          exitOnLeft(
+            ChatEdges.scouting(root, scoutServer, redaction, clock) { scout =>
+              Work.runSupplied(
+                asked,
+                cap,
+                Work.Supplied(
+                  Program,
                   deployment,
                   secrets,
-                  Work.Where.At(origin, root),
-                  sys.env,
+                  env,
                   redaction,
                   stubDelay.millis,
                   _ => Right(())
-                )
-              exitOnLeft(
-                ChatEdges
-                  .serving(
-                    directory,
-                    root,
-                    offered,
-                    scoutServer,
-                    redaction,
-                    clock,
-                    fresh,
-                    guarding,
-                    deployment.visibility.clearances,
-                    compile,
-                    None
-                  ) { here =>
-                    Work.run(asked, text, cap, under, here, clock, fresh, println)
-                  }
-              ).swap.toOption
-            case Some(in) =>
-              val declared = exitOnLeft(RepositoriesEnv.declared(env))
-              val cloned = exitOnLeft(RepositoriesEnv.clone(env, declared, in.repository))
-              val remote = exitOnLeft(RepositoriesEnv.remotes(env, declared)).get(in.repository)
-              val target: Option[PushTarget^] = remote match {
-                case Some(full) => Some(exitOnLeft(RemoteRepositories.target(env, full, clock)))
-                case None => None
-              }
-              val pushing: Option[Pushing^] = (remote, target) match {
-                case (Some(full), Some(t)) =>
-                  Some(
-                    exitOnLeft(
-                      RemoteRepositories.pushing(env, sys.env, full, cloned.at, t, redaction)
-                    )
-                  )
-                case _ => None
-              }
-              val copies: WorkingCopies^ = LocalEdge.copies(
-                cloned,
-                redaction,
+                ),
+                Work.Here(directory, session, offered, compile, ChatEdges.sources(scoutServer)),
+                scout,
                 clock,
-                pushing match {
-                  case Some(p) => Some(p.branches)
-                  case None => None
-                },
-                line => println(line)
+                fresh,
+                println
               )
-              val work = in.run.getOrElse(WorkName.named(text))
-              exitOnLeft(
-                ChatEdges
-                  .serving(
-                    directory,
-                    root,
-                    offered,
-                    scoutServer,
-                    redaction,
-                    clock,
-                    fresh,
-                    guarding,
-                    deployment.visibility.clearances,
-                    compile,
-                    Some(copies),
-                    pushing
-                  ) { here =>
-                    // Built here, where its copies are: a run in a copy is one of this engine's.
-                    Work.run(
-                      asked,
-                      text,
-                      cap,
-                      Work.Under(
-                        deployment,
-                        secrets,
-                        Work.Where.Copy(copies, work, pushing),
-                        sys.env,
-                        redaction,
-                        stubDelay.millis,
-                        RepositoriesEnv.startedHere
-                      ),
-                      here,
-                      clock,
-                      fresh,
-                      println
-                    )
-                  }
-              ).swap.toOption
-          }
+            }
+          ).swap.toOption
         }
       else if (tui) {
         // The lock first, before anything paints (ADR 0015): held, this grit is the engine;
@@ -559,8 +483,7 @@ object Main {
             fresh,
             guarding,
             deployment.visibility.clearances,
-            compile,
-            None
+            compile
           ) { here =>
             val opener = Kit.console(deployment, secrets, stubDelay.millis, clock, here) match {
               case Right(found) => found

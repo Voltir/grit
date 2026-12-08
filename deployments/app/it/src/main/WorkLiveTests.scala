@@ -5,7 +5,6 @@ import java.nio.file.{Files, Path}
 
 import scala.collection.mutable
 
-import grit.app.config.RepositoriesEnv
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
 import grit.core.host.{Argv, Processes, RelPath, RemoteRepository}
@@ -25,9 +24,10 @@ import grit.kit.work.Work
 
 import utest.*
 
-/** `grit work` against Postgres and DBOS, composed as the program composes it: this directory's
-  * edge served ([[ChatEdges.serving]]) through the console of an engine this process starts
-  * ([[Kit.console]]), the stub answering, with a script in scout's place.
+/** `grit work` against Postgres and DBOS, through the kit's `work` ([[Work.runSupplied]]) over
+  * the reference deployment, or its steps over this directory's edge ([[ChatEdges.serving]]) and
+  * the console of an engine this process starts ([[Kit.console]]), the stub answering, with a
+  * script in scout's place.
   */
 object WorkLiveTests extends TestSuite {
 
@@ -108,7 +108,6 @@ object WorkLiveTests extends TestSuite {
         Fresh.random(),
         grit.core.classify.ClearedClassifier.none("no machine check here"),
         grit.core.visibility.Clearances.Empty,
-        None,
         None
       ) { here =>
         Kit.console(
@@ -145,10 +144,10 @@ object WorkLiveTests extends TestSuite {
       val printed = mutable.ArrayBuffer.empty[String]
       // Which runner it was asked about is in its refusal: the engine `working` started holds
       // the database, so the run's own console would attach to it.
-      val under = Work.Under(
+      val under = Work.Supplied(
+        "grit",
         deployment,
         secrets,
-        Work.Where.At(origin, root),
         Map.empty,
         Redaction.of(Map.empty),
         scala.concurrent.duration.Duration.Zero,
@@ -158,35 +157,22 @@ object WorkLiveTests extends TestSuite {
         }
       )
       val asked = Work.Asked(root.resolve("task.md"), dry, None, None)
+      val _ = Files.writeString(asked.file, "say hello")
       var ran: Option[Either[String, Unit]] = None
       var begun: Option[Boolean] = None
       val held = working(root, config, deployment) { console =>
-        ran = ChatEdges
-          .serving(
-            right(Directory.of(root.toString)),
-            root,
-            offered,
+        ran = Some(
+          Work.runSupplied(
+            asked,
+            Work.DefaultTurns,
+            under,
+            Work.Here(right(Directory.of(root.toString)), "bench", offered, None, None),
             None,
-            Redaction.of(Map.empty),
             clock,
             Fresh.random(),
-            grit.core.classify.ClearedClassifier.none("no machine check here"),
-            grit.core.visibility.Clearances.Empty,
-            None,
-            None
-          )(here =>
-            Work.run(
-              asked,
-              "say hello",
-              Work.DefaultTurns,
-              under,
-              here,
-              clock,
-              Fresh.random(),
-              printed += _
-            )
+            printed += _
           )
-          .toOption
+        )
         begun = console.inbox.begun(origin).toOption
         Right(())
       }
@@ -428,20 +414,23 @@ object WorkLiveTests extends TestSuite {
       checkout { root =>
         GitFixture.inRepository { repo =>
           val config = TestPostgres.freshDatabase("work_in_copy")
-          val deployment = deployed(root)
+          val deployment = right(
+            Deploying.deployment(
+              Map.empty,
+              offered,
+              Vector.empty,
+              Vector.empty,
+              java.time.ZoneOffset.UTC,
+              recipe = TurnRecipe.Tasked,
+              repositories =
+                Vector(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
+            )
+          )
           val secrets =
             Secrets
               .of(ServedDeployment.env(config), deployment)
               .fold(r => sys.error(r.message), identity)
           val clock = Clock.system()
-          val copies = new WorkingCopies(
-            GitFixture.repository,
-            repo.source,
-            repo.root,
-            repo.processes,
-            repo.inCopies,
-            clock
-          )
           val run = GitFixture.work("w1")
           val check =
             right(WentOn.Command.of("test \"$(git rev-parse --abbrev-ref HEAD)\" = grit/w1"))
@@ -452,39 +441,24 @@ object WorkLiveTests extends TestSuite {
             Some(Work.InRepository(GitFixture.repository, Some(run)))
           )
           val printed = mutable.ArrayBuffer.empty[String]
-          val ran = right(
-            ChatEdges.serving(
-              right(Directory.of(root.toString)),
-              root,
-              offered,
-              None,
+          val _ = Files.writeString(asked.file, "say hello")
+          val ran = Work.runSupplied(
+            asked,
+            Work.DefaultTurns,
+            Work.Supplied(
+              "grit",
+              deployment,
+              secrets,
+              sys.env,
               Redaction.of(Map.empty),
-              clock,
-              Fresh.random(),
-              grit.core.classify.ClearedClassifier.none("no machine check here"),
-              grit.core.visibility.Clearances.Empty,
-              None,
-              Some(copies)
-            )(here =>
-              Work.run(
-                asked,
-                "say hello",
-                Work.DefaultTurns,
-                Work.Under(
-                  deployment,
-                  secrets,
-                  Work.Where.Copy(copies, run, None),
-                  sys.env,
-                  Redaction.of(Map.empty),
-                  scala.concurrent.duration.Duration.Zero,
-                  RepositoriesEnv.startedHere
-                ),
-                here,
-                clock,
-                Fresh.random(),
-                printed += _
-              )
-            )
+              scala.concurrent.duration.Duration.Zero,
+              _ => Right(())
+            ),
+            Work.Here(right(Directory.of(root.toString)), "default", offered, None, None),
+            None,
+            clock,
+            Fresh.random(),
+            printed += _
           )
           val copy = repo.root.resolve("grit").resolve("w1")
           (

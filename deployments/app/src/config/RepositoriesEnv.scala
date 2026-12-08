@@ -2,9 +2,7 @@ package grit.app.config
 
 import java.nio.file.Path
 
-import grit.core.edge.Console
 import grit.core.place.Repository
-import grit.kit.deployment.RepositoryClone
 
 /** The repositories the environment declares for `grit work --in`, and where their runs'
   * working copies are made.
@@ -104,52 +102,5 @@ object RepositoriesEnv {
           .map(_.map(_.resolve("grit").resolve("copies")))
       )
       .getOrElse(Left(s"working copies need a directory: set $CopiesVar, XDG_DATA_HOME or HOME"))
-  }
-
-  /** `repository`'s clone as `declared` (what [[declared]] read of `env`) has it, a directory on
-    * this machine, its working copies made where [[copies]] says for `env`; why not: `declared`
-    * holds no such repository (naming those it holds), its clone is no directory, or [[copies]]
-    * refuses.
-    */
-  def clone(
-      env: Map[String, String],
-      declared: Vector[(Repository, Path)],
-      repository: Repository
-  ): Either[String, RepositoryClone] =
-    for {
-      named <- cloneOf(declared, repository)
-      at <- existing(named)
-      under <- copies(env)
-    } yield RepositoryClone(repository, at, under, None)
-
-  /** Where `declared` says `repository`'s clone is; why not, naming what it declares. */
-  private def cloneOf(
-      declared: Vector[(Repository, Path)],
-      repository: Repository
-  ): Either[String, Path] =
-    declared
-      .collectFirst { case (r, at) if r == repository => at }
-      .toRight {
-        val names = declared.map(_._1.name)
-        s"$RepositoriesVar declares no repository ${repository.name}; it declares " +
-          (if (names.isEmpty) "none" else names.mkString(", "))
-      }
-
-  /** `clone`, when it is a directory on this machine; why not otherwise. */
-  private def existing(clone: Path): Either[String, Path] =
-    if (java.nio.file.Files.isDirectory(clone)) Right(clone)
-    else Left(s"$RepositoriesVar names $clone as a clone, which is no directory here")
-
-  /** Whether a run of work in a working copy may go on under `runner`: only on an engine this
-    * process runs, whose deployment believes the repository's files as this one declares them.
-    */
-  def startedHere(runner: Console.Runner): Either[String, Unit] = runner match {
-    case Console.Runner.Here => Right(())
-    case Console.Runner.Elsewhere(_) =>
-      Left(
-        "grit work --in runs only on an engine it starts, and another process runs this " +
-          "database's engine, which may not believe the repository's files as this one does: " +
-          "stop it, or run without --in"
-      )
   }
 }
