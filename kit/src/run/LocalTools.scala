@@ -9,7 +9,7 @@ import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{BranchRequest, Route, ToolRequest}
 import grit.core.host.{AbsPath, Allowlisted, Argv, HostError, RepositoryInstructions}
-import grit.core.place.{BranchPrefix, Directory, Repository, WorkName}
+import grit.core.place.{Directory, Repository, WorkName}
 import grit.core.store.{Acceptance, WentOn}
 import grit.core.tool.{Outcome, SetRefusal, ToolSet}
 import grit.core.visibility.{Classification, Clearances}
@@ -166,7 +166,7 @@ final class LocalTools(
             val _ = kept.committed(work, request.slot.turn.turnSeq)
             val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
             val accepted = check.map(acceptance(copy, _, request.classification))
-            BranchRequest.answer(BranchState(work, BranchPrefix.Grit, diff, accepted))
+            BranchRequest.answer(BranchState(work, kept.branchPrefix, diff, accepted))
           }
         )
     finally kept.stopped(work)

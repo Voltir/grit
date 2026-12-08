@@ -3,7 +3,7 @@ package grit.kit.run
 import java.nio.file.Path
 
 import grit.core.host.Branch
-import grit.core.place.{Place, WorkName}
+import grit.core.place.{BranchPrefix, Place, WorkName}
 import grit.core.secret.Secret
 import grit.core.tool.Writing
 import grit.host.checkout.Redaction
@@ -24,7 +24,7 @@ final class Pushing private (
 
 object Pushing {
 
-  /** Branches of the clone at `clone` pushed and offered as `target` says, the remote
+  /** Branches under `branchPrefix` of the clone at `clone` pushed and offered as `target` says, the remote
     * repository named `named` at `place` ([[Versioning.hosted]]), each pushed with `secret`:
     * git run in `clone` alone, under `environment` (the process's own, never one `secret` was
     * read from with others), what it shows cleared by `redaction`. Why not, as
@@ -32,6 +32,7 @@ object Pushing {
     */
   def of(
       clone: Path,
+      branchPrefix: BranchPrefix,
       target: PushTarget^,
       secret: Secret,
       environment: Map[String, String],
@@ -42,7 +43,10 @@ object Pushing {
     Versioning.hosted(place, named) match {
       case Right(described) =>
         Right(
-          new Pushing(Branches.at(clone, target, secret, environment, redaction), described)
+          new Pushing(
+            Branches.at(clone, branchPrefix, target, secret, environment, redaction),
+            described
+          )
         )
       case Left(why) => Left(why)
     }

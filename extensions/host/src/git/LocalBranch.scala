@@ -13,7 +13,7 @@ import grit.core.host.{
   RemoteRepository,
   Variables
 }
-import grit.core.place.WorkName
+import grit.core.place.{BranchPrefix, WorkName}
 import grit.core.secret.Secret
 
 /** A repository a run's branch is pushed to, as declared: an `https://` address with no user or
@@ -74,7 +74,7 @@ object Remote {
   private val Shape = """https://[A-Za-z0-9._~:/-]+|/[A-Za-z0-9._~/-]+""".r
 }
 
-/** The branch `grit/{work}` of the clone that `processes` and `handing` run at, pushed with
+/** The branch `{branchPrefix}/{work}` of the clone that `processes` and `handing` run at, pushed with
   * `secret` and offered as `target` says. git runs in the clone, never the run's copy, so nothing
   * a run writes in its copy reaches the push; it reads `secret` through a credential helper that
   * git asks only for `target`'s remote, with the clone's own helpers cleared and its hooks not
@@ -82,6 +82,7 @@ object Remote {
   */
 final class LocalBranch(
     target: PushTarget^,
+    branchPrefix: BranchPrefix,
     work: WorkName,
     processes: Processes^,
     handing: Handing^,
@@ -90,7 +91,7 @@ final class LocalBranch(
 
   private val to = target.remote
   private val remoteRepository = target.repository
-  private val branch = WorkName.branch(work)
+  private val branch = BranchPrefix.branch(branchPrefix, work)
   private val ref = s"refs/heads/$branch"
 
   def offer(title: String, body: String): Either[HostError, URI] =

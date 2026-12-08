@@ -23,6 +23,7 @@ object PushingTests extends TestSuite {
             GitFixture.repository,
             repo.source,
             repo.root,
+            grit.core.place.BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             Clock.system()
@@ -54,6 +55,7 @@ object PushingTests extends TestSuite {
         )
         val pushing = Pushing.of(
           repo.source,
+          grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(new GitFixture.FakeRemoteRepository(repo.origin.toString)),
           TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
           planted,
@@ -86,6 +88,7 @@ object PushingTests extends TestSuite {
             GitFixture.repository,
             repo.source,
             repo.root,
+            grit.core.place.BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             Clock.system()
@@ -109,6 +112,7 @@ object PushingTests extends TestSuite {
         Files.writeString(copy.resolve(".git"), s"gitdir: $planted\n")
         val pushing = Pushing.of(
           repo.source,
+          grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(new GitFixture.FakeRemoteRepository(repo.origin.toString)),
           TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
           repo.environment,

@@ -28,12 +28,12 @@ import grit.core.host.{
   Workspace
 }
 import grit.core.id.TurnSeq
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.{BranchPrefix, Repository, WorkName}
 import grit.host.checkout.Checkout.attempt
 import grit.host.checkout.LocalTree
 
 /** Working copies of `repository`'s clone at `clone`, each at `root/{repository}/{work}` on the
-  * branch `grit/{work}`, git run through `processes`, each copy's builds stopped by `shutdown`
+  * branch `{branchPrefix}/{work}`, git run through `processes`, each copy's builds stopped by `shutdown`
   * through `inCopies`, rooted where the copies are: run in the copy before grit removes it or a
   * hold on it ends, once a turn's `branch_state` has read it, and, at a sweep, for one unused
   * past [[Abandoned]] that it keeps and no process holds, a failure said through `note` and
@@ -51,11 +51,11 @@ import grit.host.checkout.LocalTree
   * `branches`, its pull request was merged or closed with its tip its head; a branch nothing was
   * committed to is never done with. Its branch, with no copy left, the sweep then deletes.
   *
-  * With no `branches`, it deletes here each `grit/{work}` branch with no copy that origin's
+  * With no `branches`, it deletes here each `{branchPrefix}/{work}` branch with no copy that origin's
   * default branch, as last fetched, holds all of, or whose tip was committed past [[Unpublished]]
   * ago, said through `note` first. With `branches`, a new branch is cut only when the clone's
   * origin is their target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no
-  * copy or branch made, and the sweep also deletes each `grit/{work}` branch with no copy that is
+  * copy or branch made, and the sweep also deletes each `{branchPrefix}/{work}` branch with no copy that is
   * done with: on the remote first, then here once it is gone there, at most [[SweepAsks]] calls
   * to the remote a sweep.
   */
@@ -63,6 +63,7 @@ final class WorkingCopies(
     val repository: Repository,
     clone: Path,
     root: Path,
+    val branchPrefix: BranchPrefix,
     processes: Processes^,
     inCopies: Processes^,
     clock: Clock^,
@@ -79,7 +80,7 @@ final class WorkingCopies(
   // When this instance last swept, in epoch milliseconds; never, at first.
   private val lastSwept = new AtomicLong(Long.MinValue)
 
-  /** `work`'s copy, made on `grit/{work}` when it has none: the branch as it stands where it
+  /** `work`'s copy, made on `{branchPrefix}/{work}` when it has none: the branch as it stands where it
     * exists, else a new branch cut from origin's default branch, fetched first (with no tags).
     * At [[Most]] copies, the least recently used one that is neither held nor holding changes
     * never committed is removed first, its branch kept; [[HostError.NoCopyFree]] when there is
@@ -94,6 +95,9 @@ final class WorkingCopies(
     * process declares a set-up too). When it fails, `Failed` says why: a copy made now has its builds stopped and is
     * removed, its branch kept; one that was there is kept as it was. Either is set up again at
     * its next open.
+    *
+    * `Failed`, nothing run in it, when `work`'s copy is there but checked out on a branch other
+    * than `{branchPrefix}/{work}`, or on none, as one made under an earlier prefix is.
     */
   def opened(work: WorkName): Either[HostError, Path] = {
     val name = WorkName.value(work)
@@ -104,9 +108,10 @@ final class WorkingCopies(
       Option(Pending.get(dir)) match {
         case Some(latch) => Opening.Waiting(latch)
         case None if isCopy(dir) && Files.exists(lock) =>
-          setUp match {
-            case None => Opening.Ready(used(dir))
-            case Some(s) =>
+          (onBranch(work, dir), setUp) match {
+            case (Left(why), _) => Opening.Ready(Left(why))
+            case (Right(()), None) => Opening.Ready(used(dir))
+            case (Right(()), Some(s)) =>
               marker(dir) match {
                 case Left(why) => Opening.Ready(Left(why))
                 case Right(m) if Files.exists(m) => Opening.Ready(used(dir))
@@ -484,7 +489,7 @@ final class WorkingCopies(
   }
 
   /** Whatever `work`'s copy holds never committed, untracked files git does not ignore among it,
-    * committed to `grit/{work}` under grit's own name, its message naming the run and `turn`,
+    * committed to `{branchPrefix}/{work}` under grit's own name, its message naming the run and `turn`,
     * whatever [[WorkingCopies.Leftovers]] says: `true` when there was any, `false` when there was
     * none or `work` has no copy; `Left` when git fails.
     */
@@ -604,7 +609,7 @@ final class WorkingCopies(
           false
         case Right(()) =>
           note(
-            s"[main] committing what $dir left uncommitted to grit/$name, unused past $Abandoned, and removing it"
+            s"[main] committing what $dir left uncommitted to its branch, unused past $Abandoned, and removing it"
           )
           free(name)
       }
@@ -613,22 +618,23 @@ final class WorkingCopies(
 
   /** Whether `name`'s copy was removed because its branch is done with, and what of [[SweepAsks]]
     * that judgement spent: only when it is a copy holding nothing never committed, no process
-    * holds, and its branch `grit/{name}` holds commits of its own and is done with
+    * holds, and its branch `{branchPrefix}/{name}` holds commits of its own and is done with
     * ([[doneWith]]). A branch nothing was committed to is never done with, and one no pull
     * request was ever opened for is left to the age rules.
     */
   private def doneAway(name: String, offered: Option[Branches^], asked: Int): (Boolean, Int) = {
     val dir = dirOf(name)
-    val branch = s"grit/$name"
-    val tip =
-      if (isCopy(dir) && clean(dir) && unheld(lockOf(dir)))
-        ran(home, "rev-parse", "--verify", "--quiet", s"refs/heads/$branch").toOption
+    val branch = WorkName.of(name).toOption.map(BranchPrefix.branch(branchPrefix, _))
+    val tip = branch
+      .filter(_ => isCopy(dir) && clean(dir) && unheld(lockOf(dir)))
+      .flatMap(b =>
+        ran(home, "rev-parse", "--verify", "--quiet", s"refs/heads/$b").toOption
           .filter((_, r) => r.exit == 0)
           .map((_, r) => r.output.text.trim)
-      else None
-    (tip, WorkName.of(name)) match {
-      case (Some(t), Right(_)) if !neverCommitted(t) =>
-        doneWith(offered, branch, t, asked) match {
+      )
+    (tip, branch) match {
+      case (Some(t), Some(b)) if !neverCommitted(t) =>
+        doneWith(offered, b, t, asked) match {
           case Done.Contained(spent) => (free(name), spent)
           case Done.Merged(_, spent) => (free(name), spent)
           case Done.Closed(_, spent) => (free(name), spent)
@@ -658,7 +664,7 @@ final class WorkingCopies(
         .exists((_, r) => r.exit == 0 && r.output.text.trim == "0")
     }
 
-  /** One `grit/{work}` branch the sweep visits: its branch, run, tip and the tip's commit time in
+  /** One `{branchPrefix}/{work}` branch the sweep visits: its branch, run, tip and the tip's commit time in
     * epoch seconds.
     */
   private final case class BranchAt(branch: String, work: WorkName, tip: String, at: Long)
@@ -671,22 +677,22 @@ final class WorkingCopies(
     case There(branch: String, work: WorkName, tip: String)
   }
 
-  /** Each `grit/{work}` branch of the clone, oldest commit first. */
+  /** Each `{branchPrefix}/{work}` branch of the clone, oldest commit first. */
   private def local(): Vector[BranchAt] =
     git(
       home,
       "for-each-ref",
       "--sort=committerdate",
       "--format=%(refname) %(objectname) %(committerdate:unix)",
-      "refs/heads/grit/"
+      BranchPrefix.refs(branchPrefix)
     ).toOption.toVector
       .flatMap(_.output.text.linesIterator.toVector)
       .flatMap { line =>
         line.split(' ') match {
-          case Array(ref, tip, at) if ref.startsWith("refs/heads/grit/") =>
-            val branch = ref.stripPrefix("refs/heads/")
-            (WorkName.of(branch.stripPrefix("grit/")).toOption, at.toLongOption) match {
-              case (Some(w), Some(seconds)) => Vector(BranchAt(branch, w, tip, seconds))
+          case Array(ref, tip, at) =>
+            (BranchPrefix.work(branchPrefix, ref), at.toLongOption) match {
+              case (Some(w), Some(seconds)) =>
+                Vector(BranchAt(BranchPrefix.branch(branchPrefix, w), w, tip, seconds))
               case _ => Vector.empty
             }
           case _ => Vector.empty
@@ -734,7 +740,7 @@ final class WorkingCopies(
       if (contained(tip)) Done.Contained(asked) else Done.Not(asked)
   }
 
-  /** At the sweep, with no `branches`: each `grit/{work}` branch with no copy deleted here, said
+  /** At the sweep, with no `branches`: each `{branchPrefix}/{work}` branch with no copy deleted here, said
     * through `note` first, once origin's default branch, as the clone last fetched it, holds all
     * of it, or once its tip was committed past [[Unpublished]] ago. Nothing is asked of origin;
     * a clone naming no default branch of origin keeps every branch.
@@ -770,24 +776,28 @@ final class WorkingCopies(
       .map(_.output.text.linesIterator.nextOption().getOrElse("").trim)
       .exists(b.target.remote.fetchedBy)
 
-  /** Each `grit/{work}` branch the clone's origin has and `here` does not, with its tip as listed,
+  /** Each `{branchPrefix}/{work}` branch the clone's origin has and `here` does not, with its tip as listed,
     * in the order git lists them: one ls-remote of origin, none of its pull requests asked. Empty
     * when origin cannot be read; its branches stay, to be read again at the next sweep.
     */
   private def elsewhere(here: Set[String]): Vector[Visit.There] =
-    git(home, "ls-remote", "--heads", "origin", "refs/heads/grit/*").toOption.toVector
+    git(
+      home,
+      "ls-remote",
+      "--heads",
+      "origin",
+      BranchPrefix.refs(branchPrefix) + "*"
+    ).toOption.toVector
       .flatMap(_.output.text.linesIterator.toVector)
       .flatMap { line =>
         line.split('\t') match {
-          case Array(tip, ref)
-              if ref.startsWith("refs/heads/grit/") && !here.contains(
-                ref.stripPrefix("refs/heads/")
-              ) =>
-            val branch = ref.stripPrefix("refs/heads/")
-            WorkName.of(branch.stripPrefix("grit/")).toOption match {
-              case Some(w) => Vector(Visit.There(branch, w, tip))
-              case None => Vector.empty
-            }
+          case Array(tip, ref) =>
+            BranchPrefix
+              .work(branchPrefix, ref)
+              .map(w => (BranchPrefix.branch(branchPrefix, w), w))
+              .filterNot((branch, _) => here.contains(branch))
+              .map((branch, w) => Visit.There(branch, w, tip): Visit.There)
+              .toVector
           case _ => Vector.empty
         }
       }
@@ -803,7 +813,7 @@ final class WorkingCopies(
           .flatMap((_, r) => r.output.text.trim.toLongOption)
       )
 
-  // A `grit/{work}` branch with no copy is done with, and deleted, when origin's default branch
+  // A `{branchPrefix}/{work}` branch with no copy is done with, and deleted, when origin's default branch
   // holds all of it, or its pull request was merged or closed with the branch's tip its head, or,
   // with none opened, its tip was committed past `Unpublished` ago. One someone pushed to since,
   // or whose remote refuses its deletion, is kept, there and here, said. A branch the clone has
@@ -937,11 +947,31 @@ final class WorkingCopies(
   /** The clone's records of worktrees whose directory is gone, dropped. */
   private def pruned(): Unit = { val _ = git(home, "worktree", "prune") }
 
-  /** `dir` made a worktree of the clone, on `grit/{work}`: the branch as it stands when it
+  /** Whether `work`'s copy at `dir` is checked out on its branch, `{branchPrefix}/{work}`; `Failed`
+    * saying where it is when not, as a copy made under an earlier prefix is.
+    */
+  private def onBranch(work: WorkName, dir: Path): Either[HostError, Unit] = {
+    val wanted = BranchPrefix.branch(branchPrefix, work)
+    ran(dir, "symbolic-ref", "--quiet", "--short", "HEAD").flatMap { (_, r) =>
+      val on = r.output.text.trim
+      if (r.exit == 0 && on == wanted) Right(())
+      else
+        Left(
+          HostError.Failed(
+            s"The working copy of run ${WorkName.value(work)} is " +
+              (if (r.exit == 0) s"on the branch $on" else "on no branch") +
+              s", not on $wanted, where its runs now work; nothing ran in it. It is left for a " +
+              "person, or for the sweep once it goes unused."
+          )
+        )
+    }
+  }
+
+  /** `dir` made a worktree of the clone, on `{branchPrefix}/{work}`: the branch as it stands when it
     * exists, else a new one cut from [[base]]. The lock beside it exists first.
     */
   private def made(work: WorkName, dir: Path): Either[HostError, Unit] = {
-    val branch = WorkName.branch(work)
+    val branch = BranchPrefix.branch(branchPrefix, work)
     for {
       found <- ran(home, "rev-parse", "--verify", "--quiet", s"refs/heads/$branch")
       _ <-
@@ -1039,7 +1069,7 @@ object WorkingCopies {
     case Held(at: Path)
   }
 
-  /** What asking whether one `grit/{work}` branch is done with came to, and the calls to a remote
+  /** What asking whether one `{branchPrefix}/{work}` branch is done with came to, and the calls to a remote
     * repository it took.
     */
   private[git] enum Done derives CanEqual {

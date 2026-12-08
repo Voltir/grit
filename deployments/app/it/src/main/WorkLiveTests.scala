@@ -583,6 +583,7 @@ object WorkLiveTests extends TestSuite {
       Secrets.of(ServedDeployment.env(config), deployment).fold(r => sys.error(r.message), identity)
     val pushing = Pushing.of(
       repo.source,
+      grit.core.place.BranchPrefix.Grit,
       GitFixture.targetOf(remote),
       GitFixture.secret,
       repo.environment,
@@ -598,6 +599,7 @@ object WorkLiveTests extends TestSuite {
         GitFixture.repository,
         repo.source,
         repo.root,
+        grit.core.place.BranchPrefix.Grit,
         repo.processes,
         repo.inCopies,
         clock,

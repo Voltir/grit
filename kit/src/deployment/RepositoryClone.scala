@@ -3,7 +3,7 @@ package grit.kit.deployment
 import java.nio.file.Path
 
 import grit.core.host.{Argv, RemoteRepository, SetUp, Shutdown}
-import grit.core.place.Repository
+import grit.core.place.{BranchPrefix, Repository}
 import grit.tools.SourceTools
 
 /** A repository's clone on this machine, at `at`, and the directory its working copies are made
@@ -23,7 +23,10 @@ import grit.tools.SourceTools
   * branches and offer their pull requests; `None`: they push nothing. A served deployment's coding
   * children push nothing either way. `setUp`: what readies each copy made
   * ([[grit.core.host.SetUp]]), only as a rule the allowlist of a coding subagent working in the
-  * repository clears, as it runs files a run may have written; `None`: nothing.
+  * repository clears, as it runs files a run may have written; `None`: nothing. `branchPrefix`:
+  * what its runs' branches sit under ([[BranchPrefix]]). Changing it leaves branches under the
+  * earlier prefix for a person: no sweep reads them, and a copy still checked out on one refuses
+  * its run until the age rule removes it.
   */
 final case class RepositoryClone(
     repository: Repository,
@@ -33,5 +36,6 @@ final case class RepositoryClone(
     sources: Option[SourceTools] = None,
     shutdown: Option[Shutdown] = None,
     remote: Option[RemoteRepository.Declared] = None,
-    setUp: Option[SetUp] = None
+    setUp: Option[SetUp] = None,
+    branchPrefix: BranchPrefix = BranchPrefix.Grit
 ) extends caps.Pure

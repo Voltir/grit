@@ -15,7 +15,7 @@ import grit.core.host.{
   RemoteRepository,
   Shutdown
 }
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.{BranchPrefix, Repository, WorkName}
 import grit.core.secret.{Secret, TestSecrets, Variable}
 import grit.host.checkout.{LocalProcesses, LocalTree, Redaction}
 
@@ -167,12 +167,17 @@ object GitFixture {
   /** [[token]] as the remote repository's secret. */
   val secret: Secret = TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), token)
 
-  /** The branches of `repo`'s clone, pushed with [[secret]] and offered on `remoteRepository`,
-    * at its own address.
+  /** The branches under `prefix` of `repo`'s clone, pushed with [[secret]] and offered on
+    * `remoteRepository`, at its own address.
     */
-  def branchesOf(repo: Repo^, remoteRepository: FakeRemoteRepository): Branches^ =
+  def branchesOf(
+      repo: Repo^,
+      remoteRepository: FakeRemoteRepository,
+      prefix: BranchPrefix = BranchPrefix.Grit
+  ): Branches^ =
     Branches.at(
       repo.source,
+      prefix,
       targetOf(remoteRepository),
       secret,
       repo.environment,
@@ -183,6 +188,7 @@ object GitFixture {
   def handedBy(repo: Repo^, remoteRepository: FakeRemoteRepository, by: Handing^): Branches^ =
     new Branches(
       targetOf(remoteRepository),
+      BranchPrefix.Grit,
       new LocalProcesses(repo.source, repo.environment, Redaction.of(Map.empty)),
       by,
       secret

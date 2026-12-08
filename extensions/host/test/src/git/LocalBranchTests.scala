@@ -328,6 +328,7 @@ object LocalBranchTests extends TestSuite {
           repository,
           repo.source,
           repo.root,
+          grit.core.place.BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           new SetClock(java.time.Instant.EPOCH)

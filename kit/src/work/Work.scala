@@ -578,6 +578,7 @@ object Work {
                   case Right(target) =>
                     Pushing.of(
                       clone.at,
+                      clone.branchPrefix,
                       target,
                       secret,
                       sys.env,

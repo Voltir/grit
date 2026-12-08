@@ -12,7 +12,7 @@ import grit.core.host.{Argv, Branch, HostError, MachineName, Processes, RelPath,
 import grit.core.id.{ConversationId, EntryId, EntrySeq, SourceId, ToolCallId, TurnSeq, WorkflowId}
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message}
-import grit.core.place.{Directory, Namespace, Place, Repository, WorkName}
+import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{Secret, Variable}
 import grit.core.store.{CheckoutState, Entry, Payload, TestWentOn, WentOn}
 import grit.core.visibility.Integrity
@@ -677,6 +677,38 @@ object WorkTests extends TestSuite {
           Right(Some(Right(Branch.Stands.Unpushed))),
           Right(None)
         )
+      }
+    }
+
+    test(
+      "a run in a clone whose branches sit under a prefix works on its branch there, and reads how that branch stands"
+    ) {
+      GitFixture.inRepository { repo =>
+        val agent = BranchPrefix.of("agent").fold(sys.error, identity)
+        val declared =
+          clone(GitFixture.repository, repo.source, Some(declaring(repo.origin.toString)))
+            .copy(branchPrefix = agent)
+        val deployment =
+          Deployments.of(repositories = Vector(declared)).fold(r => sys.error(r.message), identity)
+        Work
+          .placed(
+            Some(Work.InRepository(GitFixture.repository, Some(GitFixture.work("w1")))),
+            "say hello",
+            supplied(deployment, Map(TokenVar -> GitFixture.token)),
+            here(repo.root),
+            Clock.system(),
+            _ => ()
+          ) { (where, _, _, _) =>
+            where
+              .within((copy, stands) =>
+                (
+                  GitFixture.git(repo, copy, "rev-parse", "--abbrev-ref", "HEAD").output.text.trim,
+                  stands()
+                )
+              )
+              .left
+              .map(_.message)
+          } ==> Right(Right(("agent/w1", Some(Right(Branch.Stands.Unpushed)))))
       }
     }
   }

@@ -149,6 +149,7 @@ object RepositoryLiveTests extends TestSuite {
         GitFixture.repository,
         clone,
         repo.root,
+        grit.core.place.BranchPrefix.Grit,
         repo.processes,
         repo.inCopies,
         Clock.system()
@@ -270,6 +271,7 @@ object RepositoryLiveTests extends TestSuite {
             GitFixture.repository,
             clone,
             repo.root,
+            grit.core.place.BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             Clock.system()
@@ -277,6 +279,7 @@ object RepositoryLiveTests extends TestSuite {
         val remoteRepository = new GitFixture.FakeRemoteRepository(repo.origin.toString)
         val pushing = Pushing.of(
           clone,
+          grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(remoteRepository),
           TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
           repo.environment,
@@ -391,6 +394,7 @@ object RepositoryLiveTests extends TestSuite {
           GitFixture.repository,
           clone,
           repo.root,
+          grit.core.place.BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           Clock.system()
@@ -399,6 +403,7 @@ object RepositoryLiveTests extends TestSuite {
       val pushing = right(
         Pushing.of(
           clone,
+          grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(remoteRepository),
           TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
           repo.environment,

@@ -8,6 +8,7 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.SetClock
 import grit.core.host.{Argv, HostError, SetUp, Shutdown}
+import grit.core.place.BranchPrefix
 import grit.host.git.GitFixture.*
 
 import utest.*
@@ -17,9 +18,25 @@ object WorkingCopiesTests extends TestSuite {
 
   private val start = Instant.parse("2026-11-01T00:00:00Z")
 
-  /** Copies of `repo`'s clone on `clock`. */
-  private def over(repo: Repo^, clock: SetClock): WorkingCopies^ =
-    new WorkingCopies(repository, repo.source, repo.root, repo.processes, repo.inCopies, clock)
+  /** Copies of `repo`'s clone on `clock`, their branches under `prefix`. */
+  private def over(
+      repo: Repo^,
+      clock: SetClock,
+      prefix: BranchPrefix = BranchPrefix.Grit
+  ): WorkingCopies^ =
+    new WorkingCopies(
+      repository,
+      repo.source,
+      repo.root,
+      prefix,
+      repo.processes,
+      repo.inCopies,
+      clock
+    )
+
+  /** `agent`, a prefix other than grit's. */
+  private val agent =
+    BranchPrefix.of("agent").fold(e => throw new java.lang.AssertionError(e), identity)
 
   /** `copies`' copy of `name`, which must be made. */
   private def made(copies: WorkingCopies^, name: String): Path =
@@ -84,23 +101,25 @@ object WorkingCopiesTests extends TestSuite {
     tip
   }
 
-  /** Copies of `repo`'s clone on `clock`, pushed and offered on `remote`, its sweep's lines
-    * said through `note`.
+  /** Copies of `repo`'s clone on `clock`, their branches under `prefix`, pushed and offered on
+    * `remote`, its sweep's lines said through `note`.
     */
   private def swept(
       repo: Repo^,
       remote: FakeRemoteRepository,
       clock: SetClock,
-      note: String -> Unit = _ => ()
+      note: String -> Unit = _ => (),
+      prefix: BranchPrefix = BranchPrefix.Grit
   ): WorkingCopies^ =
     new WorkingCopies(
       repository,
       repo.source,
       repo.root,
+      prefix,
       repo.processes,
       repo.inCopies,
       clock,
-      Some(branchesOf(repo, remote)),
+      Some(branchesOf(repo, remote, prefix)),
       note
     )
 
@@ -171,6 +190,7 @@ object WorkingCopiesTests extends TestSuite {
       repository,
       repo.source,
       repo.root,
+      BranchPrefix.Grit,
       repo.processes,
       repo.inCopies,
       clock,
@@ -203,6 +223,7 @@ object WorkingCopiesTests extends TestSuite {
       repository,
       repo.source,
       repo.root,
+      BranchPrefix.Grit,
       repo.processes,
       repo.inCopies,
       new SetClock(start),
@@ -219,6 +240,7 @@ object WorkingCopiesTests extends TestSuite {
       repository,
       repo.source,
       repo.root,
+      BranchPrefix.Grit,
       repo.processes,
       repo.inCopies,
       clock,
@@ -282,6 +304,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             clock,
@@ -496,6 +519,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             new SetClock(start),
@@ -545,6 +569,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             new SetClock(start),
@@ -589,6 +614,7 @@ object WorkingCopiesTests extends TestSuite {
           repository,
           repo.source,
           repo.root,
+          BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           new SetClock(start),
@@ -618,6 +644,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             clock,
@@ -644,6 +671,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             clock,
@@ -848,6 +876,7 @@ object WorkingCopiesTests extends TestSuite {
           repository,
           repo.source,
           repo.root,
+          BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           new SetClock(start),
@@ -1201,6 +1230,61 @@ object WorkingCopiesTests extends TestSuite {
       }
     }
 
+    test("under another prefix, a run's copy is made on {prefix}/{work}") {
+      inRepository { repo =>
+        val first = made(over(repo, new SetClock(start), agent), "fix-a")
+        git(repo, first, "rev-parse", "--abbrev-ref", "HEAD").output.text.trim ==> "agent/fix-a"
+      }
+    }
+
+    test(
+      "a copy checked out on a branch under another prefix, or on none, refuses its run, saying so"
+    ) {
+      inRepository { repo =>
+        val clock = new SetClock(start)
+        val _ = made(over(repo, clock), "fix-a")
+        val detached = made(over(repo, clock, agent), "fix-b")
+        val _ = git(repo, detached, "checkout", "--quiet", "--detach")
+        val copies = over(repo, clock, agent)
+        (copies.opened(work("fix-a")), copies.opened(work("fix-b"))) ==> (
+          Left(
+            HostError.Failed(
+              "The working copy of run fix-a is on the branch grit/fix-a, not on agent/fix-a, " +
+                "where its runs now work; nothing ran in it. It is left for a person, or for " +
+                "the sweep once it goes unused."
+            )
+          ),
+          Left(
+            HostError.Failed(
+              "The working copy of run fix-b is on no branch, not on agent/fix-b, where its " +
+                "runs now work; nothing ran in it. It is left for a person, or for the sweep " +
+                "once it goes unused."
+            )
+          )
+        )
+      }
+    }
+
+    test(
+      "under a prefix, the sweep deletes a done branch under it, here and on its remote, and leaves every branch under another, an unmerged one past Unpublished under the earlier prefix among them"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        // Squash-merged under grit: its tip is no ancestor of main, its last commit long past.
+        val _ = dated(repo, "y", start.getEpochSecond - WorkingCopies.Unpublished.toSeconds - 3600)
+        val _ = git(repo, repo.source, "branch", "alice/z", "grit/y")
+        val _ = git(repo, repo.source, "branch", "backup/w", "grit/y")
+        val _ = git(repo, repo.source, "branch", "agent/x", "main")
+        val branches = Vector("agent/x", "grit/y", "alice/z", "backup/w")
+        val _ = git(repo, repo.source, ("push" +: "--quiet" +: repo.origin.toString +: branches)*)
+        val _ = made(swept(repo, remote, new SetClock(start), prefix = agent), "fresh")
+        (
+          branches.filter(hasBranch(repo, repo.source, _)),
+          branches.filter(hasBranch(repo, repo.origin, _))
+        ) ==> (Vector("grit/y", "alice/z", "backup/w"), Vector("grit/y", "alice/z", "backup/w"))
+      }
+    }
+
     test("a copy made is set up before it is given, once: the next opened sets up nothing") {
       inRepository { repo =>
         val record = recordingTo()
@@ -1391,6 +1475,7 @@ object WorkingCopiesTests extends TestSuite {
             repository,
             repo.source,
             repo.root,
+            BranchPrefix.Grit,
             repo.processes,
             repo.inCopies,
             clock,
@@ -1430,7 +1515,7 @@ object WorkingCopiesTests extends TestSuite {
           Vector("c", "recent"),
           true,
           Vector(
-            s"[main] committing what $left left uncommitted to grit/left, unused past ${WorkingCopies.Abandoned}, and removing it"
+            s"[main] committing what $left left uncommitted to its branch, unused past ${WorkingCopies.Abandoned}, and removing it"
           )
         )
       }

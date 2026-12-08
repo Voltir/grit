@@ -10,7 +10,7 @@ import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{BranchRequest, Edges, Permit, Registration, ToolRequest}
 import grit.core.host.{Allowlist, Argv, HostError, Shutdown}
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
-import grit.core.place.{Directory, Namespace, Place, Repository, WorkName}
+import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{TestSecrets, Variable}
 import grit.core.store.{Acceptance, CheckoutState, Origin, WentOn}
 import grit.core.tool.{CallError, Outcome, Retry, ToolName}
@@ -182,7 +182,9 @@ object LocalToolsTests extends TestSuite {
     }
   }
 
-  /** `body` over `run`'s copy held in a fresh repository, its tools writing and running there. */
+  /** `body` over `run`'s copy held in a fresh repository, its branches under `agent`, its tools
+    * writing and running there.
+    */
   private def inCopy[A](run: WorkName)(body: (LocalTools^, GitFixture.Repo^, Path) => A): A =
     GitFixture.inRepository { repo =>
       val copies =
@@ -190,6 +192,7 @@ object LocalToolsTests extends TestSuite {
           GitFixture.repository,
           repo.source,
           repo.root,
+          right(BranchPrefix.of("agent")),
           repo.processes,
           repo.inCopies,
           Clock.system()
@@ -201,7 +204,9 @@ object LocalToolsTests extends TestSuite {
 
   private def argv(words: String*): Argv = right(Argv.of(words.head, words.tail*))
 
-  /** `body` over `run`'s copy held in a fresh repository whose clone declares `shutdown`. */
+  /** `body` over `run`'s copy held in a fresh repository whose clone declares `shutdown`, its
+    * branches under `agent` as [[inCopy]]'s are.
+    */
   private def inCopyStopping[A](shutdown: Shutdown)(run: WorkName)(
       body: (LocalTools^, GitFixture.Repo^, Path) => A
   ): A =
@@ -210,6 +215,7 @@ object LocalToolsTests extends TestSuite {
         GitFixture.repository,
         repo.source,
         repo.root,
+        right(BranchPrefix.of("agent")),
         repo.processes,
         repo.inCopies,
         Clock.system(),
@@ -261,6 +267,7 @@ object LocalToolsTests extends TestSuite {
     Pushing
       .of(
         repo.source,
+        BranchPrefix.Grit,
         GitFixture.targetOf(remoteRepository),
         TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
         repo.environment,
@@ -285,6 +292,7 @@ object LocalToolsTests extends TestSuite {
         GitFixture.repository,
         repo.source,
         repo.root,
+        BranchPrefix.Grit,
         repo.processes,
         repo.inCopies,
         Clock.system()
@@ -438,7 +446,7 @@ object LocalToolsTests extends TestSuite {
       }
     }
     test(
-      "branch_state commits what a run's copy left uncommitted to its branch, untracked files among it, once however often it is asked, then reads its diff stat against origin's default branch; no check, no verdict"
+      "branch_state commits what a run's copy left uncommitted to its branch, untracked files among it, once however often it is asked, then reads its diff stat against origin's default branch; no check, no verdict, its branch under its clone's prefix"
     ) {
       val w = GitFixture.work("w-branch")
       inCopy(w) { (tools, repo, copy) =>
@@ -454,7 +462,7 @@ object LocalToolsTests extends TestSuite {
         Right(
           BranchState(
             w,
-            grit.core.place.BranchPrefix.Grit,
+            right(BranchPrefix.of("agent")),
             Some(
               CheckoutState.Diff.of(
                 "origin/main",
@@ -746,6 +754,7 @@ object LocalToolsTests extends TestSuite {
           GitFixture.repository,
           repo.source,
           repo.root,
+          BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           Clock.system()
@@ -848,6 +857,7 @@ object LocalToolsTests extends TestSuite {
           GitFixture.repository,
           repo.source,
           repo.root,
+          BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           Clock.system()
@@ -892,6 +902,7 @@ object LocalToolsTests extends TestSuite {
           GitFixture.repository,
           repo.source,
           repo.root,
+          BranchPrefix.Grit,
           repo.processes,
           repo.inCopies,
           Clock.system()
