@@ -8,23 +8,24 @@ import scala.annotation.tailrec
 import scala.concurrent.duration.FiniteDuration
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Console, Reply, TurnStatus}
-import grit.core.host.{Branch, Clipped, HostError, Processes, Runs}
+import grit.core.edge.{Console, Desks, Reply, TurnStatus}
+import grit.core.host.{Argv, Branch, Clipped, HostError, MachineName, Processes, Runs}
 import grit.core.id.{Sha256, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, TurnEnding}
 import grit.core.message.Message
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.{Directory, Repository, WorkName}
+import grit.core.secret.Secret
 import grit.core.store.{Acceptance, CheckoutState, Entry, Origin, Payload, WentOn}
 import grit.core.visibility.Subject
 import grit.dbos.sql.DbConfig
 import grit.host.checkout.{LocalProcesses, LocalRuns, LocalShell, Redaction}
-import grit.host.git.{BranchDiff, WorkingCopies}
-import grit.kit.deployment.Deployment
+import grit.host.git.{BranchDiff, Branches, PushTarget, WorkingCopies}
+import grit.kit.deployment.{Deployment, Offered, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
-import grit.kit.run.{Checks, Kit, Pushing}
-import grit.tools.FailedRuns
+import grit.kit.run.{Checks, Kit, Launch, LocalEdge, Pushing}
+import grit.tools.{FailedRuns, SourceTools}
 import grit.turn.TurnStream
 
 /** `work`: one text said to a deployment in a directory's session and its turns awaited, or
@@ -383,6 +384,240 @@ object Work {
       stubDelay: FiniteDuration,
       admit: Console.Runner -> Either[String, Unit]
   )
+
+  /** What a deployment supplies a work run: its program's name `program` (`grit`), the
+    * `deployment` over the database `secrets` names, the environment `env` (a remote's token is
+    * read from it, and checks run under it), what runs show cleared by `redaction`, how long the
+    * stub model waits before it answers when `secrets` holds no key (`stubDelay`), and `admit`,
+    * whether a run, dry or not, may go on given who runs the database's engine (`Left`: why not).
+    */
+  final case class Supplied(
+      program: String,
+      deployment: Deployment,
+      secrets: Secrets,
+      env: Map[String, String],
+      redaction: Redaction,
+      stubDelay: FiniteDuration,
+      admit: Console.Runner -> Either[String, Unit]
+  ) extends caps.Pure
+
+  /** Where a deployment runs `work` from: the directory `directory`, its links resolved, the text
+    * said in its session `session`; the coding tools `offered`; and, for a run in the directory,
+    * each commit compiled first with `compile` when given, and a shell read of `sources`' files
+    * answering after the line naming what reads them. A run `--in` takes both from its clone.
+    */
+  final case class Here(
+      directory: Directory,
+      session: String,
+      offered: Offered,
+      compile: Option[Argv],
+      sources: Option[SourceTools]
+  ) extends caps.Pure
+
+  /** What a run's place adds to its tools and its admission: its commits compiled first with
+    * `compile` when given, a shell read of `sources`' files named as it says, and `admit`.
+    */
+  private[kit] final case class Placed(
+      compile: Option[Argv],
+      sources: Option[SourceTools],
+      admit: Console.Runner -> Either[String, Unit]
+  )
+
+  /** `asked` run as `under` supplies it and `here` serves it, through the console of the
+    * deployment's engine ([[Kit.console]]), the coding tools served with `beside` when given,
+    * each model call printed through `print` as it goes and once answered, the task given at most
+    * `cap` turns. Dry: the first model call the file's text would make is shown ([[shown]]) and
+    * nothing is said. Otherwise the text is said and its turns awaited ([[said]]), `asked.check`
+    * run after each that answers. The run goes on in `here`'s directory, or with `asked.in` as a
+    * run of work in that repository's clone (from `under.deployment.repositories`), in its own
+    * working copy, held while it runs and removed once its pull request is open or merged. Its
+    * branch is pushed and offered on the clone's `remote` when the clone declares one. Why not,
+    * and then nothing is said: the file unread or blank ([[text]]); dry while a model key is set
+    * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, or its
+    * remote's token unset or refused; the database unreachable; `under.admit` refuses, or, for a
+    * run `--in`, another process runs the engine (a lock taken here is held until the process
+    * ends); the copy cannot be held; or as [[shown]] and [[said]] say.
+    */
+  def runSupplied(
+      asked: Asked,
+      cap: Int,
+      under: Supplied,
+      here: Here,
+      beside: Option[Console.Edge^],
+      clock: Clock^,
+      fresh: Fresh^,
+      print: String -> Unit
+  ): Either[String, Unit] =
+    for {
+      _ <- if (asked.dry && under.secrets.keys.nonEmpty) Left(keyed(under.program)) else Right(())
+      text <- text(under.program, asked.file)
+      ran <- placed(asked.in, text, under, here, clock, print) { (where, copies, pushing, at) =>
+        LocalEdge
+          .serving(
+            here.directory,
+            here.offered,
+            under.redaction,
+            clock,
+            fresh,
+            copies,
+            pushing,
+            Launch.guarding(under.deployment, under.secrets),
+            under.deployment.visibility.clearances,
+            at.sources,
+            at.compile,
+            org.slf4j.LoggerFactory.getLogger("grit.edge")
+          ) { coding =>
+            run(
+              asked,
+              text,
+              cap,
+              Under(
+                under.deployment,
+                under.secrets,
+                where,
+                under.env,
+                under.redaction,
+                under.stubDelay,
+                at.admit
+              ),
+              joined(coding, beside),
+              clock,
+              fresh,
+              print
+            )
+          }
+          .flatten
+      }.flatten
+    } yield ran
+
+  /** `use` given where a run of `text` goes on, as `in` asks, and what that place adds to it: at
+    * `here`'s directory in its session, with `here`'s compile and sources and `under.admit`; or as
+    * the run `in` names (or [[WorkName.named]] names `text`'s) of its repository's clone, in its
+    * own working copy, pushed as the clone's `remote` says, with the clone's compile and sources,
+    * admitted only as `under.admit` and [[startedHere]] both allow. What `use` answers must not
+    * hold the [[Where]]. Why not, before `use` runs: as [[runSupplied]] says of the repository.
+    */
+  private[kit] def placed[A](
+      in: Option[InRepository],
+      text: String,
+      under: Supplied,
+      here: Here,
+      clock: Clock^,
+      print: String -> Unit
+  )(
+      use: (Where^, Option[WorkingCopies^], Option[Pushing^], Placed) => A
+  ): Either[String, A] =
+    in match {
+      case None =>
+        Right(
+          use(
+            Where.At(
+              Origin.Tui(here.directory, here.session),
+              Path.of(Directory.value(here.directory))
+            ),
+            None,
+            None,
+            Placed(here.compile, here.sources, under.admit)
+          )
+        )
+      case Some(InRepository(repository, run)) =>
+        val asked = s"${under.program} work --in ${repository.name}"
+        val machines = under.deployment.machines
+        under.deployment.repositories.find(_.repository == repository) match {
+          case None =>
+            val declared = under.deployment.repositories.map(_.repository.name).sorted
+            Left(
+              s"$asked: the deployment declares no clone of it, " +
+                (if (declared.isEmpty) "nor of any repository"
+                 else s"only of ${declared.mkString(", ")}")
+            )
+          case Some(clone) if machines.of(repository.place) != machines.engine =>
+            Left(
+              s"$asked: the machine ${MachineName.value(machines.of(repository.place))} holds " +
+                s"its clone, not the engine's, ${MachineName.value(machines.engine)}: run it there"
+            )
+          case Some(clone) =>
+            pushed(clone, under, clock) { (pushing, branches) =>
+              val copies: WorkingCopies^ =
+                LocalEdge.copies(clone, under.redaction, clock, branches, print)
+              use(
+                Where.Copy(copies, run.getOrElse(WorkName.named(text)), pushing),
+                Some(copies),
+                pushing,
+                Placed(
+                  clone.compile,
+                  clone.sources,
+                  r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
+                )
+              )
+            }.left.map(why => s"$asked: $why")
+        }
+    }
+
+  /** How `clone`'s runs are pushed and offered: on its `remote`, opened with the token read from
+    * `under.env`, git run in the process's own environment, as the copies' git is
+    * ([[LocalEdge.copies]]); `None` when it declares none. Why not: the token unset or refused,
+    * or as the remote's maker and [[Pushing.of]] refuse.
+    */
+  private def pushed[A](
+      clone: RepositoryClone,
+      under: Supplied,
+      clock: Clock^
+  )(use: (Option[Pushing^], Option[Branches^]) => A): Either[String, A] =
+    clone.remote match {
+      case None => Right(use(None, None))
+      case Some(remote) =>
+        Secret.read(under.env, remote.token) match {
+          case Left(refused) => Left(refused.message)
+          case Right(secret) =>
+            remote.open(secret, clock) match {
+              case Left(why) => Left(s"${remote.named}: $why")
+              case Right(repository) =>
+                PushTarget.of(repository) match {
+                  case Left(why) => Left(s"${remote.named}: $why")
+                  case Right(target) =>
+                    Pushing.of(
+                      clone.at,
+                      target,
+                      secret,
+                      sys.env,
+                      under.redaction,
+                      remote.place,
+                      remote.named
+                    ) match {
+                      case Left(why) => Left(s"${remote.named}: $why")
+                      case Right(pushing) => Right(use(Some(pushing), Some(pushing.branches)))
+                    }
+                }
+            }
+        }
+    }
+
+  /** Whether a run of work in a working copy may go on under `runner`, run as `program`: only on
+    * an engine this process runs, whose deployment believes the repository's files as this one
+    * declares them.
+    */
+  private[kit] def startedHere(program: String)(runner: Console.Runner): Either[String, Unit] =
+    runner match {
+      case Console.Runner.Here => Right(())
+      case Console.Runner.Elsewhere(_) =>
+        Left(
+          s"$program work --in runs only on an engine it starts, and another process runs this " +
+            "database's engine, which may not believe the repository's files as this one does: " +
+            "stop it, or run without --in"
+        )
+    }
+
+  /** `coding` served, and `beside` after it when given. */
+  private def joined(coding: Console.Edge^, beside: Option[Console.Edge^]): Console.Edge^ =
+    beside match {
+      case None => coding
+      case Some(other) =>
+        (desks: Desks^) => {
+          coding.serve(desks)
+          other.serve(desks)
+        }
+    }
 
   /** `asked` run as `under` supplies it, through the console of the deployment's engine
     * ([[Kit.console]]), `here` served first and each model call printed through `print` as it

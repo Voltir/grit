@@ -13,7 +13,7 @@ import grit.core.recipe.TurnRecipe
 import grit.core.speech.Speaking
 import grit.core.visibility.{Cap, Cleared, Compartments, Integrity, Party}
 import grit.formats.choice.Defaults
-import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer}
+import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer, RepositoryClone}
 import grit.models.{JevConfig, OpenRouterConfig, Seed}
 import grit.slack.edge.SlackAccounts
 import grit.slack.event.TeamId
@@ -63,8 +63,8 @@ private[main] object Deploying {
     * may carry text a site's visitor wrote (a page's path or title, a session's source), and the
     * tool writes each value as a JSON string. With [[ChatEdges.ScoutVar]] set, every conversation in a directory reaches
     * `service:scout` and its results are believed up to member, since scout reports what the
-    * compiler read of that conversation's own checkout. The first
-    * variable malformed, or the deployment refused, is the failure.
+    * compiler read of that conversation's own checkout. It declares the clones `repositories`.
+    * The first variable malformed, or the deployment refused, is the failure.
     */
   private[main] def deployment(
       env: Map[String, String],
@@ -74,7 +74,8 @@ private[main] object Deploying {
       zone: java.time.ZoneId,
       slackIn: Option[TeamId] = None,
       reaches: Vector[Reaches] = Vector.empty,
-      recipe: TurnRecipe = TurnRecipe.Shipped
+      recipe: TurnRecipe = TurnRecipe.Shipped,
+      repositories: Vector[RepositoryClone] = Vector.empty
   ): Either[String, Deployment] = {
     val serving = edges.nonEmpty
     for {
@@ -151,7 +152,8 @@ private[main] object Deploying {
           persona = Persona.Grit,
           identities = identities,
           files = FileArea.Bounds.Default.copy(expiry = expiry),
-          formats = Formatted
+          formats = Formatted,
+          repositories = repositories
         )
         .left
         .map(_.message)

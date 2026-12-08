@@ -8,16 +8,16 @@ import scala.collection.mutable
 import grit.app.config.RepositoriesEnv
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
-import grit.core.host.{Argv, Processes, RelPath}
+import grit.core.host.{Argv, Processes, RelPath, RemoteRepository}
 import grit.core.place.{Directory, Namespace, Place}
 import grit.core.recipe.TurnRecipe
-import grit.core.secret.{TestSecrets, Variable as SecretVariable}
+import grit.core.secret.{Secret, Variable as SecretVariable}
 import grit.core.store.{CheckoutState, Origin, Payload, WentOn}
 import grit.core.visibility.Subject
 import grit.dbos.sql.{DbConfig, TestPostgres}
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
 import grit.host.git.{GitFixture, WorkingCopies}
-import grit.kit.deployment.{Deployment, Offered}
+import grit.kit.deployment.{Deployment, Offered, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.Rehearsed
 import grit.kit.run.{Kit, Pushing}
@@ -550,10 +550,10 @@ object WorkLiveTests extends TestSuite {
     }
   }
 
-  /** A run `w1` of `repo` said through the stub model, its check passing, its branch pushed to
-    * `repo`'s bare origin and offered on a fake remote repository; with `offerFirst`, the branch
-    * offered before the run, as a run killed after its offer left it. What it came to, what it
-    * printed, and the fake.
+  /** A run `w1` of `repo` said through the stub model by the kit's `work --in` ([[Work.runSupplied]]),
+    * its check passing, its branch pushed to `repo`'s bare origin and offered on a fake remote
+    * repository the clone declares; with `offerFirst`, the branch offered before the run, as a run
+    * killed after its offer left it. What it came to, what it printed, and the fake.
     */
   private def pushed(
       root: Path,
@@ -562,18 +562,43 @@ object WorkLiveTests extends TestSuite {
       offerFirst: Boolean
   ): (Either[String, Unit], Vector[String], GitFixture.FakeRemoteRepository) = {
     val config = TestPostgres.freshDatabase(database)
-    val deployment = deployed(root)
-    val secrets =
-      Secrets.of(ServedDeployment.env(config), deployment).fold(r => sys.error(r.message), identity)
     val clock = Clock.system()
     val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+    val token = SecretVariable("GRIT_REMOTE_REPOSITORY_TOKEN")
+    val place = Place.under(Namespace.Service, Vector("github", "acme", "app"))
+    // `open` hands back the one fake, so the test reads what the run asked of it: a capability
+    // only handed back is not charged to a declaration (docs/capture-checking.md).
+    val declared = new RemoteRepository.Declared("acme/app", place, token) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
+    }
+    val deployment = right(
+      Deploying.deployment(
+        Map(ChatEdges.ScoutVar -> root.resolve("scout").toString),
+        offered,
+        Vector.empty,
+        Vector.empty,
+        java.time.ZoneOffset.UTC,
+        recipe = TurnRecipe.Tasked,
+        repositories = Vector(
+          RepositoryClone(
+            GitFixture.repository,
+            repo.source,
+            repo.root,
+            None,
+            remote = Some(declared)
+          )
+        )
+      )
+    )
+    val secrets =
+      Secrets.of(ServedDeployment.env(config), deployment).fold(r => sys.error(r.message), identity)
     val pushing = Pushing.of(
       repo.source,
       GitFixture.targetOf(remote),
-      TestSecrets.of(SecretVariable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+      GitFixture.secret,
       repo.environment,
       Redaction.of(Map.empty),
-      Place.under(Namespace.Service, Vector("github", "acme", "app")),
+      place,
       "acme/app"
     ) match {
       case Right(p) => p
@@ -615,41 +640,25 @@ object WorkLiveTests extends TestSuite {
       Some(Work.InRepository(GitFixture.repository, Some(run)))
     )
     val printed = mutable.ArrayBuffer.empty[String]
-    val ran = ChatEdges
-      .serving(
-        right(Directory.of(root.toString)),
-        root,
-        offered,
-        None,
+    val _ = Files.writeString(asked.file, "say hello")
+    val ran = Work.runSupplied(
+      asked,
+      Work.DefaultTurns,
+      Work.Supplied(
+        "grit",
+        deployment,
+        secrets,
+        sys.env + (SecretVariable.value(token) -> GitFixture.token),
         Redaction.of(Map.empty),
-        clock,
-        Fresh.random(),
-        grit.core.classify.ClearedClassifier.none("no machine check here"),
-        grit.core.visibility.Clearances.Empty,
-        None,
-        Some(copies),
-        Some(pushing)
-      )(here =>
-        Work.run(
-          asked,
-          "say hello",
-          Work.DefaultTurns,
-          Work.Under(
-            deployment,
-            secrets,
-            Work.Where.Copy(copies, run, Some(pushing)),
-            sys.env,
-            Redaction.of(Map.empty),
-            scala.concurrent.duration.Duration.Zero,
-            RepositoriesEnv.startedHere
-          ),
-          here,
-          clock,
-          Fresh.random(),
-          printed += _
-        )
-      )
-      .flatten
+        scala.concurrent.duration.Duration.Zero,
+        _ => Right(())
+      ),
+      Work.Here(right(Directory.of(root.toString)), "default", offered, None, None),
+      None,
+      clock,
+      Fresh.random(),
+      printed += _
+    )
     (ran, printed.toVector, remote)
   }
 }

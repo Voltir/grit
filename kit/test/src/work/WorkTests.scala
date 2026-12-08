@@ -7,14 +7,19 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.host.{Argv, Branch, HostError, Processes, RelPath}
+import grit.core.edge.Console
+import grit.core.host.{Argv, Branch, HostError, MachineName, Processes, RelPath, RemoteRepository}
 import grit.core.id.{ConversationId, EntryId, EntrySeq, SourceId, ToolCallId, TurnSeq, WorkflowId}
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message}
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.{Directory, Namespace, Place, Repository, WorkName}
+import grit.core.secret.{Secret, Variable}
 import grit.core.store.{CheckoutState, Entry, Payload, TestWentOn, WentOn}
 import grit.core.visibility.Integrity
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
+import grit.host.git.GitFixture
+import grit.kit.deployment.{Deployment, Deployments, Offered, RepositoryClone}
+import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearsed}
 
 import utest.*
@@ -541,5 +546,155 @@ object WorkTests extends TestSuite {
         Left("GRIT_WORK_TURNS is a whole number of at least 1, not many")
       )
     }
+
+    test(
+      "work --in a repository the deployment declares no clone of is refused, naming those it declares, and nothing is said"
+    ) {
+      inRun(Vector(clone(GitFixture.repository, Path.of("/nowhere"), None))) { (run, printed) =>
+        val other = Repository.of("other").fold(sys.error, identity)
+        (run(Some(Work.InRepository(other, None))), printed()) ==> (
+          Left("acme work --in other: the deployment declares no clone of it, only of grit"),
+          Vector()
+        )
+      }
+    }
+
+    test("work --in a repository held on a machine other than the engine's is refused") {
+      val box = MachineName.of("box").fold(sys.error, identity)
+      inRun(
+        Vector(clone(GitFixture.repository, Path.of("/nowhere"), None)),
+        holding = Vector(GitFixture.repository -> box),
+        runs = Map(box -> 1)
+      ) { (run, printed) =>
+        (run(Some(Work.InRepository(GitFixture.repository, None))), printed()) ==> (
+          Left(
+            "acme work --in grit: the machine box holds its clone, not the engine's, local: " +
+              "run it there"
+          ),
+          Vector()
+        )
+      }
+    }
+
+    test("a run in a working copy goes on only on an engine this process runs") {
+      (
+        Work.startedHere("acme")(Console.Runner.Here),
+        Work.startedHere("acme")(Console.Runner.Elsewhere(None))
+      ) ==> (
+        Right(()),
+        Left(
+          "acme work --in runs only on an engine it starts, and another process runs this " +
+            "database's engine, which may not believe the repository's files as this one does: " +
+            "stop it, or run without --in"
+        )
+      )
+    }
+
+    test(
+      "a run in a clone that declares a remote pushes its branch and reads how it stands; one in a clone without reads none"
+    ) {
+      GitFixture.inRepository { repo =>
+        val origin = repo.origin.toString
+        def stood(remote: Option[RemoteRepository.Declared]) = {
+          val deployment = Deployments
+            .of(repositories = Vector(clone(GitFixture.repository, repo.source, remote)))
+            .fold(r => sys.error(r.message), identity)
+          Work
+            .placed(
+              Some(Work.InRepository(GitFixture.repository, Some(GitFixture.work("w1")))),
+              "say hello",
+              supplied(deployment, Map(TokenVar -> GitFixture.token)),
+              here(repo.root),
+              Clock.system(),
+              _ => ()
+            ) { (where, _, _, _) =>
+              where.within((_, stands) => stands()) match {
+                case Right(s) => Right(s)
+                case Left(e) => Left(e.message)
+              }
+            }
+            .flatten
+        }
+        (stood(Some(declaring(origin))), stood(None)) ==> (
+          Right(Some(Right(Branch.Stands.Unpushed))),
+          Right(None)
+        )
+      }
+    }
+  }
+
+  private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
+
+  /** A remote repository of `pushedTo`, each one opened new and holding no pull request. */
+  private def declaring(pushedTo: String): RemoteRepository.Declared =
+    new RemoteRepository.Declared(
+      "acme/app",
+      Place.under(Namespace.Service, Vector("github", "acme", "app")),
+      Variable(TokenVar)
+    ) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
+        Right(new GitFixture.FakeRemoteRepository(pushedTo))
+    }
+
+  private def clone(
+      repository: Repository,
+      at: Path,
+      remote: Option[RemoteRepository.Declared]
+  ): RepositoryClone =
+    RepositoryClone(repository, at, at.resolveSibling("copies"), None, remote = remote)
+
+  private def supplied(deployment: Deployment, env: Map[String, String]): Work.Supplied =
+    Work.Supplied(
+      "acme",
+      deployment,
+      // A database no run reaches: each refusal comes before the console opens.
+      Secrets
+        .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://127.0.0.1:1/unreached"), deployment)
+        .fold(r => sys.error(r.message), identity),
+      env,
+      Redaction.of(Map.empty),
+      Duration.Zero,
+      _ => Right(())
+    )
+
+  private def here(at: Path): Work.Here =
+    Work.Here(
+      Directory.of(at.toRealPath().toString).fold(sys.error, identity),
+      "default",
+      Offered.Read,
+      None,
+      None
+    )
+
+  /** `body` given a run of a task in a fresh directory, under a deployment declaring `clones`,
+    * as `--in` asks, and what it printed.
+    */
+  private def inRun[A](
+      clones: Vector[RepositoryClone],
+      holding: Vector[(Repository, MachineName)] = Vector.empty,
+      runs: Map[MachineName, Int] = Map.empty
+  )(body: (Option[Work.InRepository] => Either[String, Unit], () => Vector[String]) => A): A = {
+    val deployment = Deployments
+      .of(repositories = clones, holding = holding, runs = runs)
+      .fold(r => sys.error(r.message), identity)
+    val dir = Files.createTempDirectory("work-run")
+    try {
+      val file = Files.writeString(dir.resolve("task.md"), "say hello")
+      val printed = scala.collection.mutable.ArrayBuffer.empty[String]
+      body(
+        in =>
+          Work.runSupplied(
+            Work.Asked(file, dry = false, None, in),
+            Work.DefaultTurns,
+            supplied(deployment, Map.empty),
+            here(dir),
+            None,
+            Clock.system(),
+            Fresh.random(),
+            line => { printed += line; () }
+          ),
+        () => printed.toVector
+      )
+    } finally removed(dir)
   }
 }
