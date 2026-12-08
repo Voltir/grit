@@ -90,8 +90,8 @@ final class WorkingCopies(
     * one made now is set up first, and so is one there that never passed (its process killed
     * mid-way, or made before a set-up was declared). Another open of the same run in this process
     * waits for that set-up rather than running its own, and other runs' opens do not wait on it;
-    * another process's [[held]] is refused while it runs, but its bare `opened` is not made to
-    * wait. When it fails, `Failed` says why: a copy made now has its builds stopped and is
+    * another process's open of it, bare or held, is refused while it runs (a bare one when that
+    * process declares a set-up too). When it fails, `Failed` says why: a copy made now has its builds stopped and is
     * removed, its branch kept; one that was there is kept as it was. Either is set up again at
     * its next open.
     */
