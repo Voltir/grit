@@ -587,6 +587,24 @@ object WorkTests extends TestSuite {
       )
     }
 
+    test(
+      "a run --in is admitted on an engine another process runs never, a run in the directory as the deployment admits it"
+    ) {
+      val deployment = declaringAt(Path.of("/nowhere"), None)
+      def admitted(in: Option[Work.InRepository]) =
+        placing(deployment, Map.empty, in)((_, at) => at.admit(Console.Runner.Elsewhere(None)))
+      (admitted(Some(Work.InRepository(GitFixture.repository, None))), admitted(None)) ==> (
+        Right(
+          Left(
+            "acme work --in runs only on an engine it starts, and another process runs this " +
+              "database's engine, which may not believe the repository's files as this one " +
+              "does: stop it, or run without --in"
+          )
+        ),
+        Right(Right(()))
+      )
+    }
+
     test("a run in a working copy goes on only on an engine this process runs") {
       (
         Work.startedHere("acme")(Console.Runner.Here),
