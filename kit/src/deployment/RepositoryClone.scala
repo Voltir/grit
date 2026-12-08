@@ -2,7 +2,7 @@ package grit.kit.deployment
 
 import java.nio.file.Path
 
-import grit.core.host.{Argv, RemoteRepository, Shutdown}
+import grit.core.host.{Argv, RemoteRepository, SetUp, Shutdown}
 import grit.core.place.Repository
 import grit.tools.SourceTools
 
@@ -21,7 +21,9 @@ import grit.tools.SourceTools
   * `branch_state` has read it, only as a rule the allowlist hosting it clears, as it runs a script
   * the copy's runs may edit; `None`: nothing. `remote`: where `work --in`'s runs push their
   * branches and offer their pull requests; `None`: they push nothing. A served deployment's coding
-  * children push nothing either way.
+  * children push nothing either way. `setUp`: what readies each copy made
+  * ([[grit.core.host.SetUp]]), only as a rule the allowlist of a coding subagent working in the
+  * repository clears, as it runs files a run may have written; `None`: nothing.
   */
 final case class RepositoryClone(
     repository: Repository,
@@ -30,5 +32,6 @@ final case class RepositoryClone(
     compile: Option[Argv],
     sources: Option[SourceTools] = None,
     shutdown: Option[Shutdown] = None,
-    remote: Option[RemoteRepository.Declared] = None
+    remote: Option[RemoteRepository.Declared] = None,
+    setUp: Option[SetUp] = None
 ) extends caps.Pure

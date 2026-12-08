@@ -408,6 +408,11 @@ enum DeploymentRefusal {
     */
   case ShutdownUncleared(repository: Repository, shutdown: Argv)
 
+  /** `repository` declares the set-up `setUp`, which no allowlist of a coding subagent working in
+    * it clears: it runs files a run may have written.
+    */
+  case SetUpUncleared(repository: Repository, setUp: Argv)
+
   /** Its engine's machine, the machines holding its repositories and their run limits are
     * refused by [[Machines.of]], saying `why`.
     */
@@ -491,6 +496,8 @@ enum DeploymentRefusal {
       s"the repository ${repository.name} declares the compile `${compile.written}`, which the allowlist its coding subagents run under does not permit"
     case ShutdownUncleared(repository, shutdown) =>
       s"the repository ${repository.name} declares the shutdown `${shutdown.written}`, which the allowlist its coding subagents run under does not clear"
+    case SetUpUncleared(repository, setUp) =>
+      s"the repository ${repository.name} declares the set-up `${setUp.written}`, which no allowlist its coding subagents run under clears"
     case MachinesMisdeclared(why) => why
   }
 }
@@ -845,7 +852,8 @@ object Deployment {
     * edge takes a hosted edge's name, a repository is declared twice, a coding type's has no clone,
     * a machine is declared to hold a repository it has no clone of, two types at one differ in
     * allowlist, a hosted repository's compile is not on its allowlist, or its shutdown is not a rule
-    * its allowlist clears.
+    * its allowlist clears, or a repository's set-up is not a rule the allowlist hosting it clears
+    * (a repository no coding type works in has none).
     */
   private def hosting(
       edges: Vector[ServedEdge],
@@ -911,13 +919,27 @@ object Deployment {
         .flatMap(h =>
           h.cloned.shutdown
             .map(_.command)
-            .filterNot(c => h.allowlist.cleared.exists(_.permits(c)))
+            .filterNot(clears(h, _))
             .map(DeploymentRefusal.ShutdownUncleared(h.cloned.repository, _))
+        )
+        .headOption
+        .toLeft(())
+      _ <- repositories
+        .sortBy(_.repository.name)
+        .flatMap(c =>
+          c.setUp
+            .map(_.command)
+            .filterNot(s => hosted.exists(h => h.cloned.repository == c.repository && clears(h, s)))
+            .map(DeploymentRefusal.SetUpUncleared(c.repository, _))
         )
         .headOption
         .toLeft(())
     } yield hosted
   }
+
+  /** Whether a rule of the allowlist `hosted` runs under clears `command`. */
+  private def clears(hosted: Hosted, command: Argv): Boolean =
+    hosted.allowlist.cleared.exists(_.permits(command))
 
   /** Every schedule declared, each with its declarer: each of `plugins`', then `own`. */
   private def declared(

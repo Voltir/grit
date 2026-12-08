@@ -100,7 +100,8 @@ object DeploymentTests extends TestSuite {
       r: grit.core.place.Repository,
       at: String = "/clones",
       compile: Option[grit.core.host.Argv] = None,
-      shutdown: Option[grit.core.host.Shutdown] = None
+      shutdown: Option[grit.core.host.Shutdown] = None,
+      setUp: Option[grit.core.host.SetUp] = None
   ): RepositoryClone =
     RepositoryClone(
       r,
@@ -108,7 +109,8 @@ object DeploymentTests extends TestSuite {
       java.nio.file.Path.of("/copies"),
       compile,
       None,
-      shutdown
+      shutdown,
+      setUp = setUp
     )
 
   private def of(edges: Vector[grit.core.edge.ServedEdge], tools: Offered = Offered.Read) =
@@ -1271,6 +1273,52 @@ object DeploymentTests extends TestSuite {
             "coding subagents run under does not clear"
         ),
         Right(Vector(Some(shutdown)))
+      )
+    }
+
+    test(
+      "a set-up no rule of its repository's allowlist clears is refused, naming both, and so is " +
+        "one no coding subagent hosts; one its allowlist clears is hosted with it"
+    ) {
+      import SubagentFixtures.{coder, ok, scratch}
+      val install = ok(grit.core.host.Argv.of("npm", "ci"))
+      val rule = grit.core.host.Allowlist.Rule.Exactly(install)
+      val clears = ok(grit.core.host.Allowlist.of(Vector(rule), 1.minute, Vector(rule)))
+      def hosted(allowlist: grit.core.host.Allowlist) =
+        ok(
+          Subagents.of(
+            Vector(
+              ok(
+                SubagentFixtures.subagent(
+                  coder,
+                  Subagent.Tools.Coding(Vector.empty, scratch, allowlist),
+                  Integrity.Member
+                )
+              )
+            )
+          )
+        )
+      val setUp = ok(grit.core.host.SetUp.of(install, 5.minutes))
+      val declaring = Vector(clone(scratch, setUp = Some(setUp)))
+      val refused = Deployments.of(
+        subagents = hosted(SubagentFixtures.coding.allowlist),
+        repositories = declaring
+      )
+      (
+        refused.map(_ => ()),
+        refused.left.map(_.message),
+        Deployments.of(repositories = declaring).map(_ => ()),
+        Deployments
+          .of(subagents = hosted(clears), repositories = declaring)
+          .map(_.hosted.map(_.cloned.setUp))
+      ) ==> (
+        Left(DeploymentRefusal.SetUpUncleared(scratch, install)),
+        Left(
+          "the repository scratch declares the set-up `npm ci`, which no allowlist its coding " +
+            "subagents run under clears"
+        ),
+        Left(DeploymentRefusal.SetUpUncleared(scratch, install)),
+        Right(Vector(Some(setUp)))
       )
     }
 
