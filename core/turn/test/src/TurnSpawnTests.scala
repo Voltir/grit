@@ -254,6 +254,7 @@ object TurnSpawnTests extends TestSuite {
       val check = SubagentFixtures.ok(grit.core.host.Argv.of("git", "status"))
       val state = grit.core.agent.BranchState(
         SubagentFixtures.ok(grit.core.place.WorkName.of("s1-0-0123456789abcdef")),
+        grit.core.place.BranchPrefix.Grit,
         None,
         Some(grit.core.store.Acceptance.Passed)
       )

@@ -291,7 +291,9 @@ object SqlSpawnsTests extends TestSuite {
           )
           val answer = ujson.write(
             OutcomeJson.answer(
-              BranchRequest.answer(BranchState(ok(WorkName.of("w-any")), None, None))
+              BranchRequest.answer(
+                BranchState(ok(WorkName.of("w-any")), grit.core.place.BranchPrefix.Grit, None, None)
+              )
             )
           )
           // Dispatched, then answered as an edge answers it ([[SqlDesk.answer]]), committed.
@@ -336,7 +338,12 @@ object SqlSpawnsTests extends TestSuite {
           }
         }
         (stood("w-public", Label.Public), stood("w-internal", Label.at(Level.Internal))) ==>
-          (Some(BranchState(ok(WorkName.of("w-any")), None, None)), None)
+          (
+            Some(
+              BranchState(ok(WorkName.of("w-any")), grit.core.place.BranchPrefix.Grit, None, None)
+            ),
+            None
+          )
       } finally engine.close()
     }
     test(

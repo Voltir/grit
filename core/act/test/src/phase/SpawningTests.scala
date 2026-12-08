@@ -198,10 +198,23 @@ object SpawningTests extends TestSuite {
     /** What `requests` come to replayed in a fresh runtime from their parent's history, or why
       * that history did not replay.
       */
-    def replayed(requests: Spawning.Request*): Either[String, Vector[String]] = {
+    def replayed(requests: Spawning.Request*): Either[String, Vector[String]] =
+      replayedAs(identity)(requests*)
+
+    /** As [[replayed]], each step's recorded output first rewritten by `rewrite`: a history
+      * recorded in an older form.
+      */
+    def replayedAs(
+        rewrite: String => String
+    )(requests: Spawning.Request*): Either[String, Vector[String]] = {
       val id = workflow(requests)
+      val history = durable.history(id).map {
+        case InMemoryDurable.Step(name, InMemoryDurable.Outcome.Output(o)) =>
+          InMemoryDurable.Step(name, InMemoryDurable.Outcome.Output(rewrite(o)))
+        case other => other
+      }
       new InMemoryDurable(resolve = _ => Clearance.of(Label.Public), visibility = visibility)
-        .replay(id, durable.history(id)) { _ => body(requests) }
+        .replay(id, history) { _ => body(requests) }
         .map(_.split("\n").toVector)
     }
 
@@ -496,7 +509,12 @@ object SpawningTests extends TestSuite {
     test(
       "a child whose room the parent's transaction may not read is Unread, never its branch or its text"
     ) {
-      val state = BranchState(ok(grit.core.place.WorkName.of("fix-typo")), None, None)
+      val state = BranchState(
+        ok(grit.core.place.WorkName.of("fix-typo")),
+        grit.core.place.BranchPrefix.Grit,
+        None,
+        None
+      )
       val w = new World(
         labelling("internal-child", internal),
         Vector(replied("Secret.")),
@@ -513,9 +531,14 @@ object SpawningTests extends TestSuite {
     }
 
     test(
-      "a child that made no branch call is Replied with none, read as before; one whose call was answered is Replied with its branch, recorded and replayed"
+      "a child that made no branch call is Replied with none, read as before; one whose call was answered is Replied with its branch, recorded and replayed, and one recorded with no prefix replays under grit"
     ) {
-      val state = BranchState(ok(grit.core.place.WorkName.of("fix-typo")), None, None)
+      val state = BranchState(
+        ok(grit.core.place.WorkName.of("fix-typo")),
+        ok(grit.core.place.BranchPrefix.of("agent")),
+        None,
+        None
+      )
       val none = new World(does = Vector(replied("Found it.")))
       val read = new World(does = Vector(replied("Found it.")), branch = Some(state))
       val (t1, t2) = (none.parent("no-branch"), read.parent("branch"))
@@ -525,16 +548,18 @@ object SpawningTests extends TestSuite {
         none.outputs(t1).lastOption,
         read.spawn(asked),
         read.outputs(t2).lastOption,
-        read.replayed(asked)
+        read.replayed(asked),
+        read.replayedAs(_.replace(""","prefix":"agent"""", ""))(asked)
       ) ==> (
         Vector("Replied(c2, Found it.@member, Exact(0.01))"),
         Some(
           "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"}}"""
         ),
-        Vector("Replied(c2, Found it.@member, Exact(0.01), branch grit/fix-typo)"),
+        Vector("Replied(c2, Found it.@member, Exact(0.01), branch agent/fix-typo)"),
         Some(
-          "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"},"branch":{"run":"fix-typo"}}"""
+          "read:0:0" -> """{"said":{"text":"Found it.","integrity":"member"},"spent":{"exact":"0.01"},"branch":{"run":"fix-typo","prefix":"agent"}}"""
         ),
+        Right(Vector("Replied(c2, Found it.@member, Exact(0.01), branch agent/fix-typo)")),
         Right(Vector("Replied(c2, Found it.@member, Exact(0.01), branch grit/fix-typo)"))
       )
     }

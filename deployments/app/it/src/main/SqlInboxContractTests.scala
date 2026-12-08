@@ -363,6 +363,7 @@ object SqlInboxContractTests extends InboxContract, caps.SharedCapability {
       )
       val state = BranchState(
         WorkName.of("w-branch").fold(e => sys.error(e.toString), identity),
+        grit.core.place.BranchPrefix.Grit,
         diff,
         None
       )

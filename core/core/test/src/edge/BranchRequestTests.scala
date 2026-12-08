@@ -28,7 +28,8 @@ object BranchRequestTests extends TestSuite {
     internal
   )
   private val turn = TurnRef(in.id, TurnSeq.First)
-  private val state = BranchState(run, None, Some(Acceptance.Passed))
+  private val state =
+    BranchState(run, grit.core.place.BranchPrefix.Grit, None, Some(Acceptance.Passed))
 
   private val cleared = TestTx.fake(Clearance.of(internal))
   private val below = TestTx.fake(Clearance.of(Label.Public))

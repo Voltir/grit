@@ -344,7 +344,10 @@ object TurnDelegateTests extends TestSuite {
             child,
             reply,
             grit.core.message.Cost.Exact(BigDecimal("0.04")),
-            Some(grit.core.agent.BranchState(run, Some(diff), Some(failed)))
+            Some(
+              grit.core.agent
+                .BranchState(run, grit.core.place.BranchPrefix.Grit, Some(diff), Some(failed))
+            )
           )
         ),
         Delegated.said(
@@ -353,7 +356,10 @@ object TurnDelegateTests extends TestSuite {
             child,
             reply,
             grit.core.message.Cost.AtLeast(BigDecimal(0)),
-            Some(grit.core.agent.BranchState(run, None, Some(Acceptance.Passed)))
+            Some(
+              grit.core.agent
+                .BranchState(run, grit.core.place.BranchPrefix.Grit, None, Some(Acceptance.Passed))
+            )
           )
         )
       ) ==> (

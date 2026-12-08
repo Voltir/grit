@@ -149,6 +149,7 @@ object InMemoryInboxTests extends InboxContract {
         .fold(sys.error(s"no conversation of $turn"))(_.origin.place)
       val state = BranchState(
         WorkName.of("w-branch").fold(e => sys.error(e), identity),
+        grit.core.place.BranchPrefix.Grit,
         diff,
         None
       )

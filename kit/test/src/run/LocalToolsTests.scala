@@ -454,6 +454,7 @@ object LocalToolsTests extends TestSuite {
         Right(
           BranchState(
             w,
+            grit.core.place.BranchPrefix.Grit,
             Some(
               CheckoutState.Diff.of(
                 "origin/main",
