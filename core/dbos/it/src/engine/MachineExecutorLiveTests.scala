@@ -108,13 +108,16 @@ object MachineExecutorLiveTests extends TestSuite {
       }
     }
 
-  /** Ends the server session holding [[Laptop]]'s lock. */
+  /** Ends the server session holding [[Laptop]]'s lock on `config`'s database. Every `it` JVM
+    * shares one server, and another suite's laptop holds a lock of the same name on its own.
+    */
   private def terminateLock(config: DbConfig): Unit =
     LiveDb.connected(config) { c =>
       Using.resource(c.createStatement()) { s =>
         Using.resource(
           s.executeQuery(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'grit-lock-laptop'"
+            """SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              | WHERE application_name = 'grit-lock-laptop' AND datname = current_database()""".stripMargin
           )
         )(_ => ())
       }

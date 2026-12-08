@@ -73,13 +73,17 @@ object MachineServeLiveTests extends TestSuite {
     }
   }
 
-  /** The server pid of the session holding [[laptop]]'s lock, if one does. */
+  /** The server pid of the session holding [[laptop]]'s lock on `config`'s database, if one
+    * does. Every `it` JVM shares one server, and another suite's laptop holds a lock of the same
+    * name on its own.
+    */
   private def lockHolder(config: DbConfig): Option[Int] =
     LiveDb.connected(config) { c =>
       Using.resource(c.createStatement()) { s =>
         Using.resource(
           s.executeQuery(
-            "SELECT pid FROM pg_stat_activity WHERE application_name = 'grit-lock-laptop'"
+            """SELECT pid FROM pg_stat_activity
+              | WHERE application_name = 'grit-lock-laptop' AND datname = current_database()""".stripMargin
           )
         )(rs => Option.when(rs.next())(rs.getInt(1)))
       }
