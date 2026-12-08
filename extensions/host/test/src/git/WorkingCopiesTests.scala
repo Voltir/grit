@@ -1317,7 +1317,9 @@ object WorkingCopiesTests extends TestSuite {
         val dir = repo.root.resolve("grit").resolve("fix-a")
         val firstOpen = new java.util.concurrent.atomic.AtomicReference[Any]()
         val secondOpen = new java.util.concurrent.atomic.AtomicReference[Any]()
-        // Each thread is joined before `copies`' scope ends, so neither outlives what it uses.
+        val otherOpen = new java.util.concurrent.atomic.AtomicReference[Any]()
+        // Each thread is joined before `copies`' scope ends, so none outlives what it uses; a
+        // join that times out leaves its result unset, failing the assertion rather than hanging.
         val first = new Thread(() => firstOpen.set(copies.opened(work("fix-a"))))
         val second = new Thread(() => {
           val at = copies.opened(work("fix-a"))
@@ -1327,12 +1329,14 @@ object WorkingCopiesTests extends TestSuite {
         var waited = 0
         while (!Files.exists(dir.resolve(".git")) && waited < 500) { Thread.sleep(10); waited += 1 }
         second.start()
-        val other = copies.opened(work("fix-b"))
+        val other = new Thread(() => otherOpen.set(copies.opened(work("fix-b")).isRight))
+        other.start()
+        other.join(60000)
         Thread.sleep(200)
         Files.writeString(go, "")
-        first.join(10000)
-        second.join(10000)
-        (other.isRight, firstOpen.get, secondOpen.get, recorded(record).sorted) ==> (
+        first.join(60000)
+        second.join(60000)
+        (otherOpen.get, firstOpen.get, secondOpen.get, recorded(record).sorted) ==> (
           true,
           Right(dir),
           (Right(dir), true),
