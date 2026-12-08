@@ -174,8 +174,8 @@ import Backfills.*
   *     `<name>` is no machine's name, when the deployment hosts nothing there or it is the
   *     engine's, and when the engine last started under another build, version or compartments.
   *   - **`work [--in <repository> [--run <name>]] [--check '<command>'] <file>` or `work --dry <file>`: `grit work`**, the file's text said once to grit
-  *     in the directory grit runs in, under `GRIT_SESSION`, with that directory's edge served
-  *     as the chat serves it ([[ChatEdges.serving]]): the tools `GRIT_TOOLS` names, as in a run
+  *     in the directory grit runs in, under `GRIT_SESSION`, through the kit's `work`
+  *     ([[Work.run]]), with that directory's edge served as the chat serves it: the tools `GRIT_TOOLS` names, as in a run
   *     with arguments, its instruction files, and scout's tools when `GRIT_SCOUT` is set; its
   *     turn briefed for one task ([[grit.core.recipe.TurnRecipe.Tasked]]). Each
   *     model call is printed as it is sent and again once answered, with its input, cache reads
@@ -191,7 +191,8 @@ import Backfills.*
   *     awaits the turns it started, so a `grit work` restarted mid-turn resumes where it stopped,
   *     running no check a later turn already followed. It exits 0 when the task ended with a
   *     reply (and its check passed), 1 when a turn left no reply or its check failed for good or
-  *     could not run, 2 when the file cannot be read. A command the turn left
+  *     could not run or the kit refused it (the file unread or blank among its refusals), 2 when
+  *     a setting it reads first is refused. A command the turn left
   *     running, or a check, ends with it; a signal leaves either to the next start's sweep in
   *     the directory. With `--dry`, nothing is said and no model is called: it prints the turn's
   *     first model call as a dry rehearsal shows it ([[Work.shown]]), every part whole, over the
