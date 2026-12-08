@@ -532,7 +532,7 @@ object Work {
                 (if (declared.isEmpty) "nor of any repository"
                  else s"only of ${declared.mkString(", ")}")
             )
-          case Some(clone) if machines.of(repository.place) != machines.engine =>
+          case Some(_) if machines.of(repository.place) != machines.engine =>
             Left(
               s"$asked: its clone is on the machine " +
                 s"${MachineName.value(machines.of(repository.place))}, and work --in runs only " +
