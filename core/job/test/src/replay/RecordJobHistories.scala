@@ -215,6 +215,13 @@ object RecordJobHistories {
       ),
       // The bench fails, its accept example refused: the declassify is unchecked, asking nothing.
       declassifying("run-bench-failed", failing),
+      // A run of work grit began earlier, found by its name and read as it ended, its reply.
+      record("run-delegated") { (w, d) =>
+        w.fixed("Fixed it.")
+        val turn = w.started(w.declared("fix", 1))
+        d.run(turn.workflowId)(Run.body(w.env(), jobsOf(delegating(1))))
+        turn.workflowId
+      },
       // The process died recording the ask's cost: its model call is recorded, its record not.
       // Coming back at another version, the run's reply step meets that move.
       record("run-moved-then-redeployed", crashRecord = true) { (w, d) =>

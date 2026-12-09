@@ -1,0 +1,28 @@
+{
+  "workflow": "run",
+  "id": "c2:0",
+  "epoch": "2026-10-18",
+  "source": "recorded",
+  "steps": [
+    {
+      "name": "read-slot",
+      "output": "{\"kind\":\"read\",\"slot\":\"declared:deployment:fix@2026-10-07T09:00:00Z\",\"job\":\"remind\",\"version\":1,\"started\":\"2026-10-07T09:00:00Z\",\"params\":1,\"report\":{\"kind\":\"kept\"},\"integrity\":\"authority+unmapped\"}"
+    },
+    {
+      "name": "delegate:d",
+      "output": "{\"started\":{\"turn\":{\"conversation\":\"c1\",\"turn\":0},\"cap\":\"0.05\"},\"digest\":\"v1:94160782b57eb33f9062bb5828f45e2d2534a2513ad6b391d96b46f376500f02\"}"
+    },
+    {
+      "name": "delegate:d:ended",
+      "output": "{\"ok\":\"answered\"}"
+    },
+    {
+      "name": "delegate:d:read",
+      "output": "{\"said\":{\"text\":\"Fixed it.\",\"integrity\":\"member\"},\"spent\":{\"exact\":\"0\"}}"
+    },
+    {
+      "name": "reply",
+      "output": "{\"kind\":\"replied\",\"text\":\"replied: Fixed it.\"}"
+    }
+  ]
+}

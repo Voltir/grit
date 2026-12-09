@@ -30,6 +30,9 @@ object JobReplayTests extends TestSuite {
     "call:expire" -> 64, // the wait's state when given up
     "call:abandon" -> 64, // the wait's state when given up
     "keep" -> 64, // what was kept
+    "delegate" -> 256, // the run's first turn and cap, or why none began, beside its digest
+    "delegate:ended" -> 64, // how the run's turn ended
+    "delegate:read" -> 256, // the run's reply, spend and branch
     "keep:scan" -> 1024, // the strands a dreaming run scanned, by ids and counts
     "keep:gather" -> 1536, // two strands and the versions to show, by ids and counts
     "keep:bench" -> 384, // a bench's verdict and each example's deciding answer
@@ -48,7 +51,11 @@ object JobReplayTests extends TestSuite {
 
   /** Whether `history` made a move: a step `grit.act.moves.ActName` names. */
   private def moved(history: History): Boolean =
-    history.steps.exists(s => Seq("ask:", "call:", "keep:").exists(s.name.startsWith))
+    history.steps.exists(s => Seq("ask:", "call:", "keep:", "delegate:").exists(s.name.startsWith))
+
+  /** Whether `history` delegated: it holds [[delegating]]'s delegate. */
+  private def delegated(history: History): Boolean =
+    history.steps.exists(_.name == "delegate:d")
 
   /** Whether `history` kept: it holds [[Noting]]'s keep, by the name it was recorded under,
     * which a step renamed since must still replay.
@@ -139,7 +146,8 @@ object JobReplayTests extends TestSuite {
         "run-declassified-sourced-first",
         "run-declassified-sourced-after",
         "run-bench-failed",
-        "run-occasioned"
+        "run-occasioned",
+        "run-delegated"
       ).map(_ + ".json")
       expected.filterNot(runs.contains) ==> Vector()
     }
@@ -162,9 +170,22 @@ object JobReplayTests extends TestSuite {
       failing(
         h =>
           moved(h) && !kept(h) && !dreamed(h) && !gathered(h) && !declassified(h) &&
-            !occasioned(h),
+            !occasioned(h) && !delegated(h),
         jobsOf(probing(1))
       ) ==> Vector()
+    }
+
+    test(
+      "every run history that delegated replays under today's body, replying as it recorded"
+    ) {
+      val replayed = histories.collect {
+        case (path, Right(h)) if h.epoch == Turn.Epoch && delegated(h) =>
+          val seen = new Seen
+          val outcome = new InMemoryDurable()
+            .replay(h.id, h.steps)(Run.body(new World().env(), jobsOf(delegating(1, seen))))
+          path -> outcome.map(_ => seen.reply == recorded(h))
+      }
+      (replayed.nonEmpty, replayed.filterNot(_._2 == Right(true))) ==> (true, Vector())
     }
 
     test("every run history that kept replays under today's body, its keeping job at its version") {
@@ -200,7 +221,7 @@ object JobReplayTests extends TestSuite {
       val replied = histories.collect {
         case (path, Right(h))
             if moved(h) && !kept(h) && !dreamed(h) && !gathered(h) && !declassified(h) &&
-              !occasioned(h) && recorded(h).nonEmpty =>
+              !occasioned(h) && !delegated(h) && recorded(h).nonEmpty =>
           (path, h)
       }
       // Every one that recorded a reply is compared: one whose reply no longer parses would

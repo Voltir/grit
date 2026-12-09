@@ -20,6 +20,7 @@ import grit.core.act.MovesFixtures.{
 import grit.core.act.{
   Asked,
   Declassifying,
+  Delegated,
   Dreaming,
   Keeping,
   MoveError,
@@ -28,7 +29,7 @@ import grit.core.act.{
   Moves,
   Posed
 }
-import grit.core.agent.{SubagentFixtures, Subagents}
+import grit.core.agent.{SubagentFixtures, Subagents, WorkBrief}
 import grit.core.classify.{Answers, Ask, ClassifierError, Criterion, Decision, StateJson}
 import grit.core.clock.SetClock
 import grit.core.document.{
@@ -81,8 +82,8 @@ import grit.core.id.{
   TurnSeq,
   WorkflowId
 }
-import grit.core.identity.{Principal, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, Slotted}
+import grit.core.identity.{Account, Principal, TestAccounts}
+import grit.core.inbox.{InMemoryInbox, Slotted, SpawnInbox, TurnEnding}
 import grit.core.job.JobTests.{Count, Counting}
 import grit.core.job.ScheduleContract.{booking, hour}
 import grit.core.job.{
@@ -97,11 +98,11 @@ import grit.core.job.{
   SlotRule,
   When
 }
-import grit.core.message.{AssistantBlock, Message, Tokens, Usage}
+import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.model.Grade
 import grit.core.need.Needs
 import grit.core.occasion.{Occasion, OccasionKey}
-import grit.core.place.{Namespace, Place, Service}
+import grit.core.place.{Namespace, Place, Service, WorkName}
 import grit.core.provider.ModelRequest
 import grit.core.schema.{JsonSchema, Typed}
 import grit.core.speech.{Limits, Occasions, Reach, ReplyTo, Speaking, Unprompted}
@@ -864,6 +865,28 @@ object RunFixtures {
         case other => sys.error(s"not started: $other")
       }
 
+    /** [[Fixing]] begun as grit's own, its first turn ended replying `reply`. */
+    def fixed(reply: String): Unit = {
+      val turn = SpawnInbox
+        .started(
+          inbox,
+          Coders,
+          Set(SubagentFixtures.scratch),
+          Account.Grit,
+          Integrity.WritesOut,
+          Fixing,
+          Tx.classification(using TestTx.fake)
+        )
+        .fold(e => sys.error(s"$e"), _.turn)
+      val said: Message.Assistant = Message.Assistant(
+        Vector(AssistantBlock.Text(reply)),
+        StopReason.EndTurn,
+        Usage(Tokens.Zero, Tokens.Zero, Tokens.Zero, None),
+        "m"
+      )
+      inbox.finish(turn, Some(said), s"${TurnEnding.Replied}: $reply")
+    }
+
     def schedule(id: ScheduleId): Option[Schedule] = ok(inbox.schedules.read(id)(using TestTx.fake))
 
     /** `turn`'s reply, as its entry holds it. */
@@ -1025,6 +1048,36 @@ object RunFixtures {
       limits(1, 1),
       (n, m) => {
         val r = probes(n, m)
+        seen.reply = Some(r)
+        r
+      }
+    )
+
+  /** The run of work a delegating job names: of `SubagentFixtures.coder`, `w-fix`. */
+  val Fixing: WorkBrief = WorkBrief(
+    SubagentFixtures.coder,
+    WorkName.of("w-fix").fold(sys.error, identity),
+    "Fix the typo.",
+    None
+  )
+
+  /** `remind` at `version`, within one delegate: it delegates [[Fixing]] as `d` and replies
+    * what came of it (a reply's text, else the case), telling `seen`.
+    */
+  def delegating(version: Int, seen: Seen = new Seen): Moving =
+    new Moving(
+      version,
+      MoveLimits.of(0, 0, 0, delegates = 1).fold(sys.error, identity),
+      (n, m) => {
+        val r = m
+          .delegate(move("d"), n.map(_ => Fixing))
+          .fold(
+            _.toString,
+            {
+              case Delegated.Replied(_, reply, _, _) => s"replied: ${Trusted.asIs(reply).extract}"
+              case other => other.toString
+            }
+          )
         seen.reply = Some(r)
         r
       }
