@@ -60,8 +60,7 @@ enum Origin {
     * spawned child as `spawn:{conversation}/{seq}/{name}`, under the turn that spawned it.
     */
   def place: Place = this match {
-    case Work(repository, work) =>
-      Place.under(Namespace.Repository, Vector(repository.name, WorkName.value(work)))
+    case Work(repository, work) => repository.run(work)
     case Tui(directory, _) => Place.of(directory)
     case Slack(team, channel, threadTs) =>
       Place.under(Namespace.Slack, Vector(team, channel, threadTs))

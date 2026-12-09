@@ -128,6 +128,16 @@ object PlaceTests extends TestSuite {
       )
     }
 
+    test("a run's place lies within its repository's and differs per run") {
+      val run = for {
+        grit <- Repository.of("grit")
+        fix <- WorkName.of("fix-typo")
+        other <- WorkName.of("other")
+      } yield (grit.run(fix), grit.run(other), grit.place)
+      run.map { (fix, other, repository) =>
+        (fix.written, fix.within(repository), fix == other)
+      } ==> Right(("repository:grit/fix-typo", true, false))
+    }
     test("a repository and a run of work in it read back from their written form") {
       Vector("repository:grit", "repository:grit/fix-typo").map(Place.read(_).map(_.written)) ==>
         Vector(Right("repository:grit"), Right("repository:grit/fix-typo"))
