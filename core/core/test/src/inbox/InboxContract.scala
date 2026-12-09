@@ -33,6 +33,7 @@ import grit.core.store.CheckoutState.Unread
 import grit.core.store.{CheckoutState, Origin, Payload, StoreError, TestWentOn, WentOn}
 import grit.core.visibility.{
   Cap,
+  Classification,
   Clearance,
   Compartments,
   Grant,
@@ -1421,7 +1422,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             check,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
         val first = start()
         val _ = start(kept)
@@ -1464,7 +1466,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
         val _ = inbox
           .ingest(messaged, SourceId("w"), said("fix it"), ana, None)
@@ -1497,7 +1500,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val asked = inbox
@@ -1530,7 +1534,8 @@ abstract class InboxContract extends TestSuite {
               "Fix the typo.",
               None,
               InboxContract.Cap,
-              Integrity.Member
+              Integrity.Member,
+              InboxContract.FromPublic
             )
             .left
             .map {
@@ -1560,7 +1565,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1596,7 +1602,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1627,7 +1634,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1661,7 +1669,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1679,6 +1688,62 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
+    test(
+      "a run of work grit starts answers grit: only grit sends it findings, and a person starting its name is Taken"
+    ) {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-grit-run")
+        val work = InboxContract.work("grit_run", "w-grit-run")
+        val findings = TestWentOn.findings("the tests do not run")
+        def start(by: Account) =
+          store.spawns.spawned(
+            work,
+            by,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member,
+            InboxContract.FromPublic
+          )
+        val first = start(Account.Grit).fold(e => throw new java.lang.AssertionError(e), identity)
+        store.end(first)
+        (
+          start(ana),
+          store.spawns.sentBack(first, findings, ana, Integrity.Member, Label.Public, None),
+          store.spawns
+            .sentBack(first, findings, Account.Grit, Integrity.Member, Label.Public, None)
+            .isRight
+        ) ==> (
+          Left(InboxError.Invalid(InboxError.Taken)),
+          Left(InboxError.NotAsker(ana)),
+          true
+        )
+      }
+    }
+
+    test(
+      "a run of work is refused Above when its repository's label does not dominate the classification it is started from, recording nothing"
+    ) {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-run-above")
+        val work = InboxContract.work("run_above", "w-run-above")
+        (
+          store.spawns.spawned(
+            work,
+            ana,
+            InboxContract.Coder,
+            "Fix the typo.",
+            None,
+            InboxContract.Cap,
+            Integrity.Member,
+            Classification(Internal)
+          ),
+          store.exists(work)
+        ) ==> (Left(InboxError.Above(Internal, Label.Public)), false)
+      }
+    }
+
     test("only the spawn note's writer reviews a run") {
       withInbox(Uncapped) { (_, store) =>
         val ana = TestAccounts.account("task:ana-reviewed-writer")
@@ -1693,7 +1758,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1749,7 +1815,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1773,7 +1840,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Authority
+            Integrity.Authority,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1813,7 +1881,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1850,7 +1919,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.end(first)
@@ -1879,7 +1949,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.branch(first, Some(branch))
@@ -1947,7 +2018,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         store.branch(first, Some(diffA))
@@ -1981,7 +2053,8 @@ abstract class InboxContract extends TestSuite {
             "Fix the typo.",
             None,
             InboxContract.Cap,
-            Integrity.Member
+            Integrity.Member,
+            InboxContract.FromPublic
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val quiet = start(unanswered)
@@ -2124,6 +2197,9 @@ object InboxContract {
     SpendCap.of(BigDecimal("0.05")).fold(e => throw new java.lang.AssertionError(e), identity)
 
   /** The run of work `name` in the repository `repository`. */
+  /** What a run of work is started from when nothing above public was read. */
+  val FromPublic: Classification = Classification(Label.Public)
+
   def work(repository: String, name: String): Origin.Work =
     (for {
       r <- Repository.of(repository)

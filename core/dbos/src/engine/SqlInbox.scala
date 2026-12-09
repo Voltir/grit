@@ -58,7 +58,7 @@ import grit.core.store.{
   Tx,
   WentOn
 }
-import grit.core.visibility.{Integrity, Label, Subject, Visibility}
+import grit.core.visibility.{Classification, Integrity, Label, Subject, Visibility}
 import grit.dbos.sql.{SqlNotices, SqlSchedules, SqlStatements}
 import grit.dbos.workflow.{Runs, Stitches, Triages, Turns}
 import grit.std.either.Traversal
@@ -358,9 +358,12 @@ final class SqlInbox(
       brief: String,
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef] =
-    started(now => recorder.spawned(origin, by, agent, brief, check, spendCap, believed, now))
+    started(now =>
+      recorder.spawned(origin, by, agent, brief, check, spendCap, believed, classification, now)
+    )
 
   def spawned(
       origin: Origin.Spawned,

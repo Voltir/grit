@@ -6,7 +6,7 @@ import grit.core.identity.Account
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.WorkName
 import grit.core.store.{Origin, StoreError, Tx, WentOn}
-import grit.core.visibility.{Integrity, Label}
+import grit.core.visibility.{Classification, Integrity, Label}
 
 /** A [[SpawnInbox]] forwarding every member to `to`, for a test double that changes one or two
   * of them.
@@ -29,9 +29,10 @@ class ForwardingSpawnInbox(to: SpawnInbox^) extends SpawnInbox {
       brief: String,
       check: Option[Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef] =
-    to.spawned(origin, by, agent, brief, check, spendCap, believed)
+    to.spawned(origin, by, agent, brief, check, spendCap, believed, classification)
 
   def sentBack(
       run: TurnRef,

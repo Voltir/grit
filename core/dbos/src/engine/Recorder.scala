@@ -34,7 +34,7 @@ import grit.core.store.{
   Tx,
   WentOn
 }
-import grit.core.visibility.{Integrity, Label}
+import grit.core.visibility.{Classification, Integrity, Label}
 import grit.dbos.sql.{SqlIdentities, SqlRooms, SqlStatements}
 
 /** How the inbox records what an edge hands it, each in the transaction open: what it writes,
@@ -237,6 +237,7 @@ private[engine] final class Recorder(
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
       believed: Integrity,
+      classification: Classification,
       at: Instant
   )(using Tx^): Either[StoreError, Either[InboxError, TurnRef]] =
     for {
@@ -252,10 +253,11 @@ private[engine] final class Recorder(
       label <- known.fold(roomOf(origin))(c => Right(c.label))
       // Refused before its conversation is made, so a refusal records nothing.
       over <- known.fold(overCapAt(at))(_ => Right(None))
-      turn <- (begun, over) match {
-        case (false, _) => Right(Left(InboxError.Invalid(InboxError.Taken)))
-        case (true, Some(refused)) => Right(Left(refused))
-        case (true, None) =>
+      turn <- (begun, label.dominates(classification.label), over) match {
+        case (false, _, _) => Right(Left(InboxError.Invalid(InboxError.Taken)))
+        case (true, false, _) => Right(Left(InboxError.Above(classification.label, label)))
+        case (true, true, Some(refused)) => Right(Left(refused))
+        case (true, true, None) =>
           recorded(
             origin,
             Recorder.SpawnSource,

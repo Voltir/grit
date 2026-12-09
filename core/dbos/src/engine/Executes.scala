@@ -17,7 +17,7 @@ import grit.core.occasion.Occasion
 import grit.core.place.WorkName
 import grit.core.spend.Budget
 import grit.core.store.{Origin, StoreError, Tx, WentOn}
-import grit.core.visibility.{Integrity, Label, Visibility}
+import grit.core.visibility.{Classification, Integrity, Label, Visibility}
 import grit.dbos.sql.DbConfig
 import grit.dbos.workflow.{
   Closes,
@@ -65,9 +65,10 @@ private[engine] abstract class Executing(
       brief: String,
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef] =
-    sqlInbox.spawned(origin, by, agent, brief, check, spendCap, believed)
+    sqlInbox.spawned(origin, by, agent, brief, check, spendCap, believed, classification)
 
   /** [[grit.core.inbox.SpawnInbox.spawned]], through this executor's inbox. */
   def spawned(

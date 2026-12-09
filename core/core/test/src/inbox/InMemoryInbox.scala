@@ -42,7 +42,15 @@ import grit.core.store.{
   Tx,
   WentOn
 }
-import grit.core.visibility.{Clearance, InMemoryRecorded, Integrity, Item, Label, Visibility}
+import grit.core.visibility.{
+  Classification,
+  Clearance,
+  InMemoryRecorded,
+  Integrity,
+  Item,
+  Label,
+  Visibility
+}
 import grit.dbos.sql.TestTx
 
 /** An in-memory [[Inbox]] and [[SpawnInbox]] for tests, keeping [[InboxContract]], over the in-memory stores it
@@ -639,35 +647,40 @@ final class InMemoryInbox(
       brief: String,
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef] =
     if (down) unavailable
     else
       inTx {
         // Begun when its first entry is `by`'s spawn note, else taken: a rerun records nothing.
-        found(origin).flatMap(
-          _.fold[Either[StoreError, Boolean]](Right(true))(c =>
-            entries
-              .at(c.id, Vector(EntrySeq.First))
-              .map(_.headOption match {
-                case None => true
-                case Some(first) =>
-                  first.id == InboundId.of(c.id, SpawnSource) &&
-                  principals.author(first.id).contains(by)
-              })
-          )
+        found(origin).flatMap(known =>
+          known
+            .fold[Either[StoreError, Boolean]](Right(true))(c =>
+              entries
+                .at(c.id, Vector(EntrySeq.First))
+                .map(_.headOption match {
+                  case None => true
+                  case Some(first) =>
+                    first.id == InboundId.of(c.id, SpawnSource) &&
+                    principals.author(first.id).contains(by)
+                })
+            )
+            .map((_, known.fold(labelOf(origin))(_.label)))
         )
       }.left
         .map(InboxError.stored)
         .flatMap {
-          case false => Left(InboxError.Invalid(InboxError.Taken))
-          case true =>
+          case (false, _) => Left(InboxError.Invalid(InboxError.Taken))
+          case (true, label) if !label.dominates(classification.label) =>
+            Left(InboxError.Above(classification.label, label))
+          case (true, label) =>
             recorded(
               origin,
               SpawnSource,
               Payload.Spawn(agent, brief, spendCap, check),
               by,
-              labelOf(origin),
+              label,
               Some(believed),
               java.time.Instant.EPOCH,
               capped = true,

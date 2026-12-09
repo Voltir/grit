@@ -23,7 +23,7 @@ import grit.core.spend.Budget
 import grit.core.stitch.Placements
 import grit.core.store.{Db, Jot, Origin, StoreError, Tx, WentOn}
 import grit.core.triage.Shadowing
-import grit.core.visibility.{Integrity, Label, Subject, Visibility}
+import grit.core.visibility.{Classification, Integrity, Label, Subject, Visibility}
 import grit.dbos.sql.{DbConfig, SqlEntryStore, SqlStatements}
 
 import org.postgresql.ds.PGSimpleDataSource
@@ -106,10 +106,21 @@ final class Rehearsing private (
       brief: String,
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef] =
     maintained(
-      recorder.spawned(origin, by, agent, brief, check, spendCap, believed, clock.now())
+      recorder.spawned(
+        origin,
+        by,
+        agent,
+        brief,
+        check,
+        spendCap,
+        believed,
+        classification,
+        clock.now()
+      )
     ).left
       .map(InboxError.stored)
       .flatMap(identity)

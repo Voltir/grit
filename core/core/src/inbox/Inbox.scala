@@ -25,7 +25,7 @@ import grit.core.place.WorkName
 import grit.core.speech.Reach
 import grit.core.spend.{Budget, DailyCap, Day, Spend}
 import grit.core.store.{CheckoutState, Entry, Origin, Payload, StoreError, Tx, WentOn}
-import grit.core.visibility.{Integrity, Label}
+import grit.core.visibility.{Classification, Integrity, Label}
 
 /** Where a plugin's occasion is recorded as a turn of its own: the one inbox write a keeping
   * job's occasion move makes ([[grit.core.act.Keeping.occasion]]).
@@ -73,12 +73,14 @@ trait SpawnInbox extends caps.SharedCapability {
   ): Either[InboxError, TurnRef]
 
   /** Records `brief` as grit's note beginning the first turn of `origin`'s new conversation, a
-    * run of work no turn spawned, written through `by`, so it answers `by`'s person; its
-    * conversation at its repository's label, the brief believed at `believed`, run as `agent`,
-    * held to `spendCap`, its acceptance check `check`; and starts it. A rerun returns the same
-    * turn: `origin`'s place is the key. [[InboxError.OverCap]] as [[Inbox.ingest]] refuses;
-    * [[InboxError.Invalid]] of [[InboxError.Taken]] when `origin`'s conversation was begun
-    * otherwise, or through another account. A refusal records nothing.
+    * run of work no turn spawned, written through `by`, so it answers `by`'s person, or grit
+    * through [[Account.Grit]]; its conversation at its repository's label, the brief believed at
+    * `believed`, run as `agent`, held to `spendCap`, its acceptance check `check`; and starts it.
+    * A rerun returns the same turn, whatever brief it gives: `origin`'s place is the key.
+    * Refused, recording nothing, by the first that holds: [[InboxError.Invalid]] of
+    * [[InboxError.Taken]] when `origin`'s conversation was begun otherwise, or through another
+    * account; [[InboxError.Above]] when its label does not dominate `classification`, what it is
+    * started from; [[InboxError.OverCap]] as [[Inbox.ingest]] refuses.
     */
   def spawned(
       origin: Origin.Work,
@@ -87,7 +89,8 @@ trait SpawnInbox extends caps.SharedCapability {
       brief: String,
       check: Option[grit.core.host.Argv],
       spendCap: SpendCap,
-      believed: Integrity
+      believed: Integrity,
+      classification: Classification
   ): Either[InboxError, TurnRef]
 
   /** Begins the next turn of the run in `run`'s conversation, a spawned child's or a run of
