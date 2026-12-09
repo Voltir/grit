@@ -10,15 +10,19 @@ import grit.act.phase.{
   Hearing,
   Shaped,
   Shaping,
+  Spawning,
   WaitSteps,
   Waiting
 }
 import grit.core.act.{
   Acting,
+  ActsFor,
   Allowance,
   Answer,
   Called,
   Declassifying,
+  Delegated,
+  Delegation,
   Dreaming,
   MoveError,
   MoveName,
@@ -27,6 +31,7 @@ import grit.core.act.{
   Posed,
   Sorting
 }
+import grit.core.agent.WorkBrief
 import grit.core.classify.{AnswersJson, Ask, ClassifierError, Reply, Request}
 import grit.core.clock.Clock
 import grit.core.document.{
@@ -55,7 +60,7 @@ import grit.core.id.{
   WorkflowId
 }
 import grit.core.job.Grace
-import grit.core.message.{AssistantBlock, Message}
+import grit.core.message.{AssistantBlock, Message, SpendCap}
 import grit.core.model.{Catalog, NameRepair, Pinned, Pins}
 import grit.core.place.Service
 import grit.core.prompt.Fenced
@@ -781,6 +786,94 @@ private[moves] object Act {
         }
       )
     )
+  }
+
+  /** A delegate's `delegate:{name}`. */
+  val Delegates: ActName[Move] = ActName.keyed[Move]("delegate")(m => MoveName.value(m.name))
+
+  /** A delegate's run's ending, read as `delegate:{name}:ended`. */
+  private val DelegateEnded: StepName[Move] =
+    StepName.keyed[Move]("delegate")(m => s"${MoveName.value(m.name)}:ended")
+
+  /** A delegate's run's reply, spend and branch, read as `delegate:{name}:read`. */
+  private val DelegateRead: StepName[Move] =
+    StepName.keyed[Move]("delegate")(m => s"${MoveName.value(m.name)}:read")
+
+  /** The delegate `name` of `asked`, its brief believed at `believed`, under `digest`. */
+  final case class Delegate(
+      name: MoveName,
+      acting: Acting,
+      asked: WorkBrief,
+      believed: Integrity,
+      digest: String
+  ) extends Acted
+
+  /** What a delegate came to: the digest its start recorded, and how its run stands, or why it
+    * was not started.
+    */
+  final case class Delegating(digest: String, came: Either[MoveError, Delegated])
+
+  /** [[grit.core.act.Moves.delegate]]'s steps: its start (`delegate:{n}`), the schedule's
+    * principal and what the run's transaction knows read in one short transaction for its
+    * acting, then, that transaction closed, the run begun through its env's inbox; then, for a run
+    * begun or found, how it stands ([[Spawning.stands]], `delegate:{n}:ended` and `:read`).
+    */
+  val delegate: Flow[KeepingEnv, Delegate, Nothing, Delegating] = {
+    val begin = Step[KeepingEnv, Delegate, Spawning.Begun](Delegates.move)(env =>
+      d => begun(env, d)
+    )(using Spawning.begun)
+    val stands: Flow[KeepingEnv, (Delegate, TurnRef, SpendCap), Nothing, Delegated] =
+      Spawning
+        .stands[(Delegate, TurnRef, SpendCap)](
+          DelegateEnded.on(_._1),
+          DelegateRead.on(_._1),
+          s => Spawning.Stand(s._2, s._3, s._1.acting)
+        )
+        .over[KeepingEnv](_.spawning)
+    Flow
+      .step(begin)
+      .keeping
+      .andThen(
+        Flow.branch((db: (Delegate, Spawning.Begun)) =>
+          db._2.came match {
+            // The digest its start recorded, which a rerun's input may not be.
+            case Spawning.Began.Started(child, cap) =>
+              Right((db._1.copy(digest = db._2.digest), child, cap))
+            case Spawning.Began.Unstarted(why) => Left(Delegating(db._2.digest, Right(why)))
+            case Spawning.Began.Unread(why) =>
+              Left(Delegating(db._2.digest, Left(MoveError.Store(why))))
+          }
+        )(
+          Flow.pass[Delegating],
+          stands.keeping.map((s, came) => Delegating(s._1.digest, Right(came)))
+        )
+      )
+  }
+
+  /** `d`'s run begun as grit's own, from what its acting's transaction knows: refused, nothing
+    * begun, under a schedule not grit's.
+    */
+  private def begun(env: KeepingEnv^, d: Delegate): Spawning.Begun = {
+    val read = env.moves.db.read(d.acting.subject) {
+      val principal = d.acting.actsFor match {
+        case ActsFor.Asker => Right(None)
+        case ActsFor.Scheduled(schedule) =>
+          env.moves.records.schedules.read(schedule).map(_.map(_.principal))
+      }
+      principal.map((_, Tx.classification))
+    }
+    read match {
+      case Left(e) =>
+        Spawning.Begun(
+          d.digest,
+          Spawning.Began.Unread(s"the run's schedule could not be read: ${e.described}")
+        )
+      case Right((principal, from)) =>
+        Delegation.forGrit(principal) match {
+          case Left(why) => Spawning.Begun(d.digest, Spawning.Began.Unstarted(why))
+          case Right(()) => Spawning.begin(env.spawning, d.digest, d.believed, d.asked, from)
+        }
+    }
   }
 
   /** [[grit.core.act.Keeping.later]]'s step. */

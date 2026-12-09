@@ -230,6 +230,35 @@ object RehearsingLiveTests extends TestSuite {
     }
 
     test(
+      "a rehearsal starts no run of work: Invalid, handing its runner no turn and leaving every table as it was"
+    ) {
+      val (config, engine, _) = seeded("rehearsing_no_work")
+      try {
+        val before = contents(config)
+        val runner = new Handed
+        val work = grit.core.inbox.InboxContract.work("rehearsing_no_work", "w-no-work")
+        val shown =
+          Rehearsing(config, LiveEngine.Uncapped, Visibility.Shipped, Clock.system(), runner) { r =>
+            r.spawned(
+              work,
+              Account.Grit,
+              grit.core.inbox.InboxContract.Coder,
+              "Fix the typo.",
+              None,
+              grit.core.inbox.InboxContract.Cap,
+              grit.core.visibility.Integrity.Member,
+              grit.core.inbox.InboxContract.FromPublic
+            )
+          }
+        (shown, runner.turns.toVector) ==> (
+          Right(Left(InboxError.Invalid("a rehearsal starts no run of work"))),
+          Vector()
+        )
+        contents(config) ==> before
+      } finally engine.close()
+    }
+
+    test(
       "a session launched hands every body to its runner and leaves every table as it was; a turn started on it reaches the runner"
     ) {
       val (config, engine, thread) = seeded("rehearsing_runner")

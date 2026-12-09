@@ -78,7 +78,9 @@ object Run {
       .andThen(
         Flow.branch((r: (TurnRef, SlotRead.Read)) => planned(jobs, budget, r._1, r._2))(
           moves(keepers, pieces, reads)
-            .over[RunEnv](env => KeepingEnv(env.moves, env.files, env.jot, env.occasions))
+            .over[RunEnv](env =>
+              KeepingEnv(env.moves, env.files, env.jot, env.occasions, env.spawning)
+            )
             .keeping
             .map { (p, text) =>
               Replying(p.acting.turn, p.read, Planned.Says(text))
@@ -274,9 +276,7 @@ object Run {
   ): String =
     said(job, read, acting)(run =>
       DurableMoves
-        .plain[KeepingEnv, Said](acting, job.limits, KeepingEnv.moves)(moves =>
-          Said(job.run(run, moves))
-        )
+        .plain[Said](acting, job.limits)(moves => Said(job.run(run, moves)))
         .text
     )
 

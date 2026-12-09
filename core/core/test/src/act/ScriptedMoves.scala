@@ -1,5 +1,6 @@
 package grit.core.act
 
+import grit.core.agent.WorkBrief
 import grit.core.classify.{Answer, ClassifierError, Request}
 import grit.core.flow.{Extracted, Shape, Tainted, TestTainted, Trusted}
 import grit.core.message.Message
@@ -19,7 +20,11 @@ class ScriptedMoves(
       Left(MoveError.Model("no JSON reply scripted")),
     judgments: Request -> Either[MoveError, Replied[Vector[Answer]]] = _ =>
       Left(MoveError.Model("no judgment scripted")),
-    integrity: Integrity = Integrity.Authority
+    integrity: Integrity = Integrity.Authority,
+    // The test's own runs of work, which its delegates start and read on its one thread while the
+    // run is made: nothing reaches them after the test.
+    @caps.unsafe.untrackedCaptures
+    private val delegating: ScriptedMoves.Delegating^ = ScriptedMoves.Undelegating
 ) extends Moves {
 
   // Holds immutable values; the fake is one test's, read on its one thread.
@@ -99,6 +104,11 @@ class ScriptedMoves(
         }
     }
 
+  def delegate(name: MoveName, from: Tainted[WorkBrief]): Either[MoveError, Delegated] =
+    making(name, MoveKind.Delegate, limits.delegates)(
+      Right(delegating.delegate(Trusted.asIs(from).extract, from.integrity.meet(integrity)))
+    )
+
   protected def tree: Option[IntegrityTree.Raising^] = Some(TestTainted.raise(IntegrityTree.Node))
 
   protected def making[A](name: MoveName, kind: MoveKind, limit: Int)(
@@ -120,6 +130,17 @@ class ScriptedMoves(
 }
 
 object ScriptedMoves {
+
+  /** How a scripted run's runs of work come out: `asked`, its brief believed at `believed`. */
+  trait Delegating {
+    def delegate(asked: WorkBrief, believed: Integrity): Delegated
+  }
+
+  /** Starts no run: each is `Unspawned`, saying none was scripted. */
+  object Undelegating extends Delegating {
+    def delegate(asked: WorkBrief, believed: Integrity): Delegated =
+      Delegated.Unspawned("no run of work scripted")
+  }
 
   /** What a script answers an ask with: its reply and the label it is at. The reply is believed
     * as what it was posed from is, as every ask's is ([[Moves.ask]]).

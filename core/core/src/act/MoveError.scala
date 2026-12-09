@@ -82,5 +82,6 @@ object MoveError {
     case MoveKind.Keep => "keeps"
     case MoveKind.Occasion => "occasions"
     case MoveKind.Later => "later bookings"
+    case MoveKind.Delegate => "runs of work"
   }
 }

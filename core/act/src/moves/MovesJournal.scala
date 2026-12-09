@@ -4,12 +4,14 @@ import java.time.ZoneId
 
 import grit.act.phase.Faults
 import grit.core.act.{Answer, Called, Declassifying, Dreaming, Pieced, Sorting}
+import grit.core.agent.WorkBrief
 import grit.core.classify.{Question, Request}
 import grit.core.document.{Declassified, DocText, Pointer, PolicyApplication}
 import grit.core.durable.Journaled
 import grit.core.edge.{OutcomeJson, RequestState}
 import grit.core.flow.{Mint, Trusted}
 import grit.core.id.{
+  AgentType,
   ConversationId,
   DocKey,
   DocumentVersionId,
@@ -19,7 +21,7 @@ import grit.core.id.{
   Sha256
 }
 import grit.core.message.{AssistantBlock, Message, Tokens, Usage}
-import grit.core.place.{Place, Service}
+import grit.core.place.{Place, Service, WorkName}
 import grit.core.prompt.Fenced
 import grit.core.provider.{ModelRequest, ToolUse}
 import grit.core.schema.JsonSchema
@@ -246,7 +248,9 @@ private[moves] object CallMade {
 //     has none, `s` the facts it kept, `{"answer":f,"parts":[f…]}`, both absent from an older
 //     record), `{"failed":w}`, `{"interrupted":true}` or `{"store":w}`;
 //   - a keep's `keep:{n}`: `{"kept":k}`, `k` its body's result in that result's own journaled
-//     form as a string, or `{"store":w}`.
+//     form as a string, or `{"store":w}`;
+//   - a delegate's `delegate:{n}`, `:ended` and `:read`: `grit.act.phase.Spawning`'s forms, the
+//     first under the delegate's digest.
 //
 // A digest is `v1:` (`v2:` for a summary of more than one strand or of documents) and the
 // lowercase hex SHA-256 of a canonical form of the move's input that this object owns.
@@ -402,6 +406,23 @@ object MovesJournal {
   /** As [[sameAsk]], for a judgment. */
   def sameJudgment(recorded: String, request: Request): Boolean = recorded match {
     case s"v1:$_" => recorded == judgment(request)
+    case _ => false
+  }
+
+  /** The digest of a delegate of `asked`, v1: its type, the run's name, its brief, and its
+    * check's program and arguments when it has one.
+    */
+  def delegate(asked: WorkBrief): String =
+    v1(
+      "delegate" + text(AgentType.value(asked.agent)) + text(WorkName.value(asked.name)) +
+        text(asked.brief) + asked.check.fold("none")(c =>
+          "check" + (c.program +: c.args).map(text).mkString
+        )
+    )
+
+  /** As [[sameAsk]], for a delegate. */
+  def sameDelegate(recorded: String, asked: WorkBrief): Boolean = recorded match {
+    case s"v1:$_" => recorded == delegate(asked)
     case _ => false
   }
 

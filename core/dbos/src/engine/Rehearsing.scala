@@ -96,8 +96,8 @@ final class Rehearsing private (
           .flatMap(identity)
       )
 
-  /** `origin`'s run recorded as [[grit.core.inbox.SpawnInbox.spawned]] records it, in this
-    * session, and handed to its runner as [[startTurn]] hands a turn.
+  /** Always `Invalid`: a rehearsal starts no run of work, whose turns would push and spend
+    * outside its session.
     */
   def spawned(
       origin: Origin.Work,
@@ -109,22 +109,7 @@ final class Rehearsing private (
       believed: Integrity,
       classification: Classification
   ): Either[InboxError, TurnRef] =
-    maintained(
-      recorder.spawned(
-        origin,
-        by,
-        agent,
-        brief,
-        check,
-        spendCap,
-        believed,
-        classification,
-        clock.now()
-      )
-    ).left
-      .map(InboxError.stored)
-      .flatMap(identity)
-      .flatMap(turn => startTurn(turn).map(_ => turn))
+    Left(InboxError.Invalid("a rehearsal starts no run of work"))
 
   /** `origin`'s child recorded as [[grit.core.inbox.SpawnInbox.spawned]] records it, in this
     * session, and handed to its runner as [[startTurn]] hands a turn.

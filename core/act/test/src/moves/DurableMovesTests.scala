@@ -3,6 +3,7 @@ package grit.act.moves
 import java.io.{ByteArrayInputStream, InputStream}
 import java.time.{Instant, ZoneOffset}
 
+import grit.act.phase.SpawnEnv
 import grit.core.act.MovesFixtures.{
   Answering,
   Dream,
@@ -68,13 +69,14 @@ import grit.core.id.{
   FileHandle,
   JobName,
   PluginName,
+  PrincipalId,
   ScheduleId,
   TurnRef,
   TurnSeq
 }
 import grit.core.identity.Principal
 import grit.core.inbox.InMemoryInbox
-import grit.core.job.{InMemorySchedules, Schedule}
+import grit.core.job.{InMemorySchedules, Schedule, ScheduleStore}
 import grit.core.message.{Message, SpendCap, StopReason}
 import grit.core.need.Needs
 import grit.core.place.Place
@@ -147,6 +149,15 @@ object DurableMovesTests extends MovesContract {
         .fold(e => throw new java.lang.AssertionError(s"$e"), identity)
     }
     (got, read)
+  }
+
+  def delegating[A <: caps.Pure](
+      limits: MoveLimits,
+      inbox: InMemoryInbox,
+      principal: PrincipalId
+  )(use: Moves^ -> A): A = {
+    val w = new MovesWorld(broken = false, inbox = inbox, principal = Some(principal))
+    w.run(limits, Vector(), new Judging())(use)
   }
 
   def piecing[A <: caps.Pure](limits: MoveLimits, formats: Formats)(
@@ -299,7 +310,8 @@ final class MovesWorld(
     inbox: InMemoryInbox = InMemoryInbox.fresh(),
     speaking: Speaking = Speaking.Off,
     refusing: Option[String] = None,
-    spendCap: Option[SpendCap] = None
+    spendCap: Option[SpendCap] = None,
+    principal: Option[PrincipalId] = None
 ) extends caps.SharedCapability {
   import MovesContract.*
   import MovesWorld.*
@@ -374,7 +386,7 @@ final class MovesWorld(
         answering,
         answering,
         toolSets,
-        schedules,
+        principal.fold[ScheduleStore](schedules)(new OneSchedule(_)),
         GritAsks,
         PerChar,
         documents.savepoints
@@ -390,7 +402,7 @@ final class MovesWorld(
     */
   val acting: Acting = Acting(
     Turn,
-    ActsFor.Asker,
+    principal.fold(ActsFor.Asker)(_ => ActsFor.Scheduled(Delegating)),
     spendCap.fold(
       if (broken) Allowance.Daily(Budget(ZoneOffset.UTC, DailyCap.of("1").toOption))
       else Allowance.Admitted
@@ -413,7 +425,7 @@ final class MovesWorld(
     val moving = MovesWorld.moves(acting, limits, declared)(use)
     var out: Option[A] = None
     durable.run(Turn.workflowId) { _ =>
-      out = Some(Flows.run(moving, env(models, classifier), ()).merge)
+      out = Some(Flows.run(moving, kept(models, classifier = classifier), ()).merge)
       "done"
     }
     out.getOrElse(throw new java.lang.AssertionError("the workflow did not run"))
@@ -438,8 +450,21 @@ final class MovesWorld(
     )
 
   /** [[env]], and a keeping job's: piece moves reading `files` and writing through [[jot]]. */
-  def kept(models: Models^, files: Files^ = MovesWorld.Fileless): KeepingEnv^ =
-    KeepingEnv(env(models), files, jot, occasioning)
+  /** Where its runs of work are started and read: [[MovesContract.Coders]]' runs, in `inbox`,
+    * [[MovesContract.Scratch]] served.
+    */
+  def spawning: SpawnEnv^{this} =
+    SpawnEnv(inbox, Coders, inbox.conversations, Set(Scratch), edges)
+
+  /** [[env]], and a job's: piece moves reading `files` and writing through [[jot]], judgments
+    * asked of `classifier`.
+    */
+  def kept(
+      models: Models^,
+      files: Files^ = MovesWorld.Fileless,
+      classifier: Classifier^ = new Judging()
+  ): KeepingEnv^ =
+    KeepingEnv(env(models, classifier), files, jot, occasioning, spawning)
 
   /** What `use` returns over [[Turn]]'s moves within `limits`, keeping [[Notes]]' documents
     * through `keeper` and its pieces in [[pieces]], read from `files`, its workflow run once.
@@ -500,7 +525,7 @@ final class MovesWorld(
         Flows
           .run(
             dreams,
-            KeepingEnv(env(models, classifier), MovesWorld.Fileless, jot, occasioning),
+            KeepingEnv(env(models, classifier), MovesWorld.Fileless, jot, occasioning, spawning),
             ()
           )
           .merge
@@ -547,9 +572,9 @@ object MovesWorld {
       acting: Acting,
       limits: MoveLimits,
       declared: Vector[Flow.Node] = DurableMoves.Within
-  )(use: Moves^ -> A): Flow[MovesEnv, Unit, Nothing, A] =
-    Flow.program[MovesEnv, Unit, A]("moves", declared)(steps =>
-      _ => DurableMoves.plain[MovesEnv, A](acting, limits, env => env)(use)(using steps)
+  )(use: Moves^ -> A): Flow[KeepingEnv, Unit, Nothing, A] =
+    Flow.program[KeepingEnv, Unit, A]("moves", declared)(steps =>
+      _ => DurableMoves.plain[A](acting, limits)(use)(using steps)
     )
 
   /** An area that keeps no file. */

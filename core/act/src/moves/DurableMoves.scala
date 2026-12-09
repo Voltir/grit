@@ -8,6 +8,8 @@ import grit.core.act.{
   Booked,
   Called,
   Declassifying,
+  Delegated,
+  Delegation,
   Dreaming,
   Extraction,
   Keeping,
@@ -22,6 +24,7 @@ import grit.core.act.{
   Posed,
   Sorting
 }
+import grit.core.agent.WorkBrief
 import grit.core.classify.{Answer, AnswersJson, Ask, ClassifierError, Request}
 import grit.core.document.{Declassified, DocText, DocumentKeeper, PolicyApplication}
 import grit.core.durable.{Flow, Journaled, Steps}
@@ -56,21 +59,19 @@ object DurableMoves {
   val Within: Vector[Flow.Node] =
     Vector(Extraction.Node, IntegrityTree.Node, Declassifying.Node)
 
-  /** What `body` returns, given the moves of `acting` within `limits`, made through `steps`, each
-    * with the [[MovesEnv]] that `env` finds in the `R` a run hands them (`identity` when that is
-    * all it hands them; [[KeepingEnv.moves]] for a keeping job's run; `R` is given, since inferred
-    * from `env` it is a refinement `steps` are not over), after which none of them may be made: each recorded as `ask:{name}`, `call:{name}` or
-    * `keep:{name}`, and its phases as an ask's `ask:{name}:record` and a call's
-    * `call:{name}:expire`, `:abandon` and `:answer` ([[ActName]]). A run's call
-    * `i` (from 0) is its turn's call slot `(0, i)`. An ask's cost is recorded under
-    * `move:{workflow}:{name}`, and a JSON ask's repair's under `move:{workflow}:{name}:repair`.
+  /** What `body` returns, given the moves of `acting` within `limits`, made through `steps`,
+    * after which none of them may be made: each recorded as `ask:{name}`, `call:{name}`,
+    * `keep:{name}` or `delegate:{name}`, and its phases as an ask's `ask:{name}:record`, a call's
+    * `call:{name}:expire`, `:abandon` and `:answer` ([[ActName]]), and a delegate's
+    * `delegate:{name}:ended` and `:read`. A run's call `i` (from 0) is its turn's call slot
+    * `(0, i)`. An ask's cost is recorded under `move:{workflow}:{name}`, and a JSON ask's repair's
+    * under `move:{workflow}:{name}:repair`.
     */
-  def plain[R, A <: caps.Pure](
+  def plain[A <: caps.Pure](
       acting: Acting,
-      limits: MoveLimits,
-      env: (r: R^) -> MovesEnv^{r}
-  )(body: Moves^ => A)(using steps: Steps[R]^): A =
-    body(new Run[R](acting, limits, env))
+      limits: MoveLimits
+  )(body: Moves^ => A)(using steps: Steps[KeepingEnv]^): A =
+    body(new Run(acting, limits))
 
   /** `run`, believed at what `acting`'s run starts at ([[Acting.integrity]]). */
   def started[P <: caps.Pure](run: JobRun[P], acting: Acting): Trusted[JobRun[P]] =
@@ -426,7 +427,7 @@ object DurableMoves {
       owns: JobName -> Boolean
   )(using
       steps: Steps[KeepingEnv]^
-  ) extends Run[KeepingEnv](acting, limits, KeepingEnv.moves),
+  ) extends Run(acting, limits),
         Keeping {
 
     def piece(name: MoveName, from: Tainted[Piecing]): Either[MoveError, Pieced] =
@@ -500,8 +501,8 @@ object DurableMoves {
   /** One run's moves. The run state below is read and written only by this object's own
     * methods, between steps.
     */
-  private class Run[R](acting: Acting, limits: MoveLimits, moves: (r: R^) -> MovesEnv^{r})(using
-      steps: Steps[R]^
+  private class Run(acting: Acting, limits: MoveLimits)(using
+      steps: Steps[KeepingEnv]^
   ) extends Moves {
 
     // caps.unsafe: each holds an immutable value. The object is made inside `plain`,
@@ -522,6 +523,8 @@ object DurableMoves {
     @caps.unsafe.untrackedCaptures
     private var laters: Int = 0
     @caps.unsafe.untrackedCaptures
+    private var delegates: Int = 0
+    @caps.unsafe.untrackedCaptures
     private var diverged: Option[MoveName] = None
 
     private val turn = acting.turn
@@ -530,7 +533,7 @@ object DurableMoves {
 
     /** What `flow`, a move's steps, passed from `in`, made next through the run's steps. */
     protected def made[I, O](flow: Flow[MovesEnv, I, Nothing, O], in: I): O =
-      steps.run(flow.over[R](moves), in).merge
+      steps.run(flow.over[KeepingEnv](KeepingEnv.moves), in).merge
 
     /** Why a move `name` of `kind` (an occasion's, in `room`) may not be made now; when it may,
       * its name is spent and its kind counted.
@@ -556,6 +559,8 @@ object DurableMoves {
             Some(MoveError.OverLimit(kind, limits.occasions))
           case MoveKind.Later if laters >= limits.laters =>
             Some(MoveError.OverLimit(kind, limits.laters))
+          case MoveKind.Delegate if delegates >= limits.delegates =>
+            Some(MoveError.OverLimit(kind, limits.delegates))
           case _ => None
         })
         .orElse {
@@ -566,10 +571,21 @@ object DurableMoves {
             case MoveKind.Call => calls += 1
             case MoveKind.Occasion => rooms = rooms ++ room
             case MoveKind.Later => laters += 1
+            case MoveKind.Delegate => delegates += 1
             case MoveKind.Keep => ()
           }
           None
         }
+
+    def delegate(name: MoveName, from: Tainted[WorkBrief]): Either[MoveError, Delegated] =
+      refused(name, MoveKind.Delegate).toLeft(()).flatMap { _ =>
+        val asked = Trusted.asIs(from).extract
+        val believed = Delegation.believed(acting, from.integrity)
+        val digest = MovesJournal.delegate(asked)
+        val came =
+          steps.run(Act.delegate, Act.Delegate(name, acting, asked, believed, digest)).merge
+        if (!MovesJournal.sameDelegate(came.digest, asked)) Left(diverge(name)) else came.came
+      }
 
     private def diverge(name: MoveName): MoveError = {
       diverged = diverged.orElse(Some(name))

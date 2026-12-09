@@ -158,7 +158,8 @@ object DurableKeepingTests extends TestSuite {
               s.world.env(new Answering(MovesContract.Answer), again),
               MovesWorld.Fileless,
               s.world.jot,
-              s.world.occasioning
+              s.world.occasioning,
+              s.world.spawning
             )
             Flows.run(dreams, env, ()).merge.moves.mkString
         }

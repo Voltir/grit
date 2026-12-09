@@ -9,6 +9,7 @@ import grit.core.act.{
   Asked,
   Booked,
   Called,
+  Delegated,
   Keeping,
   MoveError,
   MoveName,
@@ -18,6 +19,7 @@ import grit.core.act.{
   Posed,
   ScriptedKeeping
 }
+import grit.core.agent.WorkBrief
 import grit.core.classify.Answer
 import grit.core.document.Pointer
 import grit.core.document.{
@@ -644,6 +646,9 @@ object SyncTests extends TestSuite {
         name: MoveName,
         from: Tainted[Booked[P]]
     ): Either[MoveError, ScheduleId] = inner.later(name, from)
+
+    def delegate(name: MoveName, from: Tainted[WorkBrief]): Either[MoveError, Delegated] =
+      inner.delegate(name, from)
   }
 
   val tests = Tests {

@@ -2,9 +2,12 @@ package grit.act.moves
 
 import java.time.{Instant, ZoneOffset}
 
+import grit.act.phase.Spawning
 import grit.core.act.ScriptedMoves.Replied
 import grit.core.act.{
   Called,
+  Delegated,
+  Delegation,
   Dreaming,
   Keeping,
   MoveError,
@@ -15,21 +18,23 @@ import grit.core.act.{
   ScriptedKeeping,
   ScriptedMoves
 }
+import grit.core.agent.WorkBrief
 import grit.core.classify.{Answer as Judged, ClassifierError, Question, Request}
 import grit.core.document.{Document, InMemoryDocuments}
 import grit.core.files.{FileError, Files, Formats, InMemoryPieces, KeptPiece, Understood}
 import grit.core.flow.TestTainted
-import grit.core.id.{FileHandle, JobName, ScheduleId}
-import grit.core.inbox.InMemoryInbox
+import grit.core.id.{FileHandle, JobName, PrincipalId, ScheduleId, TurnRef}
+import grit.core.identity.Account
+import grit.core.inbox.{InMemoryInbox, SpawnInbox}
 import grit.core.job.{InMemorySchedules, Schedule}
-import grit.core.message.{AssistantBlock, Message, StopReason, Usage}
+import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Usage}
 import grit.core.place.Service
 import grit.core.provider.ModelRequest
 import grit.core.speech.Speaking
 import grit.core.spend.Budget
 import grit.core.stitch.StrandWorld
 import grit.core.tool.{Outcome, ToolName}
-import grit.core.visibility.{Clearance, Integrity, Recorded, Visibility}
+import grit.core.visibility.{Clearance, Integrity, Label, Recorded, Visibility}
 import grit.dbos.sql.TestTx
 
 /** [[MovesContract]] against `ScriptedMoves` and its keeping `ScriptedKeeping`, scripted with
@@ -95,6 +100,48 @@ object ScriptedMovesTests extends MovesContract {
         .fold(e => throw new java.lang.AssertionError(s"$e"), identity)
     }
     (got, read)
+  }
+
+  def delegating[A <: caps.Pure](
+      limits: MoveLimits,
+      inbox: InMemoryInbox,
+      principal: PrincipalId
+  )(use: Moves^ -> A): A = {
+    val runs = new ScriptedMoves.Delegating {
+      def delegate(asked: WorkBrief, believed: Integrity): Delegated =
+        Delegation
+          .forGrit(Some(principal))
+          .flatMap(_ =>
+            SpawnInbox
+              .started(inbox, Coders, Set(Scratch), Account.Grit, believed, asked, FromPublic)
+          )
+          .fold(identity, s => standing(inbox, s.turn, s.as.spendCap))
+    }
+    val asks: ModelRequest -> Either[MoveError, Replied[Message.Assistant]] =
+      _ => Left(MoveError.Model("no ask"))
+    val calls: (Service, ToolName, ujson.Obj) -> Either[MoveError, Called] =
+      (_, _, _) => Left(MoveError.Model("no call"))
+    val jsons: (String, Vector[Message]) -> Either[MoveError, Replied[ujson.Value]] =
+      (_, _) => Left(MoveError.Model("no JSON"))
+    val judgments: Request -> Either[MoveError, Replied[Vector[Judged]]] =
+      _ => Left(MoveError.Model("no judgment"))
+    // Positional: a named argument would bind the defaults to untyped temporaries.
+    use(new ScriptedMoves(limits, asks, calls, jsons, judgments, Integrity.Authority, runs))
+  }
+
+  /** How `child`, capped at `cap`, stands now in `inbox`, read at Public, as a delegate reads it. */
+  private def standing(inbox: InMemoryInbox, child: TurnRef, cap: SpendCap): Delegated = {
+    val tx = TestTx.fake(Clearance.of(Label.Public))
+    inbox.ended(child) match {
+      case Left(e) => Delegated.Failed(child, s"its status could not be read: $e")
+      case Right(None) => Delegated.Unanswered(child)
+      case Right(Some(ending)) =>
+        (for {
+          reply <- inbox.reply(child)(using tx)
+          spent <- inbox.spent(child)(using tx)
+        } yield Spawning.delegated(child, cap, ending, reply, spent, None))
+          .fold(e => Delegated.Failed(child, e.toString), identity)
+    }
   }
 
   def occasioning[A <: caps.Pure](

@@ -4,7 +4,7 @@ import java.nio.file.Path
 import java.time.Instant
 
 import grit.act.moves.{MoveRecords, MovesEnv, Occasioning}
-import grit.act.phase.Placing
+import grit.act.phase.{Placing, SpawnEnv}
 import grit.assembly.estimate.CharEstimate
 import grit.assembly.linear.LinearAssembler
 import grit.assembly.retrieval.RetrievalAssembler
@@ -459,6 +459,12 @@ private[grit] object Launch {
       )
     val needs: Map[PluginName, Needs] =
       d.plugins.map(p => p.name -> Plugin.needsOf(p, runtime.reads)).toMap
+    // Each declared type with the coding tools its allowlist permits, offered at its repository.
+    val subagents = Spawnable.of(
+      d.subagents,
+      Coding.allowlistedHosted,
+      if (hosts) d.hosted.map(_.cloned.repository).toSet else Set.empty
+    )
     val runs: WorkflowId => Durable^ ?=> String =
       JobRun.body(
         RunEnv(
@@ -474,6 +480,13 @@ private[grit] object Launch {
           moves,
           files,
           Occasioning(runtime, runtime.speech, unprompted),
+          SpawnEnv(
+            runtime,
+            subagents.declared,
+            runtime.conversations,
+            subagents.hosts,
+            runtime.requests
+          ),
           d.budget,
           runtime.keeper,
           plugin => runtime.pieceKeeper(plugin, PieceKeeper.Bound),
@@ -566,12 +579,6 @@ private[grit] object Launch {
     val administers: Either[SetRefusal, Toolbox[caps.CapSet^{administration, clock}]] =
       Toolbox.of[caps.CapSet^{administration, clock}](administering(d, administration, clock)*)
     val shows = renders(d)
-    // Each declared type with the coding tools its allowlist permits, offered at its repository.
-    val subagents = Spawnable.of(
-      d.subagents,
-      Coding.allowlistedHosted,
-      if (hosts) d.hosted.map(_.cloned.repository).toSet else Set.empty
-    )
     val launching = d.offer.tools match {
       // Neither asks first, so neither offers the operator's tools, which do.
       case Offered.Read | Offered.Allowlisted(_) =>

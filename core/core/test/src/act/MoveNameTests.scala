@@ -29,25 +29,30 @@ object MoveNameTests extends TestSuite {
       MoveLimits.of(1, 0, 3).map(l => (l.asks, l.calls, l.judgments)) ==> Right((1, 0, 3))
       MoveLimits.of(-1, 0) ==>
         Left(
-          "a run's limits are each at least zero: asks -1, calls 0, judgments 0, occasions 0, laters 0"
+          "a run's limits are each at least zero: asks -1, calls 0, judgments 0, occasions 0, laters 0, delegates 0"
         )
       MoveLimits.of(0, -1) ==>
         Left(
-          "a run's limits are each at least zero: asks 0, calls -1, judgments 0, occasions 0, laters 0"
+          "a run's limits are each at least zero: asks 0, calls -1, judgments 0, occasions 0, laters 0, delegates 0"
         )
       MoveLimits.of(0, 0, -1) ==>
         Left(
-          "a run's limits are each at least zero: asks 0, calls 0, judgments -1, occasions 0, laters 0"
+          "a run's limits are each at least zero: asks 0, calls 0, judgments -1, occasions 0, laters 0, delegates 0"
         )
       MoveLimits.of(0, 0, 0, -1) ==>
         Left(
-          "a run's limits are each at least zero: asks 0, calls 0, judgments 0, occasions -1, laters 0"
+          "a run's limits are each at least zero: asks 0, calls 0, judgments 0, occasions -1, laters 0, delegates 0"
         )
       MoveLimits.of(0, 0, 0, 0, -1) ==>
         Left(
-          "a run's limits are each at least zero: asks 0, calls 0, judgments 0, occasions 0, laters -1"
+          "a run's limits are each at least zero: asks 0, calls 0, judgments 0, occasions 0, laters -1, delegates 0"
+        )
+      MoveLimits.of(0, 0, 0, delegates = -1) ==>
+        Left(
+          "a run's limits are each at least zero: asks 0, calls 0, judgments 0, occasions 0, laters 0, delegates -1"
         )
       MoveLimits.of(0, 0, 0, 0, 2).map(_.laters) ==> Right(2)
+      MoveLimits.of(0, 0, 0, delegates = 2).map(_.delegates) ==> Right(2)
     }
 
     test("a run whose job states only asks and calls may make ten judgments per ask") {

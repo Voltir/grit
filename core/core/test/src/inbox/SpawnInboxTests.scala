@@ -42,7 +42,7 @@ object SpawnInboxTests extends TestSuite {
         Left(Delegated.Unspawned("no subagent of the type poet is declared")),
         Left(
           Delegated.Unspawned(
-            "the type scholar is not a coding type: an edge starts coding runs alone"
+            "the type scholar is not a coding type: a run of work is of a coding type alone"
           )
         )
       )

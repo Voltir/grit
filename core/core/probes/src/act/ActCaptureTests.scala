@@ -150,6 +150,13 @@ object ActCaptureTests extends TestSuite {
       |}
       |""".stripMargin
 
+  /** 8b. A job holding the inbox runs of work are started through, beside its moves. */
+  private val jobHoldsSpawns =
+    """final class Starts(spawns: grit.core.inbox.SpawnInbox) extends Counted {
+      |  def run(run: Trusted[JobRun[Count]], moves: Moves^): String = { val _ = spawns; "started" }
+      |}
+      |""".stripMargin
+
   /** 9. A dreaming job whose scan's body makes a move. */
   private val scanAsks =
     """final class ScanAsks extends Dreamt {
@@ -230,6 +237,7 @@ object ActCaptureTests extends TestSuite {
       readerAsks,
       judgmentReaderClassifies,
       jobHoldsClassifier,
+      jobHoldsSpawns,
       scanAsks,
       dreamKeepsMoves
     )
@@ -407,6 +415,10 @@ object ActCaptureTests extends TestSuite {
 
     test("a job holding a classifier is rejected") {
       assert(heldImpure(errors(jobHoldsClassifier)))
+    }
+
+    test("a job holding the inbox runs of work start through is rejected") {
+      assert(heldImpure(errors(jobHoldsSpawns)))
     }
 
     test("a job whose reply's reader makes a move is rejected") {

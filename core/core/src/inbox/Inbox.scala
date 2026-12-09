@@ -232,7 +232,7 @@ object SpawnInbox {
     s"no subagent of the type ${AgentType.value(agent)} is declared"
 
   private def uncoding(agent: AgentType): String =
-    s"the type ${AgentType.value(agent)} is not a coding type: an edge starts coding runs alone"
+    s"the type ${AgentType.value(agent)} is not a coding type: a run of work is of a coding type alone"
 
   /** The topic a child's ring reaches its parent's workflow on: one per child. */
   def topic(child: TurnRef): String = s"returned:${WorkflowId.value(child.workflowId)}"

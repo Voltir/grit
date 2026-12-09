@@ -2,6 +2,7 @@ package grit.core.act
 
 import java.time.{Instant, ZoneId}
 
+import grit.core.agent.WorkBrief
 import grit.core.classify.{Ask, Request, StateJson}
 import grit.core.document.{
   Declassified,
@@ -210,6 +211,18 @@ trait Moves {
           case _ => Right(unasked)
         }
     }
+
+  /** The run of work `from` asks for, started as grit's own: begun when no run of its name is
+    * recorded in its type's repository, else that run, whatever brief began it, nothing started
+    * anew; then how it stands now, never waited for (`Unanswered` while it runs). Its brief is
+    * believed at no more than `from` and the acting are; the run is classified at what the run's
+    * transaction knows, `Refused(Above)` when its repository's label does not dominate that. Its
+    * reply and branch as that transaction may read them: above its clearance, `Unread`.
+    * `Unspawned` under a schedule a person asked for, for a type that is no declared coding type,
+    * or a name another starter holds; `OverDailyCap` as any run's start is admitted.
+    * [[MoveError.Store]] when its schedule or classification could not be read: nothing started.
+    */
+  def delegate(name: MoveName, from: Tainted[WorkBrief]): Either[MoveError, Delegated]
 
   /** The integrity tree, as the run's program declared it ([[grit.core.durable.Flow.program]]'s
     * `within`): `None` when it did not.

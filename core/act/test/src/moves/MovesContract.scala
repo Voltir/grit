@@ -11,6 +11,7 @@ import grit.core.act.{
   Booked,
   Called,
   Declassifying,
+  Delegated,
   Dreaming,
   Keeping,
   MoveError,
@@ -25,6 +26,7 @@ import grit.core.act.{
   Posed,
   Sorting
 }
+import grit.core.agent.{SubagentFixtures, Subagents, WorkBrief}
 import grit.core.classify.{
   Answer as Judged,
   Ask,
@@ -70,8 +72,10 @@ import grit.core.files.{
   Understood,
   Unread
 }
-import grit.core.flow.{Shape, Tainted, TestTainted}
+import grit.core.flow.{Shape, Tainted, TestTainted, Trusted}
 import grit.core.id.{
+  AgentType,
+  Declarer,
   DocKey,
   DocumentVersionId,
   FileHandle,
@@ -79,16 +83,17 @@ import grit.core.id.{
   PluginName,
   PrincipalId,
   ScheduleId,
-  SourceId
+  SourceId,
+  TurnRef
 }
-import grit.core.identity.Account
-import grit.core.inbox.InMemoryInbox
-import grit.core.job.{Grace, Report, Schedule, SlotRule}
-import grit.core.message.{AssistantBlock, Message, StopReason}
+import grit.core.identity.{Account, TestAccounts}
+import grit.core.inbox.{InMemoryInbox, SpawnInbox, TurnEnding}
+import grit.core.job.{Declared, Grace, Report, Schedule, ScheduleStore, Slot, SlotRule}
+import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.need.{Needs, PluginReads}
 import grit.core.occasion.{Occasion, OccasionKey, TestOccasions}
 import grit.core.period.Probability
-import grit.core.place.{Namespace, Place, Service}
+import grit.core.place.{Namespace, Place, Repository, Service, WorkName}
 import grit.core.plugin.{Exports, InMemoryPlugins}
 import grit.core.provider.ModelRequest
 import grit.core.schema.{JsonSchema, Typed}
@@ -105,11 +110,12 @@ import grit.core.speech.{
 }
 import grit.core.spend.DailyCap
 import grit.core.stitch.{Strand, StrandWorld}
-import grit.core.store.{Origin, StoreError, Tx}
+import grit.core.store.{Origin, Payload, StoreError, Tx}
 import grit.core.tool.ToolName
 import grit.core.triage.Tags
 import grit.core.visibility.Integrity
 import grit.core.visibility.{
+  Classification,
   Clearance,
   Compartments,
   DeclassificationPolicy,
@@ -235,7 +241,85 @@ abstract class MovesContract extends TestSuite {
       use: Keeping^ -> Vector[Either[MoveError, ScheduleId]]
   ): (Vector[Either[MoveError, ScheduleId]], Vector[Option[Schedule]])
 
+  /** What `use` returns, given moves within `limits` of a run of [[Delegating]], a schedule run
+    * for `principal`, starting their runs of work in `inbox` as [[Coders]] declares them, in
+    * [[Scratch]], served here, from what a transaction at Public knows; the run starts believed
+    * at `Authority`.
+    */
+  def delegating[A <: caps.Pure](
+      limits: MoveLimits,
+      inbox: InMemoryInbox,
+      principal: PrincipalId = PrincipalId.Grit
+  )(use: Moves^ -> A): A
+
   val tests = Tests {
+    test(
+      "a delegate begins its run of work as grit's own, its brief believed as it came, and finds it running without waiting"
+    ) {
+      val inbox = InMemoryInbox.fresh()
+      val got =
+        delegating(Delegates(1), inbox)(m =>
+          Came(Vector(m.delegate(name("a"), fix("Fix the typo."))))
+        )
+      (got.delegated.map(stood(_, spawnTurns(inbox))), notes(inbox)) ==> (
+        Vector("Unanswered(0)"),
+        Vector((Some(Account.Grit), "Fix the typo.", Integrity.WritesOut))
+      )
+    }
+
+    test(
+      "a delegate naming a run grit began is that run, whatever brief it gives, read as it ended: nothing begun again"
+    ) {
+      val inbox = InMemoryInbox.fresh()
+      val first = ranBefore(inbox, "Fix the typo.", "Fixed it.")
+      val got = delegating(Delegates(1), inbox)(m =>
+        Came(Vector(m.delegate(name("a"), fix("Fix every typo."))))
+      )
+      (got.delegated.map(stood(_, Vector(first))), notes(inbox).map(_._2)) ==> (
+        Vector("Replied(0,Fixed it.)"),
+        Vector("Fix the typo.")
+      )
+    }
+
+    test(
+      "a delegate under a schedule a person asked for is Unspawned, and begins nothing"
+    ) {
+      val inbox = InMemoryInbox.fresh()
+      val ana = TestAccounts.principalId(TestAccounts.account("test:ana"))
+      val got = delegating(Delegates(1), inbox, ana)(m =>
+        Came(Vector(m.delegate(name("a"), fix("Fix the typo."))))
+      )
+      (got.delegated, notes(inbox)) ==> (
+        Vector(
+          Right(
+            Delegated.Unspawned(
+              "a job starts a run of work only under a schedule the deployment declares"
+            )
+          )
+        ),
+        Vector()
+      )
+    }
+
+    test(
+      "past its limit a delegate is OverLimit and begins nothing; under zero limits none is made"
+    ) {
+      val inbox = InMemoryInbox.fresh()
+      val got = delegating(Delegates(1), inbox) { m =>
+        Came(
+          Vector(m.delegate(name("a"), fix("Fix the typo.")), m.delegate(name("b"), fix("Fix it.")))
+        )
+      }
+      val none = delegating(MoveLimits.Zero, InMemoryInbox.fresh())(m =>
+        Came(Vector(m.delegate(name("a"), fix("Fix the typo."))))
+      )
+      (got.delegated.map(stood(_, spawnTurns(inbox))), none.delegated, notes(inbox).size) ==> (
+        Vector("Unanswered(0)", "OverLimit(Delegate,1)"),
+        Vector(Left(MoveError.OverLimit(MoveKind.Delegate, 0))),
+        1
+      )
+    }
+
     test(
       "a later books its job's run at the floor, for grit, reported in its own runs alone, believed as what it books from, missed past its until"
     ) {
@@ -2081,6 +2165,9 @@ object MovesContract {
       case Right(keys) => keys.newest().map(ks => Kept(ks.mkString(",")))
     }
 
+  /** What a run's delegates came to, in order. */
+  final case class Came(delegated: Vector[Either[MoveError, Delegated]]) extends caps.Pure
+
   /** What a run's piece moves came to, in order. */
   final case class Made(pieced: Vector[Either[MoveError, Pieced]]) extends caps.Pure
 
@@ -2657,6 +2744,134 @@ object MovesContract {
 
   def limits(asks: Int, calls: Int): MoveLimits =
     MoveLimits.of(asks, calls).fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** No limit but `delegates` runs of work. */
+  def Delegates(n: Int): MoveLimits =
+    MoveLimits
+      .of(0, 0, 0, delegates = n)
+      .fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** The coding type a delegate's run is of, working in [[Scratch]]. */
+  val Coder: AgentType = SubagentFixtures.coder
+
+  /** The repository [[Coder]] works in, served by the world's edges. */
+  val Scratch: Repository = SubagentFixtures.scratch
+
+  /** The types a delegating world declares: [[Coder]] alone, requiring `WritesOut` of a brief. */
+  val Coders: Subagents = SubagentFixtures.ok(
+    Subagents.of(
+      Vector(
+        SubagentFixtures.ok(
+          SubagentFixtures.subagent(Coder, SubagentFixtures.coding, Integrity.WritesOut)
+        )
+      )
+    )
+  )
+
+  /** The run of work a delegate names. */
+  val Work: WorkName =
+    WorkName.of("w-fix").fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** A brief for [[Work]], of [[Coder]], believed at `WritesOut`. */
+  def fix(brief: String): Tainted[WorkBrief] =
+    TestTainted.at(WorkBrief(Coder, Work, brief, None), Integrity.WritesOut)
+
+  /** What a transaction opened at Public knows is classified at. */
+  val FromPublic: Classification = Tx.classification(using TestTx.fake(Clearance.of(Label.Public)))
+
+  /** [[fix]] of `brief` started in `inbox` as grit's own, its first turn ended replying `reply`;
+    * that turn.
+    */
+  def ranBefore(inbox: InMemoryInbox, brief: String, reply: String): TurnRef = {
+    val turn = SpawnInbox
+      .started(
+        inbox,
+        Coders,
+        Set(Scratch),
+        Account.Grit,
+        Integrity.WritesOut,
+        Trusted.asIs(fix(brief)).extract,
+        FromPublic
+      )
+      .fold(e => throw new java.lang.AssertionError(s"$e"), _.turn)
+    val said: Message.Assistant = Message.Assistant(
+      Vector(AssistantBlock.Text(reply)),
+      StopReason.EndTurn,
+      Usage(Tokens.Zero, Tokens.Zero, Tokens.Zero, None),
+      "m"
+    )
+    inbox.finish(turn, Some(said), s"${TurnEnding.Replied}: $reply")
+    turn
+  }
+
+  /** Each spawn note `inbox` holds: who wrote it, its brief, and what it is believed at. */
+  def notes(inbox: InMemoryInbox): Vector[(Option[Account], String, Integrity)] =
+    inbox.entries.everything.flatMap(e =>
+      e.payload match {
+        case Payload.Spawn(_, brief, _, _) =>
+          Some((inbox.principals.author(e.id), brief, e.integrity))
+        case _ => None
+      }
+    )
+
+  /** The turn each spawn note in `inbox` begins. */
+  def spawnTurns(inbox: InMemoryInbox): Vector[TurnRef] =
+    inbox.entries.everything.flatMap(e =>
+      e.payload match {
+        case Payload.Spawn(_, _, _, _) => Some(TurnRef(e.conversationId, e.turnSeq))
+        case _ => None
+      }
+    )
+
+  /** What a delegate came to, as a test compares it: a reply's text, and a run's child's place
+    * in the runs `turns` lists.
+    */
+  def stood(came: Either[MoveError, Delegated], turns: Vector[TurnRef]): String = came match {
+    case Right(Delegated.Replied(child, reply, _, _)) =>
+      s"Replied(${turns.indexOf(child)},${Trusted.asIs(reply).extract})"
+    case Right(Delegated.Unanswered(child)) => s"Unanswered(${turns.indexOf(child)})"
+    case Right(other) => other.toString
+    case Left(e) => e.toString
+  }
+
+  /** A store whose every id names one declared-like schedule, run for `principal`. */
+  final class OneSchedule(principal: PrincipalId) extends ScheduleStore {
+    private def none = Left(StoreError.DatabaseError("a store of one schedule"))
+    def declare(declared: Vector[(Declarer, Declared[?])], now: Instant)(using
+        Tx^
+    ): Either[StoreError, Unit] = none
+    def due(now: Instant, n: Int)(using Tx^): Either[StoreError, Vector[(ScheduleId, JobName)]] =
+      none
+    def inFlight(n: Int)(using Tx^): Either[StoreError, Vector[(ScheduleId, JobName)]] = none
+    def replied(slot: Slot, version: Int, at: Instant)(using Tx^): Either[StoreError, Unit] = none
+    def book(
+        id: ScheduleId,
+        job: JobName,
+        params: ujson.Value,
+        at: Instant,
+        grace: Grace,
+        integrity: Integrity,
+        now: Instant
+    )(using Tx^): Either[StoreError, Unit] = none
+    def read(id: ScheduleId)(using Tx^): Either[StoreError, Option[Schedule]] =
+      Right(
+        Some(
+          Schedule(
+            Ping.name,
+            ujson.Null,
+            principal,
+            Report.Kept,
+            SlotRule.Once(BookAt, Grace.Zero),
+            None,
+            Label.Public,
+            Integrity.Authority
+          )
+        )
+      )
+  }
+
+  /** The schedule a delegating run is a run of. */
+  val Delegating: ScheduleId = ScheduleId.booked(MovesWorld.Turn, "delegating")
 
   def text(a: Asked[Message.Assistant]): String =
     replied(a).blocks.collect { case AssistantBlock.Text(t) => t }.mkString

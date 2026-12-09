@@ -5,6 +5,7 @@ import java.time.{Instant, ZoneOffset}
 import scala.concurrent.duration.*
 
 import grit.act.moves.{MoveRecords, MovesEnv, Occasioning}
+import grit.act.phase.SpawnEnv
 import grit.core.act.MovesFixtures.{
   Answering,
   Dream,
@@ -27,6 +28,7 @@ import grit.core.act.{
   Moves,
   Posed
 }
+import grit.core.agent.{SubagentFixtures, Subagents}
 import grit.core.classify.{Answers, Ask, ClassifierError, Criterion, Decision, StateJson}
 import grit.core.clock.SetClock
 import grit.core.document.{
@@ -797,6 +799,7 @@ object RunFixtures {
             turn => inbox.startTurn(turn).left.map(_.toString)
           )
         ),
+        SpawnEnv(inbox, Coders, inbox.conversations, Set(SubagentFixtures.scratch), requests),
         budget,
         (plugin, terms) => documents.keeper(plugin, terms),
         plugin => pieces.keeper(plugin, PieceKeeper.Bound),
@@ -974,6 +977,23 @@ object RunFixtures {
 
   def limits(asks: Int, calls: Int): MoveLimits =
     MoveLimits.of(asks, calls).fold(sys.error, identity)
+
+  /** The types a world's jobs start runs of work of: `SubagentFixtures.coder`, a coding type in
+    * `SubagentFixtures.scratch`, which its edges serve.
+    */
+  val Coders: Subagents = SubagentFixtures.ok(
+    Subagents.of(
+      Vector(
+        SubagentFixtures.ok(
+          SubagentFixtures.subagent(
+            SubagentFixtures.coder,
+            SubagentFixtures.coding,
+            Integrity.WritesOut
+          )
+        )
+      )
+    )
+  )
 
   /** What a move came to, as a job's reply says it: an ask's text, a call's result, or the
     * error.

@@ -1,5 +1,6 @@
 package grit.act.moves
 
+import grit.act.phase.SpawnEnv
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.Clock
 import grit.core.edge.{EdgeDirectory, ToolRequests}
@@ -39,12 +40,19 @@ final case class MovesEnv(
     clock: Clock^
 )
 
-/** What a keeping job's moves are made with: every move's `moves`, and `files`, the area a piece
-  * move reads files from, and `jot`, through which it keeps their pieces in a transaction of its
-  * own ([[grit.core.act.Keeping.piece]]) and settles an occasion whose turn could not start; and
-  * `occasions`, what its occasions are recorded, decided and started with.
+/** What a job's moves are made with: every move's `moves`, and `files`, the area a piece move
+  * reads files from, and `jot`, through which it keeps their pieces in a transaction of its own
+  * ([[grit.core.act.Keeping.piece]]) and settles an occasion whose turn could not start;
+  * `occasions`, what its occasions are recorded, decided and started with; and `spawning`,
+  * through which its runs of work are started and read ([[grit.core.act.Moves.delegate]]).
   */
-final case class KeepingEnv(moves: MovesEnv^, files: Files^, jot: Jot^, occasions: Occasioning^)
+final case class KeepingEnv(
+    moves: MovesEnv^,
+    files: Files^,
+    jot: Jot^,
+    occasions: Occasioning^,
+    spawning: SpawnEnv^
+)
 
 object KeepingEnv {
 

@@ -1,7 +1,8 @@
 package grit.job.run
 
 import grit.core.act.MovesFixtures.{Judged, PerChar, replied, shown}
-import grit.core.act.{Declassifying, Extraction, MoveError, Moves, Posed}
+import grit.core.act.{Declassifying, Extraction, MoveError, MoveLimits, Moves, Posed}
+import grit.core.agent.{SubagentFixtures, WorkBrief}
 import grit.core.classify.{
   Answer as Judgment,
   Answers,
@@ -22,9 +23,10 @@ import grit.core.identity.Account
 import grit.core.job.JobTests.Count
 import grit.core.job.{Ending, JobRun, PlainJob}
 import grit.core.message.{Message, Tokens, Usage}
+import grit.core.place.WorkName
 import grit.core.sanitise.IntegrityTree
 import grit.core.schema.Typed
-import grit.core.store.Origin
+import grit.core.store.{Origin, Payload}
 import grit.core.tool.{Outcome, Retry, ToolName}
 import grit.core.visibility.{Compartments, Integrity, Label, Level}
 import grit.dbos.sql.TestTx
@@ -476,6 +478,38 @@ object RunTests extends TestSuite {
       )
       w.durable.run(turn.workflowId)(Run.body(w.env(), jobsOf(job)))
       w.reply(turn) ==> Some("Store(the ledger is down)\nRepeated(a)")
+    }
+
+    test(
+      "a rerun whose delegate's brief differs from what the run recorded is Diverged, and begins no second run"
+    ) {
+      val w = new World
+      val turn = w.started(w.declared("standup", 3))
+      val name = WorkName.of("w-fix").fold(sys.error, identity)
+      val seen = new Seen
+      def delegating(brief: String) = new Moving(
+        1,
+        MoveLimits.of(0, 0, 0, delegates = 1).fold(sys.error, identity),
+        (n, m) => {
+          val r = m
+            .delegate(move("a"), n.map(_ => WorkBrief(SubagentFixtures.coder, name, brief, None)))
+            .fold(_.toString, _ => "delegated")
+          seen.reply = Some(r)
+          r
+        }
+      )
+      val first =
+        try
+          w.durable.run(turn.workflowId)(
+            Run.body(w.env(new FakeJot(crashAfter = true)), jobsOf(delegating("Fix the typo.")))
+          )
+        catch { case _: InMemoryDurable.Crash => "crashed" }
+      w.durable.run(turn.workflowId)(Run.body(w.env(), jobsOf(delegating("Fix every typo."))))
+      val begun = w.inbox.entries.everything.count(_.payload match {
+        case Payload.Spawn(_, _, _, _) => true
+        case _ => false
+      })
+      (first, seen.reply, begun) ==> ("crashed", Some("Diverged(a)"), 1)
     }
 
     test(

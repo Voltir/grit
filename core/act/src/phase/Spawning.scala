@@ -3,17 +3,18 @@ package grit.act.phase
 import scala.concurrent.duration.*
 
 import grit.core.act.{Acting, Delegated, Delegation}
-import grit.core.agent.{BranchState, Subagent, Subagents}
+import grit.core.agent.{BranchState, Subagent, Subagents, WorkBrief}
 import grit.core.durable.{Flow, Journaled, Step, StepName}
 import grit.core.edge.{BranchRequest, EdgeSpawns, ToolRequests}
 import grit.core.flow.Mint
 import grit.core.id.{AgentType, CallSlot, ConversationId, Sha256, TurnRef, TurnSeq}
+import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.json.Fields
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Place, Repository, WorkName}
 import grit.core.store.{ConversationStore, Origin, PayloadJson, Tx, WentOn}
-import grit.core.visibility.{Integrity, Label}
+import grit.core.visibility.{Classification, Integrity, Label}
 import grit.std.either.Proven
 
 /** What a spawn's steps act through: `spawns`, where its child is recorded, started, ended and
@@ -146,13 +147,7 @@ object Spawning {
     val made = Step[SpawnEnv, Narrowed[I], Made](steps.spawn.on(_.in))(env =>
       n => making(env.spawns, asked(n.in), n)
     )
-    val ended = Step[SpawnEnv, Child[I], Either[String, Option[TurnEnding]]](
-      steps.ended.on(_.in)
-    )(env => c => env.spawns.ended(c.child).left.map(e => InboxError.told(e)))
-    val read = Step.transact[SpawnEnv, Ended[I], Read](
-      steps.read.on(_.in),
-      e => asked(e.in).parent.subject
-    )(env => e => reading(env, asked(e.in).bound, e.child))
+    val ended = endedOf[Child[I]](steps.ended.on(_.in), _.child)
     val unrung: Flow[SpawnEnv, Child[I], Ended[I], Child[I]] =
       Flow.decide(ended) {
         case (c, Right(Some(ending))) => Left(Ended(c.in, c.child, c.cap, ending))
@@ -177,8 +172,7 @@ object Spawning {
       (1 until Rungs)
         .foldLeft(rung)((f, _) => f.andThen(rung))
         .map(c => Delegated.Unanswered(c.child))
-    val answered: Flow[SpawnEnv, Ended[I], Nothing, Delegated] =
-      Flow.decide(read)((e, r) => Right(came(e, r)))
+    val answered = answer[I](steps.read, asked(_).parent, asked(_).bound)
     val whole: Flow[SpawnEnv, I, Delegated, Delegated] =
       Flow
         .decide(narrow) {
@@ -330,6 +324,82 @@ object Spawning {
   /** Why a spawn is not made when its type is not among the env's subagents. */
   private def undeclared(agent: AgentType): String =
     s"no subagent of the type ${AgentType.value(agent)} is declared"
+
+  /** A run of work's newest turn `child`, capped at `cap`, read as `reader` reads it. */
+  final case class Stand(child: TurnRef, cap: SpendCap, reader: Acting) extends caps.Pure
+
+  /** How `asked`'s run stands now, never waited for: its newest turn's ending, then, once ended,
+    * its reply, spend and branch read in one transaction for its reader, recorded in a spawn's
+    * forms under `ended` and `read`; `Unanswered` while it runs.
+    */
+  def stands[I](
+      ended: StepName[I],
+      read: StepName[I],
+      asked: I -> Stand
+  ): Flow[SpawnEnv, I, Nothing, Delegated] = {
+    val reached: Flow[SpawnEnv, I, Delegated, Ended[I]] =
+      Flow.decide(endedOf[I](ended, asked(_).child)) {
+        case (i, Right(Some(ending))) => Right(Ended(i, asked(i).child, asked(i).cap, ending))
+        case (i, Right(None)) => Left(Delegated.Unanswered(asked(i).child))
+        case (i, Left(why)) =>
+          Left(Delegated.Failed(asked(i).child, s"its status could not be read: $why"))
+      }
+    Flow.attempt(reached.andThen(answer[I](read, asked(_).reader, _ => None))).map(_.merge)
+  }
+
+  /** The step reading how `child` ended, from its workflow alone. */
+  private def endedOf[J](
+      name: StepName[J],
+      child: J -> TurnRef
+  ): Step[SpawnEnv, J, Either[String, Option[TurnEnding]]] =
+    Step[SpawnEnv, J, Either[String, Option[TurnEnding]]](name)(env =>
+      j => env.spawns.ended(child(j)).left.map(e => InboxError.told(e))
+    )
+
+  /** An ended child's reply, spend and branch, read in one transaction for `reader` within
+    * `bound`, recorded under `name`; and what they come to.
+    */
+  private def answer[I](
+      name: StepName[I],
+      reader: I -> Acting,
+      bound: I -> Option[Label]
+  ): Flow[SpawnEnv, Ended[I], Nothing, Delegated] =
+    Flow.decide(
+      Step.transact[SpawnEnv, Ended[I], Read](name.on(_.in), e => reader(e.in).subject)(env =>
+        e => reading(env, bound(e.in), e.child)
+      )
+    )((e, r) => Right(came(e, r)))
+
+  /** `asked` begun as grit's own through `env`'s inbox, believed at `believed`, started from
+    * what is classified `from` ([[SpawnInbox.started]]), recorded under `digest`.
+    */
+  private[act] def begin(
+      env: SpawnEnv^,
+      digest: String,
+      believed: Integrity,
+      asked: WorkBrief,
+      from: Classification
+  ): Begun =
+    Begun(
+      digest,
+      SpawnInbox
+        .started(env.spawns, env.subagents, env.hosts, Account.Grit, believed, asked, from)
+        .fold(Began.Unstarted(_), s => Began.Started(s.turn, s.as.spendCap))
+    )
+
+  /** What a run of work's start recorded ([[grit.core.act.Moves.delegate]]): `digest`, of what
+    * it was asked, beside what came of it.
+    */
+  private[act] final case class Begun(digest: String, came: Began) extends caps.Pure
+
+  /** A run of work's start: its first turn and its type's cap, or why no run was made; `Unread`
+    * when what it is started from could not be read.
+    */
+  private[act] enum Began extends caps.Pure {
+    case Started(child: TurnRef, cap: SpendCap)
+    case Unstarted(why: Delegated & Delegated.Unstarted)
+    case Unread(why: String)
+  }
 
   /** The name of the run a call at `call` spawns: `s{round}-{index}-{h}`, `h` the first 16 hex
     * digits of the SHA-256 of the parent turn's `conversation:seq`, so unique across parents.
@@ -709,6 +779,54 @@ object Spawning {
         .orElse(f.int("spent").map(Nexted.Spent(_)))
         .left
         .map(_ => s"recorded: no review: $v")
+    }
+  )
+
+  /** `{"digest":d,"started":{"turn":t,"cap":c}}`, `{"digest":d,"refused":r}`,
+    * `{"digest":d,"overLimit":n}`, `{"digest":d,"unspawned":w}`,
+    * `{"digest":d,"overDailyCap":true}` or `{"digest":d,"store":w}`.
+    */
+  private[act] given begun: Journaled[Begun] = Journaled.json(
+    b => {
+      val came = b.came match {
+        case Began.Started(child, cap) =>
+          ujson.Obj(
+            "started" -> ujson.Obj("turn" -> turn(child), "cap" -> cap.usd.bigDecimal.toPlainString)
+          )
+        case Began.Unstarted(Delegated.Refused(why)) => ujson.Obj("refused" -> refused(why))
+        case Began.Unstarted(Delegated.OverLimit(most)) =>
+          ujson.Obj("overLimit" -> ujson.Num(most.toDouble))
+        case Began.Unstarted(Delegated.Unspawned(why)) => ujson.Obj("unspawned" -> why)
+        case Began.Unstarted(Delegated.OverDailyCap) => ujson.Obj("overDailyCap" -> true)
+        case Began.Unread(why) => ujson.Obj("store" -> why)
+      }
+      came("digest") = b.digest
+      came
+    },
+    v => {
+      val f = Fields("a run's start", v)
+      val came = f
+        .obj("started")
+        .flatMap { o =>
+          val s = Fields("started", o)
+          for {
+            child <- s.field("turn").flatMap(turnOf)
+            cap <- capOf(s, "cap")
+          } yield Began.Started(child, cap)
+        }
+        .orElse(
+          f.field("refused").flatMap(refusedOf).map(r => Began.Unstarted(Delegated.Refused(r)))
+        )
+        .orElse(f.int("overLimit").map(n => Began.Unstarted(Delegated.OverLimit(n))))
+        .orElse(f.str("unspawned").map(w => Began.Unstarted(Delegated.Unspawned(w))))
+        .orElse(f.bool("overDailyCap").map(_ => Began.Unstarted(Delegated.OverDailyCap)))
+        .orElse(f.str("store").map(Began.Unread(_)))
+        .left
+        .map(_ => s"recorded: no run's start: $v")
+      for {
+        digest <- f.str("digest")
+        c <- came
+      } yield Begun(digest, c)
     }
   )
 

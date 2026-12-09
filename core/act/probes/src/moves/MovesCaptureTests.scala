@@ -37,12 +37,12 @@ object MovesCaptureTests extends TestSuite {
   private val bound = "does not conform to upper bound scala.caps.Pure"
 
   private val runs =
-    """val plain = DurableMoves.plain[KeepingEnv, Reply](acting, limits, KeepingEnv.moves)(moves => Reply(moves.toString))
+    """val plain = DurableMoves.plain[Reply](acting, limits)(moves => Reply(moves.toString))
       |val kept = DurableMoves.keeping(acting, limits, plugin, keeper, pieces, _ => true)(moves => Reply(moves.toString))
       |Reply(steps.run(peek, ()).merge + plain.text + kept.text)""".stripMargin
 
   private val plainReturnsMoves =
-    """val _ = DurableMoves.plain[KeepingEnv, Moves^](acting, limits, KeepingEnv.moves)(moves => moves)
+    """val _ = DurableMoves.plain[Moves^](acting, limits)(moves => moves)
       |Reply("")""".stripMargin
 
   private val keepingReturnsMoves =
@@ -50,7 +50,7 @@ object MovesCaptureTests extends TestSuite {
       |Reply("")""".stripMargin
 
   private val plainSteps =
-    """DurableMoves.plain[KeepingEnv, Reply](acting, limits, KeepingEnv.moves)(moves => {
+    """DurableMoves.plain[Reply](acting, limits)(moves => {
       |  val seen = steps.run(peek, ()).merge
       |  Reply(moves.toString + seen)
       |})""".stripMargin
@@ -67,6 +67,13 @@ object MovesCaptureTests extends TestSuite {
   private val turnStarts =
     """def start(env: MovesEnv^, turn: grit.core.id.TurnRef): Either[String, Unit] =
       |  env.occasions.unprompted.start(turn)""".stripMargin
+
+  /** A turn's moves environment reaching for the inbox a run of work is started through: a plain
+    * type error, so that only a job's environment ([[KeepingEnv.spawning]]) can start one.
+    */
+  private val turnSpawns =
+    """def start(env: MovesEnv^): String =
+      |  env.spawning.spawns.toString""".stripMargin
 
   /** A judgment's writing pose over `models`, its reply read by `read`. */
   private def writing(read: String): String =
@@ -85,7 +92,7 @@ object MovesCaptureTests extends TestSuite {
   private lazy val compiled = Probes.batch(
     prelude,
     List(runs, plainReturnsMoves, keepingReturnsMoves, plainSteps, keepingSteps).map(run) ++
-      List(writingPure, writingAsksAgain, turnStarts)
+      List(writingPure, writingAsksAgain, turnStarts, turnSpawns)
   )
 
   val tests = Tests {
@@ -121,6 +128,11 @@ object MovesCaptureTests extends TestSuite {
     test("a turn's MovesEnv holds no starter") {
       val errs = compiled.errors(turnStarts)
       assert(errs.exists(_.contains("value occasions is not a member of grit.act.moves.MovesEnv")))
+    }
+
+    test("a turn's MovesEnv holds no inbox a run of work starts through") {
+      val errs = compiled.errors(turnSpawns)
+      assert(errs.exists(_.contains("value spawning is not a member of grit.act.moves.MovesEnv")))
     }
 
     test("a writing pose whose read is pure compiles") {

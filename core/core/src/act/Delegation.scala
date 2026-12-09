@@ -2,7 +2,7 @@ package grit.core.act
 
 import grit.core.agent.Subagent
 import grit.core.host.Argv
-import grit.core.id.TurnRef
+import grit.core.id.{PrincipalId, TurnRef}
 import grit.core.message.{Cost, SpendCap}
 import grit.core.place.{Place, Repository}
 import grit.core.store.Origin
@@ -56,6 +56,16 @@ object Delegation {
 
   /** What a child `parent` briefs at `brief` is believed at: the meet of the two. */
   def believed(parent: Acting, brief: Integrity): Integrity = parent.integrity.meet(brief)
+
+  /** Who may start a run of work through a job's move ([[Moves.delegate]]), its schedule's
+    * principal `principal`: grit itself, under a schedule the deployment declares or one a run of
+    * such a schedule booked; `Unspawned` for a schedule a person asked for, or one that is gone.
+    */
+  def forGrit(principal: Option[PrincipalId]): Either[Delegated & Delegated.Unstarted, Unit] =
+    Either.cond(principal.contains(PrincipalId.Grit), (), new Delegated.Unspawned(Undeclared))
+
+  private val Undeclared =
+    "a job starts a run of work only under a schedule the deployment declares"
 
   /** Why a child may not be made under its parent. */
   enum Refused extends caps.Pure {

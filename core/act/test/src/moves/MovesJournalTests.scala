@@ -1,17 +1,29 @@
 package grit.act.moves
 
+import grit.act.phase.Spawning
 import grit.core.act.Dreaming.Showing
 import grit.core.act.MovesFixtures.shown
-import grit.core.act.{Answer, Called, Declassifying}
+import grit.core.act.{Answer, Called, Declassifying, Delegated}
+import grit.core.agent.{SubagentFixtures, WorkBrief}
 import grit.core.classify.{Answer as Judged, Ask, Criterion, Level as Rung, Request, StateJson}
 import grit.core.document.{Declassified, DocText, PolicyApplication}
 import grit.core.durable.Journaled
 import grit.core.edge.RequestState
 import grit.core.files.TestPieces
 import grit.core.flow.{TestTainted, Trusted}
-import grit.core.id.{ConversationId, DocKey, DocumentVersionId, EntryId, PluginName, ToolCallId}
-import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
-import grit.core.place.{Namespace, Place, Service}
+import grit.core.host.Argv
+import grit.core.id.{
+  ConversationId,
+  DocKey,
+  DocumentVersionId,
+  EntryId,
+  PluginName,
+  ToolCallId,
+  TurnRef,
+  TurnSeq
+}
+import grit.core.message.{AssistantBlock, Message, SpendCap, StopReason, Tokens, Usage}
+import grit.core.place.{Namespace, Place, Service, WorkName}
 import grit.core.provider.{ModelRequest, ToolSchema, ToolUse}
 import grit.core.schema.JsonSchema
 import grit.core.screen.{Benched, Checks, Must, Screen}
@@ -308,6 +320,44 @@ object MovesJournalTests extends TestSuite {
       pinned[Either[String, String]](Left("gone"), """{"store":"gone"}""")(using
         MovesJournal.kept[String]
       )
+    }
+
+    test(
+      "a delegate's start is written with its digest beside its first turn and cap, or why no run began"
+    ) {
+      given Journaled[Spawning.Begun] = Spawning.begun
+      val turn = TurnRef(ConversationId("c"), TurnSeq.First)
+      val cap = SpendCap.of(BigDecimal("0.05")).fold(sys.error, identity)
+      pinned(
+        Spawning.Begun("v1:dd", Spawning.Began.Started(turn, cap)),
+        """{"started":{"turn":{"conversation":"c","turn":0},"cap":"0.05"},"digest":"v1:dd"}"""
+      )
+      pinned(
+        Spawning.Begun("v1:dd", Spawning.Began.Unstarted(Delegated.Unspawned("no"))),
+        """{"unspawned":"no","digest":"v1:dd"}"""
+      )
+      pinned(
+        Spawning.Begun("v1:dd", Spawning.Began.Unstarted(Delegated.OverDailyCap)),
+        """{"overDailyCap":true,"digest":"v1:dd"}"""
+      )
+      pinned(
+        Spawning.Begun("v1:dd", Spawning.Began.Unread("down")),
+        """{"store":"down","digest":"v1:dd"}"""
+      )
+    }
+
+    test("a delegate's digest is of its type, run, brief and check, and matches only its own") {
+      val run = WorkName.of("w-fix").fold(sys.error, identity)
+      val asked = WorkBrief(SubagentFixtures.coder, run, "Fix the typo.", None)
+      val checked =
+        asked.copy(check = Some(Argv.of("make", "test").fold(sys.error, identity)))
+      val digest = MovesJournal.delegate(asked)
+      (
+        MovesJournal.sameDelegate(digest, asked),
+        MovesJournal.sameDelegate(digest, asked.copy(brief = "Fix every typo.")),
+        MovesJournal.sameDelegate(digest, checked),
+        digest.startsWith("v1:")
+      ) ==> (true, false, false, true)
     }
 
     test("a call's move step is written sent with its digest, or unsent saying why") {
