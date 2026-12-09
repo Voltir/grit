@@ -1,0 +1,139 @@
+package grit.host.machine
+
+import java.io.{BufferedReader, InputStreamReader}
+import java.nio.file.attribute.PosixFilePermissions
+import java.nio.file.{Files, Path}
+
+import scala.concurrent.duration.*
+
+import grit.core.host.{Allocatable, Amount, CapacityName, Holder, NotAdmitted, ResourceRequest}
+import grit.core.place.Place
+import grit.std.either.Proven
+
+import utest.*
+
+/** [[LocalAdmissions]] shared with another process, and the directories it refuses. */
+object LocalAdmissionsOutsideTests extends TestSuite {
+
+  private val scope = "postgresql://localhost:5432/grit_test"
+
+  private def amount(memory: String, cpu: String): Amount = Proven.right(Amount.of(memory, cpu))
+
+  private val machine: Allocatable = Proven.right(Allocatable.of(amount("4Gi", "4"), Map.empty))
+
+  private val here = Proven.right(Place.read("fs:/work/a"))
+
+  private def build(memory: String): ResourceRequest =
+    ResourceRequest(Proven.right(CapacityName.of("build")), amount(memory, "1"))
+
+  /** A fresh directory holding `machine`, not yet opened. */
+  private def fresh(): Path = {
+    val dir = Files.createTempDirectory("admissions").resolve("machine")
+    LocalAdmissionsTests.written(dir, machine)
+    dir
+  }
+
+  /** `body` of a child JVM holding 3Gi of `build` in `dir` for `scope`, once it says so; killed
+    * after.
+    */
+  private def heldElsewhere[A](dir: Path, scope: String)(body: Process => A): A = {
+    val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
+    val child = new ProcessBuilder(
+      java,
+      "-cp",
+      System.getProperty("java.class.path"),
+      "grit.host.machine.HoldFor",
+      dir.toString,
+      scope,
+      "build",
+      "3Gi",
+      "1",
+      here.written,
+      "./mill __.compile"
+    ).redirectErrorStream(true).start()
+    try {
+      val said = new BufferedReader(new InputStreamReader(child.getInputStream)).readLine()
+      assert(said == "held")
+      body(child)
+    } finally {
+      val _ = child.destroyForcibly().waitFor()
+    }
+  }
+
+  private def opened(dir: Path, scope: String): LocalAdmissions^ =
+    LocalAdmissions.open(dir, scope) match {
+      case Right(admissions) => admissions
+      case Left(why) => throw new IllegalStateException(why)
+    }
+
+  /** Why `opened` was refused, closing it if it was not. */
+  private def refusal(opened: Either[String, LocalAdmissions^]): Either[String, Unit] =
+    opened match {
+      case Right(admissions) => Right(admissions.close())
+      case Left(why) => Left(why)
+    }
+
+  val tests = Tests {
+    test("another process's hold counts; killed -9, it is freed at the next check") {
+      val dir = fresh()
+      val admissions = opened(dir, scope)
+      try {
+        heldElsewhere(dir, scope) { child =>
+          val counted = admissions.standing.map(_.held.map(h => (h.holder, h.request)))
+          val refused = admissions.admitted(build("2Gi"), Holder.of("b", here), 100.millis)(_ => ())
+          val _ = child.destroyForcibly().waitFor()
+          val freed = admissions.admitted(build("2Gi"), Holder.of("b", here), 100.millis)(_ => ())
+          (counted, refused.isLeft, freed) ==> (
+            Right(Vector((Some(Holder.of("./mill __.compile", here)), build("3Gi")))),
+            true,
+            Right(())
+          )
+        }
+      } finally admissions.close()
+    }
+    test("another scope's holder is None") {
+      val dir = fresh()
+      val admissions = opened(dir, scope)
+      try {
+        heldElsewhere(dir, "postgresql://localhost:5432/grit_other") { _ =>
+          admissions.standing.map(_.held.map(h => (h.holder, h.request))) ==>
+            Right(Vector((None, build("3Gi"))))
+        }
+      } finally admissions.close()
+    }
+    test("a dir others may enter is refused") {
+      val dir = fresh()
+      val _ = Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx--x--x"))
+      refusal(LocalAdmissions.open(dir, scope)) ==>
+        Left(s"`$dir` is open to others (rwx--x--x): make it this user's alone (chmod 700)")
+    }
+    test("a second open of one dir in this JVM is refused") {
+      val dir = fresh()
+      val first = opened(dir, scope)
+      try {
+        refusal(LocalAdmissions.open(dir, scope)) ==>
+          Left(s"`$dir` is already open in this process")
+      } finally first.close()
+    }
+    test("a dir closed in this JVM may be opened again") {
+      val dir = fresh()
+      opened(dir, scope).close()
+      val again = opened(dir, scope)
+      again.close()
+    }
+    test("an unwritable dir is Unavailable, naming it") {
+      val dir = fresh()
+      val _ = Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"))
+      val admissions = opened(dir, scope)
+      try {
+        admissions.admitted(build("1Gi"), Holder.of("b", here), 100.millis)(_ => ()) match {
+          case Left(NotAdmitted.Unavailable(why)) => assert(why.contains(s"`$dir`"))
+          case other => other ==> Left("Unavailable")
+        }
+      } finally {
+        admissions.close()
+        val _ = Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+      }
+    }
+  }
+}

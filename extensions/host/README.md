@@ -1,14 +1,15 @@
 # grit.host
 
-Implements `Workspace`, `Edits`, `Shell`, `Processes`, `Runs`, `Instructions`, `Memory` and `Blobs` (`grit.core.host`; what a
+Implements `Workspace`, `Edits`, `Shell`, `Processes`, `Runs`, `Instructions`, `Memory`, `Admissions` and `Blobs` (`grit.core.host`; what a
 deployment can supply: [`docs/extending.md`](../../docs/extending.md#extension-points)).
 
 The local host: `grit.core.host`'s capabilities over this machine's files and processes. The
 only module that starts a process or reads which process and machine this is (STYLE rule 8;
 the law's `only-host-imports-*` rules and `scripts/enola-law.sh`'s process grep hold it there).
 
-Its packages, in order, none importing another but `git` and `blobs`, which remove trees with
-`checkout`'s `LocalTree`: `checkout`, `git`, `machine`, `blobs`.
+Its packages, in order, none importing another but `git`, `machine` and `blobs`, which use
+`checkout`'s `LocalTree` (and `machine` its `LocalMemory`'s reading of `/proc`): `checkout`, `git`,
+`machine`, `blobs`.
 
 - **`checkout`**: a checkout on this machine.
   - `LocalWorkspace` — reading a checkout: read, list and search.
@@ -28,8 +29,9 @@ Its packages, in order, none importing another but `git` and `blobs`, which remo
   - `LocalMemory` — what the processes working in a directory of a checkout hold, and what the
     machine has available, read from `/proc`.
   - `LocalTree` (private to `grit.host`) — a directory readable by this user alone, a tree's
-    removal that carries on past what it cannot delete, and a lock nobody holds freed with its
-    directory (what `LocalBlobs` and `LocalRuns` sweep).
+    removal that carries on past what it cannot delete, a lock nobody holds freed with its
+    directory (what `LocalBlobs` and `LocalRuns` sweep), and the prefix naming this process's own
+    files in a directory other processes share (`LocalRuns`, `LocalAdmissions`).
   - `Checkout` (private) — a checkout's root, and how a relative path is found under it.
 - **`git`**: `WorkingCopies` — a run of work's own working copy of a repository's clone, a git
   worktree at `<root>/<repository>/<work>` on the branch `grit/<work>`, held while its run goes
@@ -39,6 +41,10 @@ Its packages, in order, none importing another but `git` and `blobs`, which remo
   (`LocalBranch`), pushed and offered from the clone alone. `LocalStashes` — a checkout's git
   stash, read for the machine guard. `LocalUncommitted` — the files a commit in a checkout
   would leave out, read before a coding turn's `git commit`.
-- **`machine`**: `LocalMachine` — this process's `ProcessIdentity`.
+- **`machine`**: `LocalMachine` — this process's `ProcessIdentity`. `LocalAdmissions` — room in
+  this machine's capacities, kept in one directory every process on the machine shares: each
+  hold and waiter a file its process locks, so a process that ends frees its room at the next
+  check by any other; admitted strictly in arrival order, polling every `Poll` for other
+  processes' changes and waking at once on its own.
 - **`blobs`**: `LocalBlobs` — bytes kept in a directory of this machine by their digest, and
   the removal of the scratch directories an earlier grit's Drive edge left.

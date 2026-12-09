@@ -19,7 +19,8 @@ final class LocalMemory(root: Path) extends Memory {
     for {
       at <- checkout.find(dir)
       _ <- Either.cond(Files.isDirectory(at), (), HostError.NotFound(dir, None))
-      available <- kilobytes(LocalMemory.Proc.resolve("meminfo"), "MemAvailable:")
+      available <- LocalMemory
+        .kilobytes(LocalMemory.Proc.resolve("meminfo"), "MemAvailable:")
         .toRight(HostError.Failed("this machine does not say how much memory it has available"))
     } yield Memory.Held(resident(at), available * 1024)
 
@@ -34,19 +35,20 @@ final class LocalMemory(root: Path) extends Memory {
       .flatMap { p =>
         Try(Files.readSymbolicLink(p.resolve("cwd"))).toOption
           .filter(_.startsWith(at))
-          .flatMap(_ => kilobytes(p.resolve("status"), "VmRSS:"))
+          .flatMap(_ => LocalMemory.kilobytes(p.resolve("status"), "VmRSS:"))
       }
       .sum * 1024
 
-  /** The number of kilobytes the line of `file` starting `field` gives, if it gives one. */
-  private def kilobytes(file: Path, field: String): Option[Long] =
-    Try(Files.readAllLines(file).asScala.toVector).toOption
-      .flatMap(_.find(_.startsWith(field)))
-      .flatMap(_.stripPrefix(field).trim.takeWhile(_.isDigit).toLongOption)
 }
 
-private object LocalMemory {
+private[host] object LocalMemory {
 
   /** Where Linux shows its processes and its memory. */
   val Proc: Path = Path.of("/proc")
+
+  /** The number of kilobytes the line of `file` starting `field` gives, if it gives one. */
+  def kilobytes(file: Path, field: String): Option[Long] =
+    Try(Files.readAllLines(file).asScala.toVector).toOption
+      .flatMap(_.find(_.startsWith(field)))
+      .flatMap(_.stripPrefix(field).trim.takeWhile(_.isDigit).toLongOption)
 }
