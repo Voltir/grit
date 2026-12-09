@@ -175,7 +175,11 @@ object MachineListener {
               why => s"for room, which could not be read: $why",
               _.totals.waiting(request, (clock.millis() - started).millis)
             )
-            lines.send(s"waiting $text") || { asking.interrupt(); false }
+            // A send that throws counts as a client gone, so the asking thread still stops.
+            val sent =
+              try lines.send(s"waiting $text")
+              catch { case scala.util.control.NonFatal(_) => false }
+            sent || { asking.interrupt(); false }
           }
         }
       }
