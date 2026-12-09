@@ -22,10 +22,10 @@
 # clean compile uses a fresh MILL_OUTPUT_DIR in place of `./mill clean`, so the shared out/ stays.
 set -uo pipefail
 dir=$1 repo=$2 tier=$3 jobs=$4 rep=$5
+here=$(cd "$(dirname "$0")" && pwd)
 cd "$dir" || exit 2
 cg=/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/app.slice
 unit=reading-$repo-$tier-j$jobs-r$rep-$(date +%s)
-here=$(cd "$(dirname "$0")" && pwd)
 logdir=${READING_LOGS:-$here/../readings/logs}
 mkdir -p "$logdir"
 log=$logdir/$unit.log
