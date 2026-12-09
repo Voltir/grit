@@ -160,7 +160,7 @@ object ClientTests extends TestSuite {
     met
   }
 
-  private val Mill = "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\" compile"
+  private val Mill = "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\" --ticker false compile"
 
   /** Admissions refusing every request as unavailable, for `why`. */
   private def unavailable(why: String): Admissions = new Admissions {
@@ -170,7 +170,7 @@ object ClientTests extends TestSuite {
   }
 
   val tests = Tests {
-    test("admit runs the command with GRIT_ADMITTED_CPUS and frees the hold when it exits") {
+    test("admit runs the command, its words as given, with GRIT_ADMITTED_CPUS and frees the hold when it exits") {
       inMachine { m =>
         val a = new InMemoryAdmissions(allocatable)
         val l = listening(m, a)
@@ -178,7 +178,7 @@ object ClientTests extends TestSuite {
           executable(
             m.checkout.resolve("mill"),
             "#!/usr/bin/env bash\necho \"ran $GRIT_ADMITTED $GRIT_ADMITTED_CPUS\"\n" +
-              "\"$GRIT\" machine capacity | grep -c 'by `./mill compile`'\nexit 3\n"
+              "\"$GRIT\" machine capacity | grep -c 'by `./mill --ticker false compile`'\nexit 3\n"
           )
           val done = bash(m, Mill)
           (done.exit, done.out, freed(a)) ==> (3, Vector("ran 1 2", "1"), true)

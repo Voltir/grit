@@ -76,7 +76,9 @@ admit() {
   fi
   [ -r "$here/token" ] || unadmitted "no grit serves this machine's room" "$@"
   local body
-  body=$(jq -cn --arg dir "$dir" --arg name "$name" '{v: 1, dir: $dir, argv: ([$name] + $ARGS.positional)}' --args "${@:2}") ||
+  # The words NUL-separated on stdin, so none is read as one of jq's options.
+  body=$(printf '%s\0' "$name" "${@:2}" |
+    jq -cRs --arg dir "$dir" '{v: 1, dir: $dir, argv: split("\u0000")[:-1]}') ||
     unadmitted "the request could not be written" "$@"
   local address fd line answered waited=""
   while read -r address; do
