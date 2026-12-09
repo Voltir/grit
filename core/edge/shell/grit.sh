@@ -5,14 +5,14 @@
 #
 #   grit machine admit --as <name> -- <command> [<arg>…]
 #       runs <command> once it is admitted to its capacity, as `<name> <arg>…` matches a line of
-#       the command's checkout's .grit/requests, holding the room until it ends, and exits with
+#       .grit/requests in the root of the git checkout holding <command> (else in its directory), holding the room until it ends, and exits with
 #       its status; 75 when it is refused. With no listener answering, or an answer it does not
 #       know, it says why and runs the command unadmitted. The command sees GRIT_ADMITTED=1, and
 #       when admitted GRIT_ADMITTED_CPUS, its cores rounded up.
 #   grit machine capacity
 #       prints the machine's standing.
 #
-# Needs bash 5, curl and jq.
+# Needs bash 5, curl and jq; git, when present, finds a checkout's root.
 
 set -uo pipefail
 
@@ -69,6 +69,11 @@ admit() {
   shift 3
   local dir
   dir=$(cd "$(dirname -- "$1")" && pwd -P) || unadmitted "\`$1\`'s directory does not resolve" "$@"
+  # The checkout's root, whose .grit/requests names the command, when git finds one.
+  local root
+  if root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
+    dir=$root
+  fi
   [ -r "$here/token" ] || unadmitted "no grit serves this machine's room" "$@"
   local body
   body=$(jq -cn --arg dir "$dir" --arg name "$name" '{v: 1, dir: $dir, argv: ([$name] + $ARGS.positional)}' --args "${@:2}") ||

@@ -221,6 +221,24 @@ object ClientTests extends TestSuite {
       }
     }
 
+    test("a command in a git checkout's subdirectory is asked for at the checkout's root") {
+      inMachine { m =>
+        val l = listening(m, new InMemoryAdmissions(allocatable), broken = Some(m.checkout))
+        try {
+          val scripts = Files.createDirectories(m.checkout.resolve("scripts"))
+          Files.copy(m.checkout.resolve("mill"), scripts.resolve("check"))
+          val done = bash(
+            m,
+            "git init -q \"$REPO\" && \"$GRIT\" machine admit --as scripts/check -- \"$REPO/scripts/check\""
+          )
+          (done.exit, done.err) ==> (
+            0,
+            s"grit: `${m.checkout}/.grit/requests`, line 1: no amount; running unadmitted\n"
+          )
+        } finally l.close()
+      }
+    }
+
     test("a 400 from an older listener: runs unadmitted") {
       inMachine { m =>
         val l = got(
