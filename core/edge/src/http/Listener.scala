@@ -281,7 +281,14 @@ private final class Handling(
     returned match {
       case None => send(exchange, Response.text(Status.Failed, "the request failed"), head)
       case Some(Answer.Whole(response)) => send(exchange, response, head)
-      case Some(Answer.Held(body)) => held(exchange, body, named, head)
+      case Some(Answer.Held(body)) =>
+        if (heldStarted(exchange, head)) {
+          val lines = new Chunks(exchange.getResponseBody)
+          try body(lines)
+          catch {
+            case e: Throwable if !e.isInstanceOf[VirtualMachineError] => failed(named, e)
+          }
+        }
     }
   }
 
@@ -290,36 +297,13 @@ private final class Handling(
     log(s"$named failed: ${e.getClass.getName}: $message")
   }
 
-  /** Sends 200 and runs `body`, each line it sends a chunk of its own; HEAD gets the headers alone,
-    * `body` not run. A `body` that throws is logged as an `answer` that throws is, and the response
-    * just ends: its headers have gone.
+  /** Whether a held answer's 200 was sent with a body to follow: false for a HEAD, which gets the
+    * headers alone, or a client already gone.
     */
-  private def held(
-      exchange: HttpExchange,
-      body: Lines^ ->{answer*} Unit,
-      named: String,
-      head: Boolean
-  ): Unit = {
+  private def heldStarted(exchange: HttpExchange, head: Boolean): Boolean = {
     exchange.getResponseHeaders.set("Content-Type", ContentType.Text.header)
-    val started =
-      try { exchange.sendResponseHeaders(Status.Ok.code, if (head) -1 else 0); true }
-      catch { case _: IOException => false }
-    if (started && !head) {
-      val out = exchange.getResponseBody
-      val gone = new AtomicBoolean(false)
-      val lines = new Lines {
-        def send(line: String): Boolean = out.synchronized {
-          if (gone.get) false
-          else
-            try { out.write(s"$line\n".getBytes(UTF_8)); out.flush(); true }
-            catch { case _: IOException => { gone.set(true); false } }
-        }
-      }
-      try body(lines)
-      catch {
-        case e: Throwable if !e.isInstanceOf[VirtualMachineError] => failed(named, e)
-      }
-    }
+    try { exchange.sendResponseHeaders(Status.Ok.code, if (head) -1 else 0); !head }
+    catch { case _: IOException => false }
   }
 
   /** The body, or Left when it is over the cap, its text None when not UTF-8; None when the client
@@ -383,4 +367,16 @@ private final class Handling(
   private val Reading = 0
   private val Dropped = 1
   private val Answering = 2
+}
+
+/** A held answer's lines, each sent to `out`, a chunked response body, as a chunk of its own. */
+private final class Chunks(out: java.io.OutputStream) extends Lines {
+  private val gone = new AtomicBoolean(false)
+
+  def send(line: String): Boolean = out.synchronized {
+    if (gone.get) false
+    else
+      try { out.write(s"$line\n".getBytes(UTF_8)); out.flush(); true }
+      catch { case _: IOException => { gone.set(true); false } }
+  }
 }
