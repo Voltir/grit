@@ -1,0 +1,4 @@
+./mill compile
+55] compile compiling 1 Scala source to out/compile.dest/classes ...
+55] done compiling
+55/55, SUCCESS] ./mill compile 1s

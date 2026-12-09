@@ -1,0 +1,4 @@
+./mill grit.core.compile
+158] grit.core.compile compiling 1 Scala source to out/grit/core/compile.dest/classes ...
+158] done compiling
+158/158, SUCCESS] ./mill grit.core.compile 1s

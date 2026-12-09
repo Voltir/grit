@@ -1,0 +1,8 @@
+# Read once, 2026-12-09, the laptop, nothing of these readings running.
+nproc 32
+MemTotal 65674888 kB (62.6 GiB)
+used (MemTotal - MemAvailable), idle, all-in: about 10.3 GiB (free -m: 64135 total, 53562 available)
+compose Postgres (grit-postgres-1): cgroup memory.current 563 MiB (page cache included), memory.peak 832 MiB over 2 weeks up; docker stats 188 MiB
+another container, angry_curran (not grit's): docker stats 316 MiB
+one Claude Code session: claude 302 MiB RSS, its MCP children (scout 147 MiB, enola 123 MiB) 278 MiB: about 580 MiB
+grit serve: not read. Without .env (not read, by rule) it exits at once: SLACK_BOT_TOKEN is not set (logs/reading-serve.log)

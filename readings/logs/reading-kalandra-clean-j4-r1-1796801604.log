@@ -1,0 +1,9 @@
+./mill __.compile
+build.mill-70] compile
+build.mill-70] compiling 1 Scala source to out-reading-clean/mill-build/compile.dest/classes ...
+build.mill-70] done compiling
+103] compile compiling 11 Scala sources to out-reading-clean/compile.dest/classes ...
+103] done compiling
+106] test.compile compiling 10 Scala sources to out-reading-clean/test/compile.dest/classes ...
+106] done compiling
+106/106, SUCCESS] ./mill __.compile 24s

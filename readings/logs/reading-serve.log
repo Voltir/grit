@@ -1,0 +1,2 @@
+[main] INFO grit.main - Redacting the values of CLAUDE_CODE_MESSAGING_TOKEN from tool output.
+[main] SLACK_BOT_TOKEN is not set

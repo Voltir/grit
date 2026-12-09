@@ -1,0 +1,124 @@
+./mill test
+133] compile compiling 1 Scala source to out/compile.dest/classes ...
+133] done compiling
+149-7] Running Test Class kalandra.method.GritMethodTests
+149-1] Running Test Class kalandra.main.MainTests
+149-0] Running Test Class kalandra.method.AmendmentChecksTests
+149-4] Running Test Class kalandra.edge.OwnCommandsTests
+149-0] -------------------------------- Running Tests --------------------------------
+149-7] -------------------------------- Running Tests --------------------------------
+149-1] -------------------------------- Running Tests --------------------------------
+149-4] -------------------------------- Running Tests --------------------------------
+149-2] Running Test Class kalandra.deployment.KalandraTests
+149-6] Running Test Class kalandra.deployment.DelegatingTests
+149-8] Running Test Class kalandra.amend.AdoptionTests
+149-2] -------------------------------- Running Tests --------------------------------
+149-5] Running Test Class kalandra.edge.MountTests
+149-6] -------------------------------- Running Tests --------------------------------
+149-3] Running Test Class kalandra.edge.CommandClientTests
+149-8] -------------------------------- Running Tests --------------------------------
+149-5] -------------------------------- Running Tests --------------------------------
+149-3] -------------------------------- Running Tests --------------------------------
+149-3] [32m+[39m kalandra.edge.CommandClientTests.a client is refused without KALANDRA_CREDENTIAL, saying bin/kalandra sets it [2m53ms[0m  
+149-3] [32m+[39m kalandra.edge.CommandClientTests.a missing or empty credential file is refused by its path, and nothing is sent [2m33ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.decided-adopt holds over a contrast, one verdict and an adopt decision naming each feature [2m326ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.decided-adopt names each section a body lacks [2m4ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.a verdict outside the four is refused, naming them [2m11ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.each check refuses the other's decision [2m11ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.a decision lacking a feature's line names it; one under another heading is not its [2m6ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.serve listens on 127.0.0.1:7317 unless KALANDRA_LISTEN says otherwise [2m48ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.every amendment, an ended one among them, is written as exported at its handle, and nothing else [2m342ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.a decision's features are its bullets, a `#` line in a code block above them no heading [2m20ms[0m  
+149-0] [32m+[39m kalandra.method.AmendmentChecksTests.two verdicts or two decisions are refused [2m10ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.amendments written again leave no file of an amendment whose handle changed [2m55ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.the two digests give the owner on the machine local, its command line at authority and its sessions at member [2m66ms[0m  
+149-0] Tests: 7, Passed: 7, Failed: 0
+149-5] [32m+[39m kalandra.edge.MountTests.a digest variable unset or no digest is refused by its name, never its value [2m2ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.one digest given for both credentials is refused [2m1ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.an export writes each file at its path, nested ones in their directories [2m8ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.an export into a directory holding a file, or into a file, is refused, naming it, and writes nothing [2m2ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.a proposal, dry or not, runs only on an engine this process starts, refused while serve holds it, naming bin/kalandra stop [2m3ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.work refuses a directory outside the evidence root, and a sibling whose name it begins [2m12ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.each machine KALANDRA_MACHINES names gives the owner's sessions on that machine, at member [2m23ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.the kit is given Anthropic's, Jev's and OpenRouter's keys [2m4ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.KALANDRA_MACHINES unset or blank names no other machine [2m2ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.kalandra opens grit_kalandra, and a database whose name starts grit_kalandra_ [2m1ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.any other database is refused by its name alone, the refusal stating the rule [2m1ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.a command that runs turns refuses an environment without Anthropic's key, rather than answer with the stub [2m1ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.a KALANDRA_MACHINES entry is refused by the variable and its machine, never a digest's value [2m7ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.adopt batches the section kept at the version the diff is against, then the amendment adopted [2m243ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a standing section's cap is read above its rule, its size the code points below it [2m317ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.an amendment over its section's cap is refused, and nothing is batched [2m20ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.adopt of an amendment whose section is missing is refused as the show was, nothing batched [2m5ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.no cap, two caps, no rule, or a blank text below it is no standing section [2m14ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.a show that is not an artifact's is a store failure, nothing batched [2m12ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a standing section's rule is a thematic break, not a `***` line in a code block [2m13ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.the edge is named commands, and a request with no credential is asked for one [2m63ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.an edge on a wildcard address is refused, as a credential would cross it in clear [2m7ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.a caller outside the realm is refused [2m2ms[0m  
+149-5] [32m+[39m kalandra.edge.MountTests.the MCP server is kalandra, telling a client a project artifact is no claude.ai Artifact [2m0ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.standing answers a section's text, or an amendment's candidate's, and keeps nothing [2m23ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.adopt or standing with no key is unread, and runs nothing [2m5ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.standing asks a member's word and adopt an authority's, both added, none guarding [2m0ms[0m  
+149-5] Tests: 11, Passed: 11, Failed: 0
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a diff reads its section, version and replacements in order; an empty new deletes [2m42ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.the holding watch watches the key project_stored gives an artifact's, and nothing without an artifact [2m22ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a diff's section is the artifact its Against line cites, whatever its title holds [2m10ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.a holding watch with a bad key, no states, a state that is no name, or a key project_stored refuses is unread, saying why [2m6ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a diff with no Against line or two, no old block, or an unpaired block is refused, saying which [2m10ms[0m  
+149-4] [32m+[39m kalandra.edge.OwnCommandsTests.a met holding watch says the artifact, the states it is in, its version and when [2m28ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.the candidate is the diff applied, normalised as a keep is, and its file is that text [2m47ms[0m  
+149-4] Tests: 10, Passed: 10, Failed: 0
+149-3] [32m+[39m kalandra.edge.CommandClientTests.a readable credential file gives a client of the serve KALANDRA_LISTEN names [2m361ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a candidate over its cap is refused, saying by how much [2m31ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.a diff against another version of its section is refused, naming both [2m15ms[0m  
+149-8] [32m+[39m kalandra.amend.AdoptionTests.an edit that does not apply is refused in the edit's own words [2m21ms[0m  
+149-3] Tests: 3, Passed: 3, Failed: 0
+149-8] [32m+[39m kalandra.amend.AdoptionTests.an edit above the rule is refused: the cap is the section's own to change [2m13ms[0m  
+149-8] Tests: 11, Passed: 11, Failed: 0
+149-7] [32m+[39m kalandra.method.GritMethodTests.each version's file is the method its project pinned, with its worked examples whole [2m894ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a proposer's turns are offered the coding tools' reads and project_propose alone [2m483ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a proposer's evidence checkouts, under its evidence root, are rooms at kalandra's label, as the checkout is [2m4ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a proposer runs on Claude Opus 5.5 at 8,192 tokens a reply, 20 calls a turn over a 32,000-token window, 3 turns a proposal, under the version proposer, a day at most $6 [2m0ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.version 6 is version 5 with adopted a person's alone and a checkpoint ready once its plan is whole, and its examples say so [2m35ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.serve's one edge is grit's commands edge, needing no variable [2m46ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the laptop hosts grit from its clone in Projects/grit, its copies under .local/share/grit/copies/grit, and serve hosts kalandra's own, its worktrees under .claude/worktrees [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the laptop's clone of grit is where KALANDRA_GRIT_CLONE and KALANDRA_GRIT_COPIES say [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a conversation in grit's repository runs on the laptop, two runs at a time, and every other on serve's machine [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a turn may start grit's coder on DeepSeek flash at DeepSeek's API with 65,536 tokens a reply, kalandra's on GLM 5.3 flash at z-ai/fp8 with 8,192, each at medium effort, and a specialist on Claude Haiku 5.5 [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a coder's turn makes at most 512 model calls; the specialist's, the deployment's [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a repository's files are labelled internal, as the checkout's room is, and believed at most at member's integrity [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a coder runs git add, git commit and a build, never git config or a push [2m2ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a coder's builds are cleared, so they start without the guard's model; git is not [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a grit coder runs scout's queries, cleared, but not its server; a kalandra coder none [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the laptop's grit clone names scout as what reads its Scala; kalandra's names nothing [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the laptop's grit clone stops its copies' builds by a shutdown grit's allowlist clears; kalandra's by none [2m2ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a proposer declares no schedules, no jobs and no edge [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the checkout's room is declared internal, so a command there reads internal rows [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the deployment labels its room as its rooms do, and its owner and whoever runs its chat here are cleared for it [2m2ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.turns run on Claude Sonnet 5.5 and every other role on Claude Haiku 5.5, each through Anthropic's API [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.both models and Jev are cleared for the room's label, so a turn in the room may call them [2m3ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.Jev places each message, a day spends at most $1, and a window holds 32,000 tokens [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a turn makes at most 12 model calls, its input bounded by its pin, not by the deployment [2m0ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.a turn is offered the plugin commands a session may run [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.no plugin command has the name of a command kalandra's edge adds [2m1ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the one phrase ops/deploy.sh greps for an already-declared method is part of Projects.DeclaredAlready [2m18ms[0m  
+149-2] [32m+[39m kalandra.deployment.KalandraTests.the survey answer ops/deploy.sh reads as nothing left to re-key is Projects.NothingToRekey [2m8ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.project_methods gives each version back as its file, but for the file's last newline [2m96ms[0m  
+149-2] Tests: 26, Passed: 26, Failed: 0
+149-7] [32m+[39m kalandra.method.GritMethodTests.every shipped method file's example artifacts and carried names read as handles [2m65ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.a version 2 project migrates to version 3, its stages checkpoints, a note re-kinded [2m29ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.a version 5 project migrates to version 6 unchanged, a planned checkpoint still planned [2m29ms[0m  
+149-1] [32m+[39m kalandra.main.MainTests.a missing Jev key is refused, and the refusal says where kalandra reads its keys [2m638ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.version 7 is version 6 with each kind's nesting and the manager's claims covering [2m23ms[0m  
+149-1] Tests: 11, Passed: 11, Failed: 0
+149-6] [32m+[39m kalandra.deployment.DelegatingTests.a service kalandra declares no cap for is believed untrusted [2m949ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.a version 6 project in version 7's shape migrates unchanged, and a milestone at the root is refused [2m28ms[0m  
+149-6] [32m+[39m kalandra.deployment.DelegatingTests.a turn at member in kalandra's room may start each of its types [2m10ms[0m  
+149-6] [32m+[39m kalandra.deployment.DelegatingTests.a turn briefing a child with what an untrusted service said starts none: each is refused below its type's integrity [2m0ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.version 8 is version 7 with coder held by coder agents and claimed in, manager by a session and a lander role, its examples replayed [2m37ms[0m  
+149-7] [32m+[39m kalandra.method.GritMethodTests.version 8's lander shows a mechanism alone, covering nothing, and is held only by a lander agent [2m13ms[0m  
+149-6] Tests: 3, Passed: 3, Failed: 0
+149-7] [32m+[39m kalandra.method.GritMethodTests.version 8's coder is claimed in a checkpoint's ready and building, and no other view is claimed in anything [2m8ms[0m  
+149-7] Tests: 11, Passed: 11, Failed: 0
+149/149, SUCCESS] ./mill test 4s

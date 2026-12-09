@@ -1,0 +1,33 @@
+== unit: ./mill --color false --ticker false -k __.test.testCached
+unit: 6934 passed, 0 failed (29 modules)
+== law: bash scripts/enola-law.sh
+law: passed
+== probes: no change touches capture syntax
+== it: scripts/it --color false --ticker false -k __.it.testForked
+it: grit.dbos.it 258 s of tests
+it: grit.app.it 170 s of tests
+it: grit.projects.it 12 s of tests
+it: grit.eval.harness.it 9 s of tests
+it: grit.eval.it 5 s of tests
+it: grit.databases.it 4 s of tests
+it: 1030 passed, 0 failed (6 modules)
+== tui: no change reaches the chat
+== format: scripts/format-check
+format: passed
+== clock: scripts/clock-check
+clock: passed
+== unsafe: scripts/unsafe-check
+unsafe: passed
+== docs: scripts/doc-length
+docs: passed
+== lint: no change reaches a Scala source
+== totals
+unit: 6934 passed, 0 failed (29 modules)
+law: passed
+it: 1030 passed, 0 failed (6 modules)
+format: passed
+clock: passed
+unsafe: passed
+docs: passed
+lint: nothing to lint
+logs: out/check/

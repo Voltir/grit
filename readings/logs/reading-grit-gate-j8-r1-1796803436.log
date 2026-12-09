@@ -1,0 +1,25 @@
+== unit: ./mill --color false --ticker false -k __.test.testCached
+unit: 6934 passed, 0 failed (29 modules)
+== law: bash scripts/enola-law.sh
+law: passed
+== probes: no change touches capture syntax
+== tui: no change reaches the chat
+== format: scripts/format-check
+format: passed
+== clock: scripts/clock-check
+clock: passed
+== unsafe: scripts/unsafe-check
+unsafe: passed
+== docs: scripts/doc-length
+docs: passed
+== lint: env GRIT_LINT=1 MILL_OUTPUT_DIR=out/lint ./mill --color false --ticker false -k grit.act.compile + grit.act.probes.compile + grit.act.test.compile + grit.app.compile + grit.app.it.compile + grit.app.test.compile + grit.assembly.compile + grit.assembly.test.compile + grit.chat.compile + grit.chat.test.compile + grit.claudecode.compile + grit.claudecode.test.compile + grit.commands.compile + grit.commands.probes.compile + grit.commands.test.compile + grit.core.compile + grit.core.probes.compile + grit.core.test.compile + grit.databases.compile + grit.databases.it.compile + grit.databases.probes.compile + grit.databases.test.compile + grit.dbos.compile + grit.dbos.it.compile + grit.dbos.test.compile + grit.digest.compile + grit.digest.test.compile + grit.edge.compile + grit.edge.probes.compile + grit.edge.test.compile + grit.eval.compile + grit.eval.harness.compile + grit.eval.harness.it.compile + grit.eval.harness.test.compile + grit.eval.it.compile + grit.eval.test.compile + grit.formats.compile + grit.formats.test.compile + grit.host.compile + grit.host.test.compile + grit.job.compile + grit.job.test.compile + grit.kit.compile + grit.kit.probes.compile + grit.kit.test.compile + grit.knowledge.compile + grit.knowledge.probes.compile + grit.knowledge.test.compile + grit.lifecycle.compile + grit.lifecycle.test.compile + grit.mcp.compile + grit.mcp.test.compile + grit.models.compile + grit.models.test.compile + grit.projects.compile + grit.projects.it.compile + grit.projects.probes.compile + grit.projects.test.compile + grit.prose.probes.compile + grit.remind.compile + grit.remind.test.compile + grit.slack.compile + grit.slack.test.compile + grit.tools.compile + grit.tools.probes.compile + grit.tools.test.compile + grit.tui.compile + grit.tui.examples.compile + grit.tui.probes.compile + grit.tui.test.compile + grit.turn.compile + grit.turn.probes.compile + grit.turn.test.compile
+lint: passed
+== totals
+unit: 6934 passed, 0 failed (29 modules)
+law: passed
+format: passed
+clock: passed
+unsafe: passed
+docs: passed
+lint: passed
+logs: out/check/

@@ -1,0 +1,5 @@
+== unit: ./mill --color false --ticker false -k grit.host.test.testCached
+unit: 219 passed, 0 failed (1 module)
+== totals
+unit: 219 passed, 0 failed (1 module)
+logs: out/check/
