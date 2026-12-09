@@ -62,15 +62,15 @@ holding it, which separation checking requires; `grit.edge.probes` pins it.
 
 ## `grit.edge.machine`
 
-This machine's room ([`Admissions`](../core/src/host/Admissions.scala)) served to builds started
-outside grit: a person's, Claude Code's, another repository's.
+This machine's capacities ([`Admissions`](../core/src/host/Admissions.scala), ADR 0072) served to
+builds started outside grit: a person's, Claude Code's, another repository's.
 
 - **`MachineListener`**: a loopback `Listener` behind a bearer token, admitting a command to its
-  capacity as its checkout's `.grit/requests` names it, and holding the room while the
-  client's connection stays open; and the machine's standing, naming this deployment's holders.
+  capacity as its checkout's `.grit/requests` names it, and holding its memory and CPU while
+  the client's connection stays open; and the machine's standing, naming this deployment's holders.
 - **`Client`**: `grit machine admit` and `grit machine capacity`, the bash client (`shell/grit.sh`, built into a constant) every
   repository's `./mill` and `scripts/check` call. It fails open: with no listener answering, or
   an answer it does not know, the command runs unadmitted, saying so.
 
 What the code cannot say: a hold ends when the client's connection does, but the listener learns
-that only when a line it sends fails, so a closed client's room is freed within two beats.
+that only when a line it sends fails, so a closed client's hold is freed within two beats.

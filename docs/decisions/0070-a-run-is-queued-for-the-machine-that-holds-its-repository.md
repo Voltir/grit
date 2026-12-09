@@ -1,6 +1,6 @@
 # 0070. A run is queued for the machine that holds its repository
 
-Status: accepted (2026-11-28)
+Status: accepted (2026-11-28); revised (2026-12-09)
 
 Context: a coding run works in a clone, and a clone is on one machine. The one engine (ADR
 0015) runs every workflow of its database on its own machine, so a repository cloned only on
@@ -21,7 +21,8 @@ Decision:
   by conversation either way. A conversation is another machine's exactly when its room is or
   lies within a repository held there: a run of work, and a child spawned within its place.
   Every enqueuer (the engine's inbox and sweep, and an attached link's inbox) applies that
-  one function to the same declaration.
+  one function to the same declaration. The run limit is a deployment's share of the
+  machine; what protects the machine's memory is admission (ADR 0072).
 - **The engine registers every machine's queue**, at its run limit, being the only process
   that registers queues, and **listens to its own alone** (`turns`, `posts`, `shadows`,
   `stitches`): DBOS dequeues every registered queue unless told otherwise, so without the

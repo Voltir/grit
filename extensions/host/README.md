@@ -19,8 +19,8 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   - `LocalShell` — running a command in a checkout with `sh -c`, through `LocalProcesses`.
   - `LocalRuns` — commands that outlive the call starting them, through `LocalProcesses`'
     start, each output a file under the checkout's `.grit/runs`; its first start sweeps what a
-    process that ended left there (ADR 0055). Each first waits for room for its request, held
-    in the `Admissions` it is given until it ends.
+    process that ended left there (ADR 0055). Each first waits until its request's memory and CPU
+    fit, then holds them in the `Admissions` it is given until it ends (ADR 0072).
   - `LocalResourceRequests` — a checkout's checked-in `.grit/requests`.
   - `LocalHanding` — starting a program handed a secret, as a file only this user reads,
     through `LocalProcesses`' start.
@@ -43,9 +43,9 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   (`LocalBranch`), pushed and offered from the clone alone. `LocalStashes` — a checkout's git
   stash, read for the machine guard. `LocalUncommitted` — the files a commit in a checkout
   would leave out, read before a coding turn's `git commit`.
-- **`machine`**: `LocalMachine` — this process's `ProcessIdentity`. `LocalAdmissions` — room in
-  this machine's capacities, kept in one directory every process on the machine shares: each
-  hold and waiter a file its process locks, so a process that ends frees its room at the next
+- **`machine`**: `LocalMachine` — this process's `ProcessIdentity`. `LocalAdmissions` — memory
+  and CPU in this machine's capacities, kept in one directory every process on the machine shares:
+  each hold and waiter a file its process locks, so a process that ends frees its hold at the next
   check by any other; admitted strictly in arrival order, polling every `Poll` for other
   processes' changes and waking at once on its own.
   `LocalListening` — in the same directory, how a build started outside grit reaches the

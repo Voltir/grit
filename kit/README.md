@@ -32,7 +32,8 @@ In dependency order:
   0030) and its identities (ADR 0071), and by core's links which conversations work in or reach
   a service an edge hosts. Imports nothing in kit.
 - **`environment`**: what the process environment supplies, never declared: a `.env` file under
-  the real environment, the database, OpenRouter's key and Jev's settings. An edge's
+  the real environment, the database, OpenRouter's key, Jev's settings, and the directory
+  this machine keeps its capacities in (`Secrets.admissions`, ADR 0072). An edge's
   credentials are its own `needs`. It also holds `Exit`, how a program ends on a refusal: not
   something the environment supplies, but the eval harness may name no other kit package
   (`enola-intent.yaml`), and its command line ends as grit's does. ← `deployment`
