@@ -48,5 +48,9 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   hold and waiter a file its process locks, so a process that ends frees its room at the next
   check by any other; admitted strictly in arrival order, polling every `Poll` for other
   processes' changes and waking at once on its own.
+  `LocalListening` — in the same directory, how a build started outside grit reaches the
+  machine listeners serving it: their token, an entry per live listener that its process locks,
+  swept as holds are, and the client. This process never reads its own entry, whose lock a
+  closed channel would let go.
 - **`blobs`**: `LocalBlobs` — bytes kept in a directory of this machine by their digest, and
   the removal of the scratch directories an earlier grit's Drive edge left.
