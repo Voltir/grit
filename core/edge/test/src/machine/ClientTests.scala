@@ -86,7 +86,8 @@ object ClientTests extends TestSuite {
   private def listening(
       m: Machine,
       admissions: Admissions^,
-      broken: Option[Path] = None
+      broken: Option[Path] = None,
+      beat: FiniteDuration = 50.millis
   ): Listener^ = {
     val l = got(
       MachineListener
@@ -99,7 +100,7 @@ object ClientTests extends TestSuite {
           Token,
           Clock.system(),
           _ => (),
-          50.millis
+          beat
         )
         .left
         .map(_.toString)
@@ -275,6 +276,16 @@ object ClientTests extends TestSuite {
             allocatable
           )
           (done.exit, done.out, done.err) ==> (75, Vector.empty, s"grit: ${why.message}\n")
+        } finally l.close()
+      }
+    }
+
+    test("an admitted command reads the client's own stdin") {
+      inMachine { m =>
+        val l = listening(m, new InMemoryAdmissions(allocatable))
+        try {
+          executable(m.checkout.resolve("mill"), "#!/usr/bin/env bash\ncat\n")
+          bash(m, "printf 'one\\ntwo\\n' | " + Mill).out ==> Vector("one", "two")
         } finally l.close()
       }
     }

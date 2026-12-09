@@ -80,8 +80,10 @@ admit() {
   body=$(printf '%s\0' "$name" "${@:2}" |
     jq -cRs --arg dir "$dir" '{v: 1, dir: $dir, argv: split("\u0000")[:-1]}') ||
     unadmitted "the request could not be written" "$@"
-  local address fd line answered waited=""
-  while read -r address; do
+  local address fd line answered waited="" addresses
+  # Read whole before any is asked, so the command keeps this script's stdin.
+  mapfile -t addresses < <(addresses)
+  for address in "${addresses[@]}"; do
     exec {fd}< <(config | exec curl -sN --connect-timeout 2 --config - \
       -H 'Content-Type: application/json' --data-binary "$body" \
       "http://$address/command/machine_admit")
@@ -128,7 +130,7 @@ admit() {
     if [ -n "$answered" ] || [ "$ended" != 7 ]; then
       unadmitted "the listener at $address answered nothing (curl $ended)" "$@"
     fi
-  done < <(addresses)
+  done
   unadmitted "no grit serves this machine's room" "$@"
 }
 
