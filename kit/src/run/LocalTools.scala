@@ -184,7 +184,7 @@ final class LocalTools(
               .of(check.written)
               .fold(
                 Acceptance.unrun,
-                named => Checks.accepted(runsAt(copy), check, named, Acceptance.Longest)
+                named => Checks.accepted(runsAt(copy), check, named, Acceptance.Longest, clock)
               )
         }
       case Offered.Allowlisted(_) =>

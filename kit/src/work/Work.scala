@@ -263,12 +263,13 @@ object Work {
   def checked(
       work: Runs^,
       check: WentOn.Command,
+      clock: Clock^,
       within: FiniteDuration = WentOn.CheckLongest
   ): Verdict =
     LocalShell.command(check.text) match {
       case Left(why) => Verdict.Unrun(why)
       case Right(argv) =>
-        Checks.accepted(work, argv, check, within) match {
+        Checks.accepted(work, argv, check, within, clock) match {
           case Acceptance.Passed => Verdict.Passed(None)
           case Acceptance.Failed(failed) => Verdict.Failed(failed)
           case Acceptance.Unrun(why) => Verdict.Unrun(why)
@@ -660,7 +661,7 @@ object Work {
         origin.place
       )
       val git: Processes^ = new LocalProcesses(root, under.env, under.redaction)
-      try said(console, origin, text, cap, asked.check, checks, git, stands, print)
+      try said(console, origin, text, cap, asked.check, checks, git, clock, stands, print)
       finally checks.close()
     }
     val step: Console^ ->{where, clock, fresh} Either[Stopped, Unit] = console =>
@@ -732,6 +733,7 @@ object Work {
       check: Option[WentOn.Command],
       work: Runs^,
       git: Processes^,
+      clock: Clock^,
       stands: () => Option[Stood],
       print: String -> Unit
   ): Either[String, Option[URI]] =
@@ -761,7 +763,7 @@ object Work {
                     check match {
                       case Some(c) =>
                         print(s"[main] $named ended its turn; checking: ${c.text}")
-                        checked(work, c) match {
+                        checked(work, c, clock) match {
                           case Verdict.Passed(_) => Some(Verdict.Passed(stands()))
                           case other => Some(other)
                         }

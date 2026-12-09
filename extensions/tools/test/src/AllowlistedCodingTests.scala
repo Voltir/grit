@@ -1615,6 +1615,34 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
+    test("a commit whose compile waits past its bound is refused, committing nothing") {
+      val noted = new Noting(
+        Map(
+          build -> ScriptedRuns.Script(
+            "compiling\n",
+            "",
+            Some(Duration.Zero),
+            0,
+            room = Some(ScriptedRuns.Room(buildRequest, crowded, None))
+          ),
+          committing -> instant
+        )
+      )
+      val runs = Allowlisted.over(noted, allowlist(2.minutes))
+      (compiling(runs, Leaving.Nothing, Some(build), "commit", "-m", "x"), noted.log) ==> (
+        Right(
+          (
+            false,
+            Outcome.Failed(
+              "The commit was refused, and nothing was committed: `./mill __.compile` could not " +
+                "be checked. No room for 4Gi 2 in `build` within 2m5s: 6Gi 3 of its cap 8Gi 4 " +
+                "held, 6Gi 3 of the total 16Gi 8, 1 waiting. Nothing started."
+            )
+          )
+        ),
+        Vector((build, 2.minutes))
+      )
+    }
     test("a commit whose compile runs past its timeout is refused, committing nothing") {
       val noted = new Noting(
         Map(build -> ScriptedRuns.Script("compiling\n", "", None, 0), committing -> instant)

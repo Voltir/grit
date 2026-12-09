@@ -11,6 +11,7 @@ import grit.core.host.{
   Edits,
   HostError,
   Lines,
+  NotAdmitted,
   Ran,
   RelPath,
   Replace,
@@ -735,10 +736,17 @@ object Coding {
                     s"${CommitCheck.timedOut(c, limit)} " +
                       RunAnswer.of("Its output until then", output, failed = true, share)
                   )
-                // Past its wait still waiting for room: stopped, as a run still going is.
-                case RunStatus.Waiting(_, _, _) =>
+                // Past its wait still waiting for room: stopped, as a run still going is, so the
+                // whole call stays within its bound.
+                case RunStatus.Waiting(request, waited, totals) =>
                   val _ = runs.stop(s.id)
-                  stopped(argv, CommitCheck.timedOut(c, limit))
+                  stopped(
+                    argv,
+                    CommitCheck.unchecked(
+                      s"`${c.written}`",
+                      HostError.Unadmitted(NotAdmitted.NoRoom(request, waited, totals))
+                    )
+                  )
                 case RunStatus.Stopped(after, _) =>
                   stopped(
                     argv,

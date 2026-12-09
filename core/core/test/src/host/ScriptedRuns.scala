@@ -1,6 +1,10 @@
 package grit.core.host
 
+import java.time.Instant
+
 import scala.concurrent.duration.*
+
+import grit.core.clock.Clock
 
 /** [[Runs]] for tests, keeping [[RunsContract]] in time of its own: nothing runs, and a wait
   * moves its clock on at once, up to the moment the run waited on ends. Each command is what
@@ -61,6 +65,18 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
         statusOf(id).map(st => (argv = run.argv, status = st))
     }
   }
+
+  /** Its time as a clock, from the epoch: a sleep moves it on. */
+  val clock: Clock^{this} = new Clock {
+    def now(): Instant = Instant.EPOCH.plusMillis(millis())
+    def millis(): Long = ScriptedRuns.this.synchronized(time).toMillis
+    def sleep(duration: FiniteDuration): Unit =
+      if (duration > Duration.Zero) ScriptedRuns.this.synchronized { time = time + duration }
+  }
+
+  /** Its clock's reading, as `now`. */
+  private def time: FiniteDuration = now
+  private def time_=(at: FiniteDuration): Unit = now = at
 
   private def find(id: RunId): Option[Run] = kept.collectFirst { case (k, r) if k == id => r }
 

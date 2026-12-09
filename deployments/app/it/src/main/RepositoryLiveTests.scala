@@ -201,7 +201,12 @@ object RepositoryLiveTests extends TestSuite {
                 Place.Everywhere
               )
               val verdict =
-                try Work.checked(checks, right(WentOn.Command.of("grep -q changed README.md")))
+                try
+                  Work.checked(
+                    checks,
+                    right(WentOn.Command.of("grep -q changed README.md")),
+                    Clock.system()
+                  )
                 finally checks.close()
               (
                 model.shownRead,

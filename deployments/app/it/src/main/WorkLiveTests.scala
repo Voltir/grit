@@ -201,7 +201,18 @@ object WorkLiveTests extends TestSuite {
           working(root, config, deployment)(c =>
             checking(root)((r, g) =>
               Work
-                .said(c, origin, "say hello", Work.DefaultTurns, None, r, g, () => None, first += _)
+                .said(
+                  c,
+                  origin,
+                  "say hello",
+                  Work.DefaultTurns,
+                  None,
+                  r,
+                  g,
+                  Clock.system(),
+                  () => None,
+                  first += _
+                )
                 .map(_ => ())
             )
           ),
@@ -216,6 +227,7 @@ object WorkLiveTests extends TestSuite {
                   None,
                   r,
                   g,
+                  Clock.system(),
                   () => None,
                   second += _
                 )
@@ -289,6 +301,7 @@ object WorkLiveTests extends TestSuite {
                   check,
                   r,
                   g,
+                  Clock.system(),
                   () => None,
                   lines += _
                 )

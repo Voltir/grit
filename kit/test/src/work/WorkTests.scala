@@ -445,7 +445,8 @@ object WorkTests extends TestSuite {
       val root = Files.createTempDirectory("grit-check").toRealPath()
       val work = over(root)
       try {
-        def check(command: String) = Work.checked(work, TestWentOn.command(command), 1.second)
+        def check(command: String) =
+          Work.checked(work, TestWentOn.command(command), Clock.system(), 1.second)
         (
           check("test -d . && echo fine"),
           check("echo wrong in $(basename $PWD); exit 3"),
@@ -484,7 +485,12 @@ object WorkTests extends TestSuite {
       try {
         val checking = Thread.ofPlatform().start { () =>
           val _ =
-            Work.checked(work, TestWentOn.command("echo $$ > shell.pid; sleep 20"), 30.seconds)
+            Work.checked(
+              work,
+              TestWentOn.command("echo $$ > shell.pid; sleep 20"),
+              Clock.system(),
+              30.seconds
+            )
         }
         val runs = root.resolve(".grit/runs")
         def records(): Vector[String] =
