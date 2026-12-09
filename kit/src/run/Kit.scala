@@ -146,6 +146,8 @@ object Kit {
     * workflows runs ([[opened]]). Each finished turn is logged in one line at INFO under [[TurnLog]].
     * Each time the engine opens, the live workflows on a turns queue no declared machine has
     * are logged at WARN ([[Engine.stranded]]).
+    * This machine's room is served to builds started outside grit while it runs
+    * ([[Launch.serving]]).
     * When `deployment` declares a review, heard messages are picked for it every
     * [[PickEvery]]; a round the database fails is logged as a warning and run again next time.
     * Each edge that is an attester the deployment trusts is asked for a look once its edges
@@ -167,7 +169,8 @@ object Kit {
   /** Runs `deployment`'s workflows for `machine` on the database `env` names, blocking until
     * the process is stopped: its [[Executor]], each repository it hosts on `machine` served by
     * an edge of its own, then all its workflow bodies launched, unswept ([[opened]]); no other
-    * edge, sweep or delivery. Stopped by its lock's loss or a new engine start, it closes and
+    * edge, sweep or delivery; this machine's room served to builds started outside grit as
+    * [[serve]] serves it. Stopped by its lock's loss or a new engine start, it closes and
     * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
     * anything runs: [[KitFailure.NothingHosted]] when the deployment hosts nothing on
     * `machine`, or `machine` is its engine's; or as [[Executor.open]] refuses.
@@ -228,7 +231,7 @@ object Kit {
   ): Either[KitFailure, Unit] = {
     val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
-    Launch.admitting(secrets) { admissions =>
+    Launch.serving(secrets, deployment.machines.engine, env, clock, log) { admissions =>
       reopened(
         stopped,
         log,
@@ -271,7 +274,7 @@ object Kit {
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
     val named = MachineName.value(machine)
     hosting(deployment, machine).flatMap(_ =>
-      Launch.admitting(secrets) { admissions =>
+      Launch.serving(secrets, machine, env, clock, log) { admissions =>
         reopened(
           stopped,
           log,

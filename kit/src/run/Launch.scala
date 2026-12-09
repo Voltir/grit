@@ -16,7 +16,7 @@ import grit.core.context.ContextAssembler
 import grit.core.durable.Durable
 import grit.core.edge.ServedEdge
 import grit.core.files.{FileArea, Files, PieceKeeper}
-import grit.core.host.Admissions
+import grit.core.host.{AbsPath, Admissions, MachineName}
 import grit.core.id.{EdgeName, JobName, PluginName, ShadowName, TurnRef, WorkflowId}
 import grit.core.job.{NotOwn, ScheduleDesk, ScheduleStore}
 import grit.core.message.Message
@@ -34,8 +34,11 @@ import grit.core.tool.{SetRefusal, Tool, Toolbox}
 import grit.core.visibility.Subject
 import grit.dbos.engine.{Engine, Executes, Runtime, Stores}
 import grit.dbos.sql.DbConfig
+import grit.edge.http.Listen
+import grit.edge.machine.{Client, MachineListener}
 import grit.host.blobs.LocalBlobs
-import grit.host.machine.LocalAdmissions
+import grit.host.checkout.{LocalResourceRequests, Redaction}
+import grit.host.machine.{LocalAdmissions, LocalListening}
 import grit.job.clock.ClockEdge
 import grit.job.run.{Run as JobRun, RunEnv, RunRecords}
 import grit.kit.deployment.{Assembly, Deployment, Desks, Offered, Placer, PluginBinding}
@@ -838,6 +841,53 @@ private[grit] object Launch {
             try use(admissions)
             finally admissions.close()
         }
+    }
+
+  /** [[admitting]], the room also served, while `use` runs, to builds started outside grit: a
+    * [[MachineListener]] on a loopback port as `machine`, its commands redacted by `env`'s
+    * secrets, named in the directory with its token and client ([[LocalListening]]). A listener
+    * that cannot be opened or named is warned of on `log` and `use` runs without it: an outside
+    * build then runs unadmitted, as its client says.
+    */
+  private[grit] def serving[A](
+      s: Secrets,
+      machine: MachineName,
+      env: Map[String, String],
+      clock: Clock^,
+      log: org.slf4j.Logger
+  )(use: Admissions^ => Either[KitFailure, A]): Either[KitFailure, A] =
+    admitting(s) { admissions =>
+      val redaction = Redaction.of(env)
+      val opened = for {
+        dir <- s.admissions.toRight("no directory keeps it")
+        token <- LocalListening.token(dir)
+        at <- Listen.parse("127.0.0.1:0")
+        listener <- MachineListener
+          .open(
+            at,
+            admissions,
+            machine,
+            p => LocalResourceRequests.at(Path.of(AbsPath.value(p))).left.map(_.message),
+            redaction(_),
+            token,
+            clock,
+            said => log.warn(s"machine listener: $said")
+          )
+          .left
+          .map(_.toString)
+        _ <- LocalListening
+          .serving(dir, listener.at.host, listener.at.port, Client.script)
+          .left
+          .map { why => listener.close(); why }
+      } yield listener
+      opened match {
+        case Left(why) =>
+          log.warn(s"builds started outside grit run unadmitted: no machine listener: $why")
+          use(admissions)
+        case Right(listener) =>
+          try use(admissions)
+          finally listener.close()
+      }
     }
 
   /** The classifier the machine guard of `d`'s coding tools asks ([[grit.tools.MachineGuard]]),

@@ -18,7 +18,7 @@ import grit.core.edge.{
   Variable
 }
 import grit.core.files.NoIntake
-import grit.core.host.Admissions
+import grit.core.host.{Admissions, MachineName}
 import grit.core.id.EdgeName
 import grit.core.inbox.InMemoryInbox
 import grit.core.review.InMemoryReviews
@@ -303,6 +303,54 @@ object ServingTests extends TestSuite {
         Kit.hostedOn(desktop, deployment, secrets, admissions).map(_.name),
         Kit.hostedOn(laptop, deployment, secrets, admissions).map(_.name)
       ) ==> (Vector.empty, Vector(grit.kit.deployment.Deployment.edgeOf(scratch)))
+    }
+
+    test("serve opens a machine listener that LocalListening names") {
+      val dir = java.nio.file.Files.createTempDirectory("serving").resolve("admissions")
+      val env = Map(
+        "GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test",
+        "GRIT_ADMISSIONS" -> dir.toString
+      )
+      val secrets = grit.kit.environment.Secrets
+        .of(env, grit.kit.deployment.Deployments.accepted())
+        .fold(r => sys.error(r.toString), identity)
+      val answered = Launch.serving(
+        secrets,
+        MachineName.Local,
+        env,
+        Clock.system(),
+        org.slf4j.LoggerFactory.getLogger("grit.serve")
+      ) { _ =>
+        // Read as an outside build reads them: the token, then each listening entry's address.
+        val token = java.nio.file.Files.readString(dir.resolve("token"))
+        val listening = dir.resolve("listening")
+        val addresses =
+          if (!java.nio.file.Files.isDirectory(listening)) Vector.empty
+          else
+            java.nio.file.Files
+              .list(listening)
+              .iterator
+              .asScala
+              .toVector
+              .map(p => java.nio.file.Files.readString(p).trim)
+        Right(addresses.map { address =>
+          val (host, port) = address.splitAt(address.lastIndexOf(':'))
+          val socket = new java.net.Socket(host, port.drop(1).toInt)
+          try {
+            socket.setSoTimeout(3000)
+            socket.getOutputStream.write(
+              (s"GET /command/machine_capacity HTTP/1.1\r\nHost: $host\r\n" +
+                s"Authorization: Bearer $token\r\nConnection: close\r\n\r\n").getBytes("ISO-8859-1")
+            )
+            val text = new String(socket.getInputStream.readAllBytes(), "UTF-8")
+            (text.takeWhile(_ != '\r'), text.contains("\r\n\r\nTotal "))
+          } finally socket.close()
+        })
+      }
+      (
+        answered,
+        java.nio.file.Files.isExecutable(dir.resolve("grit"))
+      ) ==> (Right(Vector(("HTTP/1.1 200 OK", true))), true)
     }
   }
 }
