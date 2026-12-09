@@ -7,7 +7,8 @@ import grit.core.host.Argv
 import grit.core.place.{Directory, Namespace, Place, Reaches, Service}
 import grit.host.checkout.{LocalProcesses, Redaction}
 import grit.kit.deployment.Offered
-import grit.kit.run.LocalEdge
+import grit.kit.environment.Secrets
+import grit.kit.run.{Launch, LocalEdge}
 import grit.mcp.client.{McpServer, McpTransport}
 import grit.mcp.edge.McpEdge
 import grit.mcp.scope.McpScope
@@ -20,10 +21,12 @@ private[main] object ChatEdges {
 
   /** `use` given the edge the chat serves for `directory`: the coding tools `offered` names, run
     * in `root` ([[LocalEdge.serving]]), each allowlisted `run` judged by a machine guard asking
-    * `guarding` under `clearances`, each commit compiled first with `compile` when given, with
-    * the instruction files around `root`, and scout's tools as [[scouting]] serves them. Both are
-    * closed once `use` returns or throws, which ends any command the tools left running. Why not,
-    * before `use` runs: the coding tools' edge cannot be made, or as [[scouting]] refuses.
+    * `guarding` under `clearances` and waiting for its room in the machine's admissions
+    * ([[Launch.admitting]] of `secrets`), each commit compiled first with `compile` when given,
+    * with the instruction files around `root`, and scout's tools as [[scouting]] serves them. All
+    * are closed once `use` returns or throws, which ends any command the tools left running. Why
+    * not, before `use` runs: the machine's admissions cannot be opened, the coding tools' edge
+    * cannot be made, or as [[scouting]] refuses.
     */
   private[main] def serving[A](
       directory: Directory,
@@ -35,34 +38,44 @@ private[main] object ChatEdges {
       fresh: Fresh^,
       guarding: ClearedClassifier^,
       clearances: grit.core.visibility.Clearances,
-      compile: Option[Argv]
+      compile: Option[Argv],
+      secrets: Secrets
   )(use: Console.Edge^ => A): Either[String, A] =
-    LocalEdge
-      .serving(
-        directory,
-        offered,
-        redaction,
-        clock,
-        fresh,
-        None,
-        None,
-        guarding,
-        clearances,
-        sources(scout),
-        compile,
-        org.slf4j.LoggerFactory.getLogger("grit.edge")
-      ) { coding =>
-        scouting(root, scout, redaction, clock) { scouted =>
-          scouted match {
-            case None => use(coding)
-            case Some(local) =>
-              use((desks: Desks^) => {
-                coding.serve(desks)
-                local.serve(desks)
-              })
-          }
-        }
+    Launch
+      .admitting(secrets) { admissions =>
+        Right(
+          LocalEdge
+            .serving(
+              directory,
+              offered,
+              redaction,
+              clock,
+              fresh,
+              None,
+              None,
+              guarding,
+              clearances,
+              sources(scout),
+              compile,
+              admissions,
+              org.slf4j.LoggerFactory.getLogger("grit.edge")
+            ) { coding =>
+              scouting(root, scout, redaction, clock) { scouted =>
+                scouted match {
+                  case None => use(coding)
+                  case Some(local) =>
+                    use((desks: Desks^) => {
+                      coding.serve(desks)
+                      local.serve(desks)
+                    })
+                }
+              }
+            }
+            .flatten
+        )
       }
+      .left
+      .map(_.message)
       .flatten
 
   /** What a shell read of sources names where `scout` is served: scout's tools, only when it

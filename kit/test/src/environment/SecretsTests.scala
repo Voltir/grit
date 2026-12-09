@@ -89,6 +89,28 @@ object SecretsTests extends TestSuite {
     }
 
     test(
+      "the machine's room is in GRIT_ADMISSIONS, else XDG_STATE_HOME's grit/admissions, else HOME's .local/state/grit/admissions; none named, none; a relative one refused"
+    ) {
+      val d = Deployments.accepted()
+      (
+        Secrets
+          .of(db + ("GRIT_ADMISSIONS" -> "/run/adm") + ("HOME" -> "/home/u"), d)
+          .map(_.admissions),
+        Secrets
+          .of(db + ("XDG_STATE_HOME" -> "/state") + ("HOME" -> "/home/u"), d)
+          .map(_.admissions),
+        Secrets.of(db + ("HOME" -> "/home/u"), d).map(_.admissions),
+        Secrets.of(db, d).map(_.admissions),
+        Secrets.of(db + ("XDG_STATE_HOME" -> "state"), d).map(_ => ())
+      ) ==> (
+        Right(Some(java.nio.file.Path.of("/run/adm"))),
+        Right(Some(java.nio.file.Path.of("/state/grit/admissions"))),
+        Right(Some(java.nio.file.Path.of("/home/u/.local/state/grit/admissions"))),
+        Right(None),
+        Left(SecretsRefusal.AdmissionsDir("XDG_STATE_HOME must be an absolute path"))
+      )
+    }
+    test(
       "the file area's directory is GRIT_FILES_DIR when set, an absolute path; unset, none is named"
     ) {
       val d = Deployments.accepted()

@@ -16,6 +16,7 @@ import grit.core.context.ContextAssembler
 import grit.core.durable.Durable
 import grit.core.edge.ServedEdge
 import grit.core.files.{FileArea, Files, PieceKeeper}
+import grit.core.host.Admissions
 import grit.core.id.{EdgeName, JobName, PluginName, ShadowName, TurnRef, WorkflowId}
 import grit.core.job.{NotOwn, ScheduleDesk, ScheduleStore}
 import grit.core.message.Message
@@ -34,6 +35,7 @@ import grit.core.visibility.Subject
 import grit.dbos.engine.{Engine, Executes, Runtime, Stores}
 import grit.dbos.sql.DbConfig
 import grit.host.blobs.LocalBlobs
+import grit.host.machine.LocalAdmissions
 import grit.job.clock.ClockEdge
 import grit.job.run.{Run as JobRun, RunEnv, RunRecords}
 import grit.kit.deployment.{Assembly, Deployment, Desks, Offered, Placer, PluginBinding}
@@ -807,6 +809,29 @@ private[grit] object Launch {
     * [[StubClassifier.Service]].
     */
   private def classifier(d: Deployment, s: Secrets): ClearedClassifier^ = jev(d, s, c => c)
+
+  /** `use` given this machine's room ([[LocalAdmissions.open]]) in `s.admissions`, its holders
+    * named to `s`'s database, closed once `use` returns or throws. `Capacities` when no
+    * directory is named, or it cannot be opened.
+    */
+  private[grit] def admitting[A](s: Secrets)(
+      use: Admissions^ => Either[KitFailure, A]
+  ): Either[KitFailure, A] =
+    s.admissions match {
+      case None =>
+        Left(
+          KitFailure.Capacities(
+            s"no directory keeps it: set ${Secrets.AdmissionsVar}, XDG_STATE_HOME or HOME"
+          )
+        )
+      case Some(dir) =>
+        LocalAdmissions.open(dir, s.database.endpoint.toString) match {
+          case Left(why) => Left(KitFailure.Capacities(why))
+          case Right(admissions) =>
+            try use(admissions)
+            finally admissions.close()
+        }
+    }
 
   /** The classifier the machine guard of `d`'s coding tools asks ([[grit.tools.MachineGuard]]),
     * at each call's classification under `d`'s clearances: [[classifier]]'s, each request

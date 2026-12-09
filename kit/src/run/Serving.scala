@@ -59,8 +59,8 @@ private[run] object Serving {
     * and `clock`, in order. The first that refuses closes those already opened, and is the failure.
     */
   def open(
-      edges: List[ServedEdge],
-      stores: ServedEdge => EdgeStores^,
+      edges: List[ServedEdge^],
+      stores: ServedEdge^ => EdgeStores^,
       env: Map[String, String],
       clock: Clock^,
       log: String => Unit

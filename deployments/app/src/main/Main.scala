@@ -489,7 +489,8 @@ object Main {
             fresh,
             guarding,
             deployment.visibility.clearances,
-            compile
+            compile,
+            secrets
           ) { here =>
             val opener = Kit.console(deployment, secrets, stubDelay.millis, clock, here) match {
               case Right(found) => found

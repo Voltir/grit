@@ -87,7 +87,16 @@ object ServedSessionsLiveTests extends TestSuite {
         val env = ServedDeployment.env(config)
         val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
         val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
-        Kit.opened(engine, d, secrets, env, Clock.system(), _ => (), log) match {
+        Kit.opened(
+          engine,
+          d,
+          secrets,
+          env,
+          Clock.system(),
+          _ => (),
+          log,
+          grit.core.host.Admissions.unbounded
+        ) match {
           case Left(failure) => sys.error(failure.toString)
           case Right(opened) =>
             try {

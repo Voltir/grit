@@ -134,7 +134,16 @@ object ServedRepositoryLiveTests extends TestSuite {
             _ <- engine.inbox.startTurn(turn)
           } yield turn).fold(e => sys.error(s"inbox: $e"), identity)
           val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
-          Kit.opened(engine, d, secrets, env, Clock.system(), _ => (), log) match {
+          Kit.opened(
+            engine,
+            d,
+            secrets,
+            env,
+            Clock.system(),
+            _ => (),
+            log,
+            grit.core.host.Admissions.unbounded
+          ) match {
             case Left(failure) => sys.error(failure.toString)
             case Right(opened) =>
               try {

@@ -8,7 +8,7 @@ import grit.assembly.estimate.CharEstimate
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Desks, EdgeRefusal, EdgeStores, ServedEdge, Variable}
-import grit.core.host.{Argv, Instructions}
+import grit.core.host.{Admissions, Argv, Instructions}
 import grit.core.id.{EdgeName, PrincipalId}
 import grit.core.place.{Directory, Place, Repository}
 import grit.core.prompt.Fragment
@@ -77,7 +77,8 @@ object LocalEdge {
     * its working copy, offering its branch as `pushing` does when given, with what they show
     * cleared by `redaction`, each allowlisted `run` judged by a machine guard asking `guarding`
     * under `clearances`, and a shell read of `sources`' files answering after the line naming what reads them,
-    * each commit compiled first with `compile` when given ([[LocalTools]]),
+    * each commit compiled first with `compile` when given, each allowlisted command waiting for
+    * its room in `admissions` ([[LocalTools]]),
     * and the instruction files around the directory as this machine reads them; the tools closed
     * once `use` returns or
     * throws, which ends any command they left running. Why not, before `use` runs: a tool
@@ -95,6 +96,7 @@ object LocalEdge {
       clearances: Clearances,
       sources: Option[SourceTools],
       compile: Option[Argv],
+      admissions: Admissions^,
       log: org.slf4j.Logger
   )(use: Console.Edge^ => A): Either[String, A] = {
     val tools =
@@ -108,6 +110,7 @@ object LocalEdge {
         clearances,
         sources,
         compile,
+        admissions,
         pushing
       )
     try
@@ -153,6 +156,7 @@ object LocalEdge {
     * working copy of the run each request is routed to (a spawned child's, by its name) on
     * the clone's `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
     * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
+    * allowlisted command waiting for its room in `admissions`, each
     * shell read of its sources answering after the line naming the clone's `sources` when it
     * declares them, the repository's instruction file read again every `every`, as [[over]]'s is;
     * it offers no pull request. What a run leaves uncommitted is committed to its branch once its
@@ -165,8 +169,9 @@ object LocalEdge {
       hosted: Deployment.Hosted,
       deployment: Deployment,
       secrets: Secrets,
+      admissions: Admissions^,
       every: FiniteDuration = AdvertEvery
-  ): ServedEdge =
+  ): ServedEdge^{admissions} =
     new ServedEdge {
       private val cloned = hosted.cloned
       def name: EdgeName = Deployment.edgeOf(cloned.repository)
@@ -206,6 +211,7 @@ object LocalEdge {
             deployment.visibility.clearances,
             cloned.sources,
             cloned.compile,
+            admissions,
             None
           )
           val opened = tools.hostedInRepository match {

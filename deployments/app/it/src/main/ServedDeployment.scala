@@ -11,6 +11,7 @@ import grit.core.speech.Speaking
 import grit.core.spend.Budget
 import grit.dbos.sql.DbConfig
 import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer}
+import grit.kit.environment.Secrets
 import grit.turn.TurnLoop
 
 /** A deployment that serves the edges it is given and nothing else, for a suite that opens or
@@ -45,11 +46,14 @@ object ServedDeployment {
       )
       .fold(r => sys.error(r.message), identity)
 
-  /** The environment naming `config`'s database, as a serving process reads it. */
+  /** The environment naming `config`'s database, as a serving process reads it, and a fresh
+    * directory of its own for the machine's room, so no test opens the user's or another's.
+    */
   def env(config: DbConfig): Map[String, String] =
     Map(
       DbConfig.UrlVar -> config.jdbcUrl,
       DbConfig.UserVar -> config.user,
-      DbConfig.PasswordVar -> config.password
+      DbConfig.PasswordVar -> config.password,
+      Secrets.AdmissionsVar -> java.nio.file.Files.createTempDirectory("grit-admissions").toString
     )
 }

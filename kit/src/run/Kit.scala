@@ -19,7 +19,7 @@ import grit.core.edge.{
   ServedEdge
 }
 import grit.core.files.Intake
-import grit.core.host.MachineName
+import grit.core.host.{Admissions, MachineName}
 import grit.core.id.{
   AttesterName,
   ConversationId,
@@ -88,6 +88,9 @@ enum KitFailure {
   /** A machine's executor would not open ([[Kit.serveMachine]]). */
   case Refused(why: ExecutorRefused)
 
+  /** This machine's room could not be opened ([[Launch.admitting]]): `why`. */
+  case Capacities(why: String)
+
   def message: String = this match {
     case Unconfigured(refusal) => refusal.message
     case Edge(edge, refusal) => s"${EdgeName.value(edge)}: ${refusal.message}"
@@ -98,6 +101,7 @@ enum KitFailure {
       s"the deployment hosts no repository on the machine ${MachineName.value(machine)}, " +
         "or it is the engine's own: nothing would run there"
     case Refused(why) => why.message
+    case Capacities(why) => s"this machine's room could not be opened: $why"
   }
 }
 
@@ -224,26 +228,28 @@ object Kit {
   ): Either[KitFailure, Unit] = {
     val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
-    reopened(
-      stopped,
-      log,
-      _ == StoppedBy.LockLost,
-      _ => "engine lock lost: edges and engine closed; taking the lock again"
-    ) { again =>
-      life(deployment, secrets, env, clock, stopped, again, log, turns) match {
-        case Left(u: Unopened) =>
-          Left(
-            Refusal(
-              failed(u, clock),
-              u match {
-                case Unopened.Lock(why) => Some(why.logged(clock.now()))
-                case _ => None
-              }
+    Launch.admitting(secrets) { admissions =>
+      reopened(
+        stopped,
+        log,
+        _ == StoppedBy.LockLost,
+        _ => "engine lock lost: edges and engine closed; taking the lock again"
+      ) { again =>
+        life(deployment, secrets, env, clock, stopped, again, log, turns, admissions) match {
+          case Left(u: Unopened) =>
+            Left(
+              Refusal(
+                failed(u, clock),
+                u match {
+                  case Unopened.Lock(why) => Some(why.logged(clock.now()))
+                  case _ => None
+                }
+              )
             )
-          )
-        case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
-        case Left(f: KitFailure) => Left(Refusal(f, None))
-        case Right(by) => Right(by)
+          case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
+          case Left(f: KitFailure) => Left(Refusal(f, None))
+          case Right(by) => Right(by)
+        }
       }
     }
   }
@@ -265,43 +271,46 @@ object Kit {
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
     val named = MachineName.value(machine)
     hosting(deployment, machine).flatMap(_ =>
-      reopened(
-        stopped,
-        log,
-        by => by == StoppedBy.LockLost || by == StoppedBy.NewEngine,
-        {
-          case StoppedBy.NewEngine =>
-            s"the engine started again: machine $named's edges and executor closed; opening again"
-          case _ =>
-            s"machine $named's lock lost: its edges and executor closed; taking the lock again"
-        }
-      ) { again =>
-        machineLife(
-          deployment,
-          secrets,
-          machine,
-          env,
-          clock,
+      Launch.admitting(secrets) { admissions =>
+        reopened(
           stopped,
-          again,
-          build,
           log,
-          turns
-        ) match {
-          case Left(r: ExecutorRefused) =>
-            Left(
-              Refusal(
-                KitFailure.Refused(r),
-                r match {
-                  case ExecutorRefused.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
-                    Some("held by another process")
-                  case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
-                  case _ => None
-                }
+          by => by == StoppedBy.LockLost || by == StoppedBy.NewEngine,
+          {
+            case StoppedBy.NewEngine =>
+              s"the engine started again: machine $named's edges and executor closed; opening again"
+            case _ =>
+              s"machine $named's lock lost: its edges and executor closed; taking the lock again"
+          }
+        ) { again =>
+          machineLife(
+            deployment,
+            secrets,
+            machine,
+            env,
+            clock,
+            stopped,
+            again,
+            build,
+            log,
+            turns,
+            admissions
+          ) match {
+            case Left(r: ExecutorRefused) =>
+              Left(
+                Refusal(
+                  KitFailure.Refused(r),
+                  r match {
+                    case ExecutorRefused.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
+                      Some("held by another process")
+                    case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
+                    case _ => None
+                  }
+                )
               )
-            )
-          case Left(f: KitFailure) => Left(Refusal(f, None))
-          case Right(by) => Right(by)
+            case Left(f: KitFailure) => Left(Refusal(f, None))
+            case Right(by) => Right(by)
+          }
         }
       }
     )
@@ -380,7 +389,8 @@ object Kit {
       stopped: CountDownLatch,
       again: Boolean,
       log: org.slf4j.Logger,
-      turns: org.slf4j.Logger
+      turns: org.slf4j.Logger,
+      admissions: Admissions^
   ): Either[Unopened | KitFailure, Option[StoppedBy]] =
     trusted(deployment, secrets, clock) match {
       case Left(why) => Left(why)
@@ -397,7 +407,16 @@ object Kit {
               )
             case Left(e) => log.warn(s"stranded workflows not read: $e")
           }
-          opened(engine, deployment, secrets, env, clock, said => turns.info(said), log) match {
+          opened(
+            engine,
+            deployment,
+            secrets,
+            env,
+            clock,
+            said => turns.info(said),
+            log,
+            admissions
+          ) match {
             case Left(failure) => Left(failure)
             case Right(opened) =>
               if (again) log.info("engine reopened after losing its lock: serving again")
@@ -451,7 +470,8 @@ object Kit {
       again: Boolean,
       build: Build,
       log: org.slf4j.Logger,
-      turns: org.slf4j.Logger
+      turns: org.slf4j.Logger,
+      admissions: Admissions^
   ): Either[ExecutorRefused | KitFailure, Option[StoppedBy]] =
     Executor.open(
       secrets.database,
@@ -467,7 +487,16 @@ object Kit {
       case Left(refused) => Left(refused)
       case Right(executor) =>
         try
-          opened(executor, deployment, secrets, env, clock, said => turns.info(said), log) match {
+          opened(
+            executor,
+            deployment,
+            secrets,
+            env,
+            clock,
+            said => turns.info(said),
+            log,
+            admissions
+          ) match {
             case Left(failure) => Left(failure)
             case Right(opened) =>
               val named = MachineName.value(machine)
@@ -504,7 +533,8 @@ object Kit {
       env: Map[String, String],
       clock: Clock^,
       finished: String => Unit,
-      log: org.slf4j.Logger
+      log: org.slf4j.Logger,
+      admissions: Admissions^
   ): Either[KitFailure, Serving.Opened^] = {
     val files = Launch.fileArea(engine, deployment, secrets)
     val link: Link^{engine} = engine
@@ -524,9 +554,9 @@ object Kit {
       // Its repositories' edges after its own: a hosted repository's child is served by them.
       // A repository held on another machine is served there, by that machine's process.
       (engine match {
-        case executor: Executor => hostedOn(executor.machine, deployment, secrets)
+        case executor: Executor => hostedOn(executor.machine, deployment, secrets, admissions)
         case _ =>
-          deployment.edges ++ hostedOn(deployment.machines.engine, deployment, secrets)
+          deployment.edges ++ hostedOn(deployment.machines.engine, deployment, secrets, admissions)
       }).toList,
       edge =>
         stores(
@@ -572,9 +602,10 @@ object Kit {
   private[run] def hostedOn(
       machine: MachineName,
       deployment: Deployment,
-      secrets: Secrets
-  ): Vector[ServedEdge] =
-    deployment.hostedOn(machine).map(LocalEdge.served(_, deployment, secrets))
+      secrets: Secrets,
+      admissions: Admissions^
+  ): Vector[ServedEdge^{admissions}] =
+    deployment.hostedOn(machine).map(LocalEdge.served(_, deployment, secrets, admissions))
 
   /** Opens `deployment`'s engine with no sweep of its own and `catchUp` over it; shows `say`
     * what it would hear from each source, estimated, with the label its conversations are

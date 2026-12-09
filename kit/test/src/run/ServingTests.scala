@@ -18,6 +18,7 @@ import grit.core.edge.{
   Variable
 }
 import grit.core.files.NoIntake
+import grit.core.host.Admissions
 import grit.core.id.EdgeName
 import grit.core.inbox.InMemoryInbox
 import grit.core.review.InMemoryReviews
@@ -240,7 +241,8 @@ object ServingTests extends TestSuite {
             .asScala
             .exists(t => t.getName == name && t.isAlive)
         val edge = hosted.toList match {
-          case h :: Nil => LocalEdge.served(h, deployment, secrets, every = 10.millis)
+          case h :: Nil =>
+            LocalEdge.served(h, deployment, secrets, Admissions.unbounded, every = 10.millis)
           case other => sys.error(s"hosted: $other")
         }
         val before = edge.open(stores, Map.empty, Clock.system(), _ => ()) match {
@@ -296,9 +298,10 @@ object ServingTests extends TestSuite {
       val secrets = grit.kit.environment.Secrets
         .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
         .fold(r => sys.error(r.toString), identity)
+      val admissions = Admissions.unbounded
       (
-        Kit.hostedOn(desktop, deployment, secrets).map(_.name),
-        Kit.hostedOn(laptop, deployment, secrets).map(_.name)
+        Kit.hostedOn(desktop, deployment, secrets, admissions).map(_.name),
+        Kit.hostedOn(laptop, deployment, secrets, admissions).map(_.name)
       ) ==> (Vector.empty, Vector(grit.kit.deployment.Deployment.edgeOf(scratch)))
     }
   }

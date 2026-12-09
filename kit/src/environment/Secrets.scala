@@ -19,6 +19,9 @@ enum SecretsRefusal {
   /** The file area's directory is named, but not as an absolute path: `why`. */
   case FilesDir(why: String)
 
+  /** The machine's admissions directory is named, but not as an absolute path: `why`. */
+  case AdmissionsDir(why: String)
+
   /** A model key is set, and the deployment's policy assigns a pair whose gateway's key is
     * not.
     */
@@ -28,6 +31,7 @@ enum SecretsRefusal {
     case Database(invalid) => invalid.message
     case Key(refusal) => refusal.message
     case FilesDir(why) => why
+    case AdmissionsDir(why) => why
     case Unkeyed(unkeyed) => unkeyed.message
   }
 }
@@ -37,13 +41,16 @@ enum SecretsRefusal {
   * pair the deployment's policy assigns reached by one of them, Jev's settings (`None`
   * unless the deployment places messages with Jev), and the directory the file area keeps its
   * bytes in (`GRIT_FILES_DIR`; `None`: one of the machine's temporary directory, by the
-  * database, [[grit.kit.run.Launch.area]]).
+  * database, [[grit.kit.run.Launch.area]]), and the directory this machine keeps its room in
+  * (`GRIT_ADMISSIONS`, else `$XDG_STATE_HOME/grit/admissions`, else
+  * `$HOME/.local/state/grit/admissions`; `None` when none of them is set).
   */
 final case class Secrets private (
     database: DbConfig,
     keys: Option[Keys],
     jev: Option[JevConfig],
-    files: Option[Path]
+    files: Option[Path],
+    admissions: Option[Path]
 )
 
 object Secrets {
@@ -71,7 +78,28 @@ object Secrets {
             .map(Some(_))
             .toRight(SecretsRefusal.FilesDir(s"$FilesDirVar must be an absolute path"))
       }
-    } yield Secrets(database, keys, jev, files)
+      admissions <- admissionsIn(env)
+    } yield Secrets(database, keys, jev, files, admissions)
+
+  /** The machine's admissions directory, as [[Secrets]] says, each an absolute path. */
+  private def admissionsIn(env: Map[String, String]): Either[SecretsRefusal, Option[Path]] = {
+    def absolute(name: String, raw: String, under: String): Either[SecretsRefusal, Option[Path]] =
+      scala.util
+        .Try(Path.of(raw.trim))
+        .toOption
+        .filter(_.isAbsolute)
+        .map(dir => Some(dir.resolve(under)))
+        .toRight(SecretsRefusal.AdmissionsDir(s"$name must be an absolute path"))
+    (env.get(AdmissionsVar), env.get("XDG_STATE_HOME"), env.get("HOME")) match {
+      case (Some(dir), _, _) => absolute(AdmissionsVar, dir, "")
+      case (None, Some(state), _) => absolute("XDG_STATE_HOME", state, "grit/admissions")
+      case (None, None, Some(home)) => absolute("HOME", home, ".local/state/grit/admissions")
+      case (None, None, None) => Right(None)
+    }
+  }
+
+  /** The machine's admissions directory, when set: `GRIT_ADMISSIONS`. */
+  val AdmissionsVar: String = "GRIT_ADMISSIONS"
 
   /** The file area's directory, when set: `GRIT_FILES_DIR`. */
   val FilesDirVar: String = "GRIT_FILES_DIR"

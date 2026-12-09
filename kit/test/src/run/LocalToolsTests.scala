@@ -8,7 +8,19 @@ import scala.concurrent.duration.DurationInt
 import grit.core.agent.BranchState
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{BranchRequest, Edges, Permit, Registration, ToolRequest}
-import grit.core.host.{Allowlist, Argv, HostError, Shutdown}
+import grit.core.host.{
+  Admissions,
+  Allocatable,
+  Allowlist,
+  Amount,
+  Argv,
+  CapacityName,
+  Holder,
+  HostError,
+  InMemoryAdmissions,
+  ResourceRequest,
+  Shutdown
+}
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
 import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{TestSecrets, Variable}
@@ -33,7 +45,14 @@ object LocalToolsTests extends TestSuite {
   /** Tools offering `offered`, given to `body`, closed after. */
   private def offering[A](offered: Offered, copies: Option[WorkingCopies^] = None)(
       body: LocalTools^ => A
-  ): A = {
+  ): A = admitting(offered, copies, Admissions.unbounded)(body)
+
+  /** As [[offering]], each allowlisted command admitted to `admissions`. */
+  private def admitting[A](
+      offered: Offered,
+      copies: Option[WorkingCopies^],
+      admissions: Admissions^
+  )(body: LocalTools^ => A): A = {
     val tools =
       new LocalTools(
         offered,
@@ -44,7 +63,8 @@ object LocalToolsTests extends TestSuite {
         Unguarded,
         grit.core.visibility.Clearances.Empty,
         None,
-        None
+        None,
+        admissions
       )
     try body(tools)
     finally tools.close()
@@ -307,6 +327,7 @@ object LocalToolsTests extends TestSuite {
       grit.core.visibility.Clearances.Empty,
       None,
       None,
+      Admissions.unbounded,
       Some(pushing(repo, remoteRepository))
     )
     try body(tools, copies)
@@ -592,13 +613,60 @@ object LocalToolsTests extends TestSuite {
           Unguarded,
           grit.core.visibility.Clearances.Empty,
           None,
-          None
+          None,
+          Admissions.unbounded
         )
       tools.close()
       call(tools, root, "list", ujson.Obj()) ==>
         Outcome.Failed("These coding tools are closed; nothing ran.")
     }
 
+    test("an allowlisted run over its checkout's request waits while another holds it") {
+      val root = Files.createTempDirectory("admitted").toRealPath()
+      val script = root.resolve("build")
+      Files.writeString(script, "#!/bin/sh\necho built\n")
+      Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"))
+      Files.createDirectories(root.resolve(".grit"))
+      Files.writeString(root.resolve(".grit/requests"), "build 1Gi 1 ./build\n")
+      val build = right(CapacityName.of("build"))
+      val amount = right(Amount.of("1Gi", "1"))
+      val admissions =
+        new InMemoryAdmissions(right(Allocatable.of(amount, Map(build -> amount))))
+      val listed = Allowlist.Rule.Leading(right(Argv.of("./build")))
+      val offered =
+        Offered.Allowlisted(right(Allowlist.of(Vector(listed), 5.seconds, Vector(listed))))
+      val elsewhere = Place.of(right(Directory.of("/elsewhere")))
+      val hold =
+        admissions.admit(ResourceRequest(build, amount), Holder.of("x", elsewhere), 1.second)
+      admitting(offered, None, admissions) { tools =>
+        val started =
+          call(tools, root, "run", ujson.Obj("program" -> "./build", "wait" -> 0), Some(_))
+        val (id, waiting) = started match {
+          case Outcome.Done(text, _, _, _, _) =>
+            (
+              "as `([0-9a-f]{8})`".r.findFirstMatchIn(text).map(_.group(1)).getOrElse(""),
+              text.startsWith("Not started yet")
+            )
+          case _ => ("", false)
+        }
+        // The waiter is seen once its thread has entered; at most a second.
+        val deadline = System.nanoTime() + 1.second.toNanos // clock-check: a test's own bound
+        def waiters: Vector[Place] =
+          admissions.standing.toOption.toVector.flatMap(_.waiting.flatMap(_.holder.map(_.at)))
+        while (waiters.isEmpty && System.nanoTime() < deadline) Thread.sleep(10)
+        val at = waiters
+        hold.foreach(_.close())
+        (
+          waiting,
+          at,
+          call(tools, root, "tail", ujson.Obj("id" -> id, "wait" -> 5))
+        ) ==> (
+          true,
+          Vector(Place.of(right(Directory.of(root.toString)))),
+          Outcome.Done("`./build`\nExit code 0. Output:\nbuilt\n")
+        )
+      }
+    }
     test("a run's id reaches tail in a later request to the same checkout") {
       val root = Files.createTempDirectory("allowlisted").toRealPath()
       val script = root.resolve("slow")

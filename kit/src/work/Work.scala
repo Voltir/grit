@@ -456,36 +456,46 @@ object Work {
       )
       text <- text(under.program, asked.file).left.map(Stopped.Refused(_))
       ran <- placed(asked.in, text, under, here, clock, print) { (where, copies, pushing, at) =>
-        LocalEdge
-          .serving(
-            here.directory,
-            here.offered,
-            under.redaction,
-            clock,
-            fresh,
-            copies,
-            pushing,
-            Launch.guarding(under.deployment, under.secrets),
-            under.deployment.visibility.clearances,
-            at.sources,
-            at.compile,
-            org.slf4j.LoggerFactory.getLogger("grit.edge")
-          ) { coding =>
-            served(
-              asked,
-              text,
-              cap,
-              under,
-              where,
-              at.admit,
-              joined(coding, beside),
-              clock,
-              fresh,
-              print
+        Launch
+          .admitting(under.secrets) { admissions =>
+            Right(
+              LocalEdge
+                .serving(
+                  here.directory,
+                  here.offered,
+                  under.redaction,
+                  clock,
+                  fresh,
+                  copies,
+                  pushing,
+                  Launch.guarding(under.deployment, under.secrets),
+                  under.deployment.visibility.clearances,
+                  at.sources,
+                  at.compile,
+                  admissions,
+                  org.slf4j.LoggerFactory.getLogger("grit.edge")
+                ) { coding =>
+                  served(
+                    asked,
+                    text,
+                    cap,
+                    under,
+                    where,
+                    at.admit,
+                    joined(coding, beside),
+                    admissions,
+                    clock,
+                    fresh,
+                    print
+                  )
+                }
+                .left
+                .map(Stopped.Refused(_))
+                .flatten
             )
           }
           .left
-          .map(Stopped.Refused(_))
+          .map(failure => Stopped.Refused(failure.message))
           .flatten
       }.left.map(Stopped.Refused(_)).flatten
     } yield ran
@@ -640,6 +650,7 @@ object Work {
       where: Where^,
       admit: Console.Runner -> Either[String, Unit],
       here: Console.Edge^,
+      admissions: Admissions^,
       clock: Clock^,
       fresh: Fresh^,
       print: String -> Unit
@@ -657,14 +668,14 @@ object Work {
         under.redaction,
         clock,
         fresh,
-        Admissions.unbounded,
+        admissions,
         origin.place
       )
       val git: Processes^ = new LocalProcesses(root, under.env, under.redaction)
       try said(console, origin, text, cap, asked.check, checks, git, clock, stands, print)
       finally checks.close()
     }
-    val step: Console^ ->{where, clock, fresh} Either[Stopped, Unit] = console =>
+    val step: Console^ ->{where, clock, fresh, admissions} Either[Stopped, Unit] = console =>
       if (asked.dry)
         shown(under.secrets.database, under.deployment, origin, text, clock, print).left
           .map(Stopped.Refused(_))

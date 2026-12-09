@@ -36,7 +36,8 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * `clearances`, and a shell
   * read of `sources`' files answering after the line naming what reads them, as
   * [[Coding.allowlisted]] says (`None`: no line), each commit checked, and when `compile` is
-  * given, compiled first, as it says. A command
+  * given, compiled first, as it says. Each allowlisted command first waits for its room in
+  * `admissions`, as [[LocalRuns]] says. A command
   * sees the process's own environment, not `.env`'s; what a tool shows is cleared by
   * `redaction`, the deployment's one. A command an allowlisted `run` left going is one of its
   * directory's runs, which every later request routed there reaches, whichever conversation
@@ -58,6 +59,7 @@ final class LocalTools(
     clearances: Clearances,
     sources: Option[SourceTools],
     compile: Option[Argv],
+    admissions: Admissions^,
     pushing: Option[Pushing^] = None
 ) extends Tools
     with AutoCloseable
@@ -106,7 +108,7 @@ final class LocalTools(
     }
 
   private def routed(route: Route, request: ToolRequest): Outcome = route match {
-    case Route.Directory(dir) => over(Path.of(Directory.value(dir)), request)
+    case Route.Directory(dir) => over(Path.of(Directory.value(dir)), placeOf(route), request)
     // This edge registers only directories, so a service route never reaches it.
     case Route.Service(service) =>
       Outcome.Failed(
@@ -126,7 +128,7 @@ final class LocalTools(
                   case _
                       if request.tool == BranchRequest.Tool &&
                         request.slot == BranchRequest.slot(request.slot.turn) =>
-                    branchAt(kept, copy, work, request)
+                    branchAt(kept, copy, work, placeOf(route), request)
                   case Some(p) if request.tool == Versioning.Name =>
                     Versioning
                       .offered(p.branch(work), p.described)
@@ -134,7 +136,7 @@ final class LocalTools(
                         why => Outcome.Failed(s"${why.refusing("The pull request tool")}."),
                         tools => Run.request(request, tools)
                       )
-                  case _ => over(copy, request)
+                  case _ => over(copy, placeOf(route), request)
                 }
             )
         case _ =>
@@ -155,6 +157,7 @@ final class LocalTools(
       kept: WorkingCopies^,
       copy: Path,
       work: WorkName,
+      at: Place,
       request: ToolRequest
   ): Outcome =
     try
@@ -165,16 +168,17 @@ final class LocalTools(
           check => {
             val _ = kept.committed(work, request.slot.turn.turnSeq)
             val diff = BranchDiff.read(new LocalProcesses(copy, sys.env, redaction)).toOption
-            val accepted = check.map(acceptance(copy, _, request.classification))
+            val accepted = check.map(acceptance(copy, at, _, request.classification))
             BranchRequest.answer(BranchState(work, kept.branchPrefix, diff, accepted))
           }
         )
     finally kept.stopped(work)
 
-  /** `check` run in `copy` as an allowlisted `run` starts a command: only what its allowlist
-    * permits and its machine guard clears at `at`, given [[Acceptance.Longest]].
+  /** `check` run in `copy`, its runs' place `place`, as an allowlisted `run` starts a command:
+    * only what its allowlist permits and its machine guard clears at `at`, given
+    * [[Acceptance.Longest]].
     */
-  private def acceptance(copy: Path, check: Argv, at: Classification): Acceptance =
+  private def acceptance(copy: Path, place: Place, check: Argv, at: Classification): Acceptance =
     offered match {
       case Offered.Allowlisted(allowlist) if allowlist.permits(check) =>
         guardAt(copy, allowlist).judge(check, at).why match {
@@ -184,7 +188,8 @@ final class LocalTools(
               .of(check.written)
               .fold(
                 Acceptance.unrun,
-                named => Checks.accepted(runsAt(copy), check, named, Acceptance.Longest, clock)
+                named =>
+                  Checks.accepted(runsAt(copy, place), check, named, Acceptance.Longest, clock)
               )
         }
       case Offered.Allowlisted(_) =>
@@ -193,7 +198,7 @@ final class LocalTools(
         Acceptance.unrun("This run's tools run no allowlisted command.")
     }
 
-  private def over(root: Path, request: ToolRequest): Outcome = {
+  private def over(root: Path, at: Place, request: ToolRequest): Outcome = {
     val ws = new LocalWorkspace(root, redaction)
     def refused(why: SetRefusal): Outcome =
       Outcome.Failed(s"${why.refusing("The coding tools")}; nothing ran.")
@@ -209,7 +214,7 @@ final class LocalTools(
           .allowlisted(
             ws,
             new LocalEdits(root, redaction),
-            Allowlisted.over(runsAt(root), allowlist),
+            Allowlisted.over(runsAt(root, at), allowlist),
             guardAt(root, allowlist),
             request.classification,
             refusals,
@@ -264,8 +269,17 @@ final class LocalTools(
     )
   }
 
-  /** `root`'s runs, made when it has none. */
-  private def runsAt(root: Path): LocalRuns^ = synchronized {
+  /** A request's place: its directory's own, or its run's in its repository. */
+  private def placeOf(route: Route): Place = route match {
+    case Route.Directory(dir) => Place.of(dir)
+    case Route.Repository(repository, work) => repository.run(work)
+    case Route.Service(service) => service.place
+  }
+
+  /** `root`'s runs, made at `at` when it has none: the first request at a root fixes its place,
+    * a directory's shared by every conversation working there, a run's copy its own.
+    */
+  private def runsAt(root: Path, at: Place): LocalRuns^ = synchronized {
     if (runs.containsKey(root)) runs.get(root)
     else {
       val made: LocalRuns^ = new LocalRuns(
@@ -274,8 +288,8 @@ final class LocalTools(
         redaction,
         clock,
         fresh,
-        Admissions.unbounded,
-        Place.Everywhere
+        admissions,
+        at
       )
       val _ = runs.put(root, made)
       made

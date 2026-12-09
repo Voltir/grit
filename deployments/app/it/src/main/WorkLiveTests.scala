@@ -116,7 +116,8 @@ object WorkLiveTests extends TestSuite {
         Fresh.random(),
         grit.core.classify.ClearedClassifier.none("no machine check here"),
         grit.core.visibility.Clearances.Empty,
-        None
+        None,
+        secrets
       ) { here =>
         Kit.console(
           deployment,
