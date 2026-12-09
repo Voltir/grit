@@ -170,7 +170,9 @@ object ClientTests extends TestSuite {
   }
 
   val tests = Tests {
-    test("admit runs the command, its words as given, with GRIT_ADMITTED_CPUS and frees the hold when it exits") {
+    test(
+      "admit runs the command, its words as given, with GRIT_ADMITTED_CPUS and frees the hold when it exits"
+    ) {
       inMachine { m =>
         val a = new InMemoryAdmissions(allocatable)
         val l = listening(m, a)

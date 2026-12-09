@@ -20,7 +20,7 @@ import grit.core.host.{
   ResourceRequests
 }
 import grit.core.place.Directory
-import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Request, Response, Status, Verb}
+import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Response, Status, Verb}
 
 /** The machine's room served to builds started outside grit, over loopback HTTP, every request
   * bearing `Authorization: Bearer <token>` (401 otherwise):

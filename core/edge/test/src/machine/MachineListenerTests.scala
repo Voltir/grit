@@ -162,7 +162,8 @@ object MachineListenerTests extends TestSuite {
       try {
         val s = connected(l)
         admit(s, Vector("./mill", "compile"))
-        val first = held(s).next()
+        // A `waiting` line may come first: one beat can pass before the admitted body begins.
+        val first = held(s).until(!_.startsWith("waiting "))
         val holding = holders(a)
         s.close()
         (first, holding, eventually(a)(_.isEmpty)) ==>
@@ -176,12 +177,12 @@ object MachineListenerTests extends TestSuite {
       try {
         val one = connected(l)
         admit(one, Vector("./mill", "first"))
-        val _ = held(one).next()
+        val _ = held(one).until(_.startsWith("admitted "))
         val two = connected(l)
         try {
           admit(two, Vector("./mill", "second"))
           val lines = held(two)
-          val waiting = lines.next()
+          val waiting = lines.until(_ => true)
           one.close()
           val admitted = lines.until(!_.startsWith("waiting "))
           (
@@ -309,7 +310,7 @@ object MachineListenerTests extends TestSuite {
         val s = connected(l)
         try {
           admit(s, Vector("./mill", "sekret", "x" * 300))
-          val _ = held(s).next()
+          val _ = held(s).until(_.startsWith("admitted "))
           holders(a) ==> Vector("./mill [redacted] " + "x" * 182)
         } finally s.close()
       } finally l.close()
