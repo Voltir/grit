@@ -7,9 +7,9 @@ HTTP listener every edge serving HTTP shares. It is core in the sense of
 protocol owns, so the Slack and MCP edges, the chat and the kit share it. It depends on core
 alone (its Mill `moduleDeps`).
 
-Two packages, `desk` and `http`, which name each other in neither direction; each names core
-alone, and `http` the JDK's HTTP server besides, which nothing else in grit's main sources
-imports (STYLE rule 8).
+Three packages, `desk`, `http` and `machine`, in that order: `desk` and `http` name each other in
+neither direction, and each names core alone, `http` the JDK's HTTP server besides, which nothing
+else in grit's main sources imports (STYLE rule 8); `machine` names core and `http`.
 
 ## `grit.edge.desk`
 
@@ -59,3 +59,15 @@ untracked, since a Java method's parameter is not capture checked. The proof tha
 observed outside the `Listener`'s capture set sits beside `createContext`; it rests on `close`,
 so a listener never closed keeps answering. `answer` is lent `log` per request rather than
 holding it, which separation checking requires; `grit.edge.probes` pins it.
+
+## `grit.edge.machine`
+
+This machine's room ([`Admissions`](../core/src/host/Admissions.scala)) served to builds started
+outside grit: a person's, Claude Code's, another repository's.
+
+- **`MachineListener`**: a loopback `Listener` behind a bearer token, admitting a command to its
+  capacity as its checkout's `.grit/requests` names it, and holding the room while the
+  client's connection stays open; and the machine's standing, naming this deployment's holders.
+
+What the code cannot say: a hold ends when the client's connection does, but the listener learns
+that only when a line it sends fails, so a closed client's room is freed within two beats.
