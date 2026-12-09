@@ -1,0 +1,7 @@
+# CP2's peak readings on the laptop at 8 jobs, each rounded up to the next GiB plus 10 %.
+# The gate's figure covers a new worktree's first gate. First match wins: `--it` before bare
+# `scripts/check`. A command no line matches runs unadmitted, hence `scripts/it`'s own line.
+build 15Gi 8 scripts/check --it
+build 14643Mi 8 scripts/it
+build 15Gi 8 scripts/check
+build 7885Mi 8 ./mill
