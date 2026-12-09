@@ -1095,8 +1095,9 @@ object Coding {
     new Hosted(
       ToolSpec(
         ToolName("machine_capacity"),
-        "How this machine's build room stands: what is held and waiting, naming the commands " +
-          "this run started. A `run` waiting for room shows here. Takes no arguments.",
+        "How much memory and CPU this machine has free for builds, and what is using it or " +
+          "waiting for it. Commands this run started are named; others show only what they " +
+          "hold. A `run` waiting for memory or CPU shows here. Takes no arguments.",
         Args.of(NamedTuple.Empty).map(_ => ())
       ),
       Gate.Free,
