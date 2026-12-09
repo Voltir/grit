@@ -8,7 +8,8 @@
 #       .grit/requests in the root of the git checkout holding <command> (else in its directory), holding the room until it ends, and exits with
 #       its status; 75 when it is refused. With no listener answering, or an answer it does not
 #       know, it says why and runs the command unadmitted. The command sees GRIT_ADMITTED=1, and
-#       when admitted GRIT_ADMITTED_CPUS, its cores rounded up.
+#       when admitted GRIT_ADMITTED_CPUS, its cores rounded up. A launcher calls this only when
+#       GRIT_ADMITTED is unset, so `GRIT_ADMITTED=1 ./mill …` runs a build without asking.
 #   grit machine capacity
 #       prints the machine's standing.
 #
@@ -110,8 +111,11 @@ admit() {
       answered=yes
       case $line in
         "waiting "*)
-          [ -z "$waited" ] && say "${line#waiting }"
-          waited=yes
+          # Said at the first, then about once a minute.
+          if [ -z "$waited" ] || [ $((SECONDS - waited)) -ge 60 ]; then
+            say "${line#waiting } (GRIT_ADMITTED=1 before the command runs it now, unadmitted)"
+            waited=$SECONDS
+          fi
           ;;
         "admitted "*)
           local cores=${line#admitted }
@@ -151,7 +155,7 @@ admit() {
           unadmitted "${line#unavailable }" "$@"
           ;;
         "refused "*)
-          say "${line#refused }"
+          say "${line#refused } GRIT_ADMITTED=1 before the command runs it unadmitted."
           exit 75
           ;;
         *)

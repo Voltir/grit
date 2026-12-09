@@ -294,7 +294,7 @@ object ClientTests extends TestSuite {
       }
     }
 
-    test("refused exits 75 with the reason") {
+    test("refused exits 75 with the reason, naming the escape") {
       inMachine { m =>
         val l = listening(m, new InMemoryAdmissions(allocatable))
         try {
@@ -303,7 +303,35 @@ object ClientTests extends TestSuite {
             ResourceRequest(got(CapacityName.of("big")), got(Amount.of("64Gi", "8"))),
             allocatable
           )
-          (done.exit, done.out, done.err) ==> (75, Vector.empty, s"grit: ${why.message}\n")
+          (done.exit, done.out, done.err) ==> (
+            75,
+            Vector.empty,
+            s"grit: ${why.message} GRIT_ADMITTED=1 before the command runs it unadmitted.\n"
+          )
+        } finally l.close()
+      }
+    }
+
+    test("waiting: says so once, naming the escape, and runs the command once admitted") {
+      inMachine { m =>
+        val l = listening(m, new InMemoryAdmissions(allocatable))
+        try {
+          val done = bash(
+            m,
+            """"$GRIT" machine admit --as ./mill -- "$REPO/hold" > /dev/null 2>&1 &
+              |for _ in $(seq 60); do [[ -s "$ROOT/started" ]] && break; sleep 0.05; done
+              |( sleep 0.4; kill "$(cat "$ROOT/started")" ) &
+              |"$GRIT" machine admit --as ./mill -- "$REPO/mill"
+              |wait
+              |""".stripMargin
+          )
+          val said = done.err.linesIterator.toVector
+          (
+            done.out,
+            said.size,
+            said.forall(_.startsWith("grit: Waiting ")),
+            said.forall(_.endsWith(" (GRIT_ADMITTED=1 before the command runs it now, unadmitted)"))
+          ) ==> (Vector("ran 1 2"), 1, true, true)
         } finally l.close()
       }
     }
