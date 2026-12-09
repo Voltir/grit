@@ -9,6 +9,7 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.host.{Allocatable, Amount, CapacityName, Holder, NotAdmitted, ResourceRequest}
 import grit.core.place.Place
+import grit.host.checkout.LocalMemory
 import grit.std.either.Proven
 
 import utest.*
@@ -131,6 +132,19 @@ object LocalAdmissionsOutsideTests extends TestSuite {
       opened(dir, scope).close()
       val again = opened(dir, scope)
       again.close()
+    }
+    test("a dir with no allocatable file holds this machine less 5Gi and 2000m") {
+      val dir = fresh()
+      Files.delete(dir.resolve("allocatable"))
+      val kilobytes = Proven.right(
+        LocalMemory.kilobytes(LocalMemory.Proc.resolve("meminfo"), "MemTotal:").toRight("none")
+      )
+      val cores = Runtime.getRuntime.availableProcessors().toLong
+      val admissions = opened(dir, scope)
+      try {
+        admissions.standing.map(_.allocatable.total) ==>
+          Right(Amount.clamped(kilobytes / 1024 - 5120, cores * 1000 - 2000))
+      } finally admissions.close()
     }
     test("an unwritable dir is Unavailable, naming it") {
       val dir = fresh()

@@ -280,10 +280,10 @@ final class LocalAdmissions private (
 
 object LocalAdmissions {
 
-  /** A reading of what this machine keeps for itself beside admitted runs, until it is
-    * measured: 2Gi for the system and a session, and one core.
+  /** What a machine with no `allocatable` file keeps beside admitted runs: 5Gi and 2000m, for
+    * the OS, a session, the compose Postgres, `serve` and one idle daemon.
     */
-  val Reserve: Amount = Amount.clamped(2048, 1000)
+  val Reserve: Amount = Amount.clamped(5120, 2000)
 
   /** 1 second. */
   val Poll: FiniteDuration = 1.second
