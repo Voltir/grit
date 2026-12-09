@@ -60,7 +60,8 @@ def fail(msg):
 
 def sources():
     out = subprocess.run(["git", "ls-files", "*.scala"], capture_output=True, text=True, check=True)
-    return out.stdout.split()
+    # The bench tasks' held copies of grit's tree are fixtures, no module's sources.
+    return [p for p in out.stdout.split() if not p.startswith("eval/bench/tasks/")]
 
 
 def package_of(path):
