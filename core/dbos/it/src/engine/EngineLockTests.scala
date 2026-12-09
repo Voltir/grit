@@ -258,7 +258,11 @@ object EngineLockTests extends TestSuite {
           Vector.empty
         )
         terminateHolder(config)
-        assert(eventually(5.seconds)(free(config)))
+        // The lock is free at once, but the engine notices only at its next beat and runs until
+        // then (ADR 0015's two-engine window): "after" is after it stopped for the loss. A close
+        // during that stop returns once it has finished, DBOS shut down.
+        assert(eventually(beat * 3 + 2.seconds)(lost.stoppedBy == Some(StoppedBy.LockLost)))
+        lost.close()
         // Enqueued by an edge after the engine stopped: nothing here may run it.
         val ds = new PGSimpleDataSource()
         ds.setURL(config.jdbcUrl)
