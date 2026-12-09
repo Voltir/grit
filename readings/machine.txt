@@ -6,3 +6,6 @@ compose Postgres (grit-postgres-1): cgroup memory.current 563 MiB (page cache in
 another container, angry_curran (not grit's): docker stats 316 MiB
 one Claude Code session: claude 302 MiB RSS, its MCP children (scout 147 MiB, enola 123 MiB) 278 MiB: about 580 MiB
 grit serve: not read. Without .env (not read, by rule) it exits at once: SLACK_BOT_TOKEN is not set (logs/reading-serve.log)
+lscpu: i9-13900HX, 1 socket, 24 cores, 2 threads per core where offered: 32 CPUs (8 P-cores with
+  hyperthreads, 16 E-cores without), so 24 physical cores
+live Mill daemons, 2026-12-09 before the extra readings: 0 (pgrep finds no java process)
