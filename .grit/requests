@@ -4,4 +4,7 @@
 build 15Gi 8 scripts/check --it
 build 14643Mi 8 scripts/it
 build 15Gi 8 scripts/check
+# Mill's own small asks need no room.
+none ./mill version
+none ./mill shutdown
 build 7885Mi 8 ./mill
