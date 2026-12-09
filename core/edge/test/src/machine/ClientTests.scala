@@ -290,6 +290,20 @@ object ClientTests extends TestSuite {
       }
     }
 
+    test("once the command ends, its connection's curl has ended too") {
+      inMachine { m =>
+        // A beat long enough that a curl left running would still be alive to be seen.
+        val l = listening(m, new InMemoryAdmissions(allocatable), beat = 2.seconds)
+        try {
+          bash(
+            m,
+            // `[:]`, so the pattern does not match this script's own command line.
+            s"$Mill; pgrep -fc '[:]${l.at.port}/command/machine_admit' || true"
+          ).out ==> Vector("ran 1 2", "0")
+        } finally l.close()
+      }
+    }
+
     test("killed -9, its hold is freed") {
       inMachine { m =>
         val a = new InMemoryAdmissions(allocatable)

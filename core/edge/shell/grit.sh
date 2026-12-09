@@ -36,7 +36,7 @@ unadmitted() {
   GRIT_ADMITTED=1 exec "$@"
 }
 
-# curl's config on stdin, so the token is never on a command line.
+# curl's config, read through a pipe, so the token is never on a command line.
 config() {
   printf 'header = "Authorization: Bearer %s"\n' "$(cat "$here/token")"
 }
@@ -52,7 +52,7 @@ capacity() {
   local address
   [ -r "$here/token" ] || { say "no grit serves this machine's room"; exit 1; }
   while read -r address; do
-    if config | curl -sf --connect-timeout 2 --config - "http://$address/command/machine_capacity"; then
+    if curl -sf --connect-timeout 2 --config <(config) "http://$address/command/machine_capacity"; then
       echo
       exit 0
     fi
@@ -84,7 +84,8 @@ admit() {
   # Read whole before any is asked, so the command keeps this script's stdin.
   mapfile -t addresses < <(addresses)
   for address in "${addresses[@]}"; do
-    exec {fd}< <(config | exec curl -sN --connect-timeout 2 --config - \
+    # curl the substitution's only process, so `$!` is curl and stopping it closes the connection.
+    exec {fd}< <(exec curl -sN --connect-timeout 2 --config <(config) \
       -H 'Content-Type: application/json' --data-binary "$body" \
       "http://$address/command/machine_admit")
     local curl=$!
@@ -101,8 +102,9 @@ admit() {
           local cores=${line#admitted }
           GRIT_ADMITTED=1 GRIT_ADMITTED_CPUS=$cores "$@" {fd}<&-
           local status=$?
-          kill "$curl" 2>/dev/null
           exec {fd}<&-
+          kill "$curl" 2>/dev/null
+          wait "$curl"
           exit "$status"
           ;;
         unrequested)
