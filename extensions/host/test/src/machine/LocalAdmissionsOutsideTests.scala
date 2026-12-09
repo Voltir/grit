@@ -5,6 +5,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
+import scala.jdk.CollectionConverters.*
 
 import grit.core.host.{Allocatable, Amount, CapacityName, Holder, NotAdmitted, ResourceRequest}
 import grit.core.place.Place
@@ -36,27 +37,24 @@ object LocalAdmissionsOutsideTests extends TestSuite {
   /** `body` of a child JVM holding 3Gi of `build` in `dir` for `scope`, once it says so; killed
     * after.
     */
-  private def heldElsewhere[A](dir: Path, scope: String)(body: Process => A): A = {
-    val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
-    val child = new ProcessBuilder(
-      java,
-      "-cp",
-      System.getProperty("java.class.path"),
+  private def heldElsewhere[A](dir: Path, scope: String)(body: Process => A): A =
+    child(
       "grit.host.machine.HoldFor",
-      dir.toString,
-      scope,
-      "build",
-      "3Gi",
-      "1",
-      here.written,
-      "./mill __.compile"
+      Vector(dir.toString, scope, "build", "3Gi", "1", here.written, "./mill __.compile")
+    )(body)
+
+  /** `body` of a child JVM running `main` with `args`, once it says `held`; killed after. */
+  private def child[A](main: String, args: Vector[String])(body: Process => A): A = {
+    val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
+    val process = new ProcessBuilder(
+      (Vector(java, "-cp", System.getProperty("java.class.path"), main) ++ args).asJava
     ).redirectErrorStream(true).start()
     try {
-      val said = new BufferedReader(new InputStreamReader(child.getInputStream)).readLine()
+      val said = new BufferedReader(new InputStreamReader(process.getInputStream)).readLine()
       assert(said == "held")
-      body(child)
+      body(process)
     } finally {
-      val _ = child.destroyForcibly().waitFor()
+      val _ = process.destroyForcibly().waitFor()
     }
   }
 
@@ -98,6 +96,19 @@ object LocalAdmissionsOutsideTests extends TestSuite {
         heldElsewhere(dir, "postgresql://localhost:5432/grit_other") { _ =>
           admissions.standing.map(_.held.map(h => (h.holder, h.request))) ==>
             Right(Vector((None, build("3Gi"))))
+        }
+      } finally admissions.close()
+    }
+    test("a held entry whose text is not an entry's is Unavailable, never dropped from the sum") {
+      val dir = fresh()
+      val admissions = opened(dir, scope)
+      try {
+        val file = dir.resolve("h-0000000000000000000-1-1-0")
+        child("grit.host.machine.LockFor", Vector(file.toString, "garbage\n")) { _ =>
+          admissions.admitted(build("1Gi"), Holder.of("b", here), 100.millis)(_ => ()) match {
+            case Left(NotAdmitted.Unavailable(why)) => assert(why.contains(file.toString))
+            case other => other ==> Left("Unavailable")
+          }
         }
       } finally admissions.close()
     }

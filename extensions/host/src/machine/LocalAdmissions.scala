@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.{FileChannel, OverlappingFileLockException}
 import java.nio.charset.StandardCharsets
 import java.nio.file.attribute.{PosixFilePermission, PosixFilePermissions}
-import java.nio.file.{Files, Path, StandardCopyOption, StandardOpenOption}
+import java.nio.file.{Files, NoSuchFileException, Path, StandardCopyOption, StandardOpenOption}
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicLong, AtomicReference}
@@ -231,28 +231,37 @@ final class LocalAdmissions private (
       .sortBy(_._2.arrival)
   }
 
-  /** Another process's entry as its text gives it; `None` when it is gone or unreadable. */
-  private def read(path: Path): Option[CapacityStanding.Hold] =
-    (try Some(Files.readAllLines(path, StandardCharsets.UTF_8).asScala.toVector)
-    catch { case _: IOException => None }).flatMap {
-      case theirs +: since +: capacity +: amount +: place +: command +: _ =>
-        for {
-          c <- CapacityName.of(capacity).toOption
-          a <- amount.split(' ').toList match {
-            case memory :: cpu :: Nil => Amount.of(memory, cpu).toOption
-            case _ => None
-          }
-          at <- since.toLongOption.map(Instant.ofEpochMilli)
-        } yield CapacityStanding.Hold(
-          Option
-            .when(theirs == scope)(())
-            .flatMap(_ => Place.read(place).toOption)
-            .map(Holder.of(command, _)),
-          ResourceRequest(c, a),
-          at
-        )
-      case _ => None
+  /** Another process's held entry as its text gives it; `None` when it is gone. Throws an
+    * `IOException` when it cannot be read or its text is not an entry's, so the check fails
+    * rather than leave a held entry out of the sum and the queue.
+    */
+  private def read(path: Path): Option[CapacityStanding.Hold] = {
+    val lines =
+      try Some(Files.readAllLines(path, StandardCharsets.UTF_8).asScala.toVector)
+      catch { case _: NoSuchFileException => None }
+    lines.map { text =>
+      val hold = text match {
+        case theirs +: since +: capacity +: amount +: place +: command +: _ =>
+          for {
+            c <- CapacityName.of(capacity).toOption
+            a <- amount.split(' ').toList match {
+              case memory :: cpu :: Nil => Amount.of(memory, cpu).toOption
+              case _ => None
+            }
+            at <- since.toLongOption.map(Instant.ofEpochMilli)
+          } yield CapacityStanding.Hold(
+            Option
+              .when(theirs == scope)(())
+              .flatMap(_ => Place.read(place).toOption)
+              .map(Holder.of(command, _)),
+            ResourceRequest(c, a),
+            at
+          )
+        case _ => None
+      }
+      hold.getOrElse(throw new IOException(s"`$path` is held, but its text is not an entry's"))
     }
+  }
 
   private def standingOf(entries: Vector[(String, Entry)]): CapacityStanding = {
     val (held, waiting) = entries.map(_._2).partition(_.held)
