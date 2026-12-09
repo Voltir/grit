@@ -4,7 +4,13 @@
 build 15Gi 8 scripts/check --it
 build 14643Mi 8 scripts/it
 build 15Gi 8 scripts/check
-# Mill's own small asks need no room.
+# Mill's own small asks need no room, nor a `show` (scripts/grit's, scripts/eval's, the TUI
+# drivers'), which a person or a driver is waiting on. Each before `./mill`'s line: the first
+# match wins.
 none ./mill version
+none ./mill --version
+none ./mill --help
 none ./mill shutdown
+none ./mill resolve
+none ./mill --ticker false show
 build 7885Mi 8 ./mill
