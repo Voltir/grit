@@ -183,7 +183,7 @@ object ScoutLiveTests extends TestSuite {
                 // Shown whole, believed at member: not hidden behind read_hidden.
                 "<tool_output source=\"scout_find {&quot;pattern&quot;:&quot;Turn&quot;}\">\n" +
                   s"found Turn in $root\n</tool_output>\n" +
-                  "edit,extract,list,read,read_hidden,run,scout_find,search,stop,tail,topic,write",
+                  "edit,extract,list,machine_capacity,read,read_hidden,run,scout_find,search,stop,tail,topic,write",
                 false
               )
             )

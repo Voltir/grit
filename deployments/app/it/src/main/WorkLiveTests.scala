@@ -398,7 +398,9 @@ object WorkLiveTests extends TestSuite {
           // The allowlisted coding tools and scout's, beside topic; none of grit's conversation
           // tools, nor read_hidden or extract, the turn briefed for one task in its checkout;
           // task_status from its first call, so the tools never change within the turn.
-          Some("edit,list,read,run,scout_find,search,stop,tail,task_status,topic,write"),
+          Some(
+            "edit,list,machine_capacity,read,run,scout_find,search,stop,tail,task_status,topic,write"
+          ),
           Some(false)
         )
       }
