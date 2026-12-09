@@ -332,6 +332,31 @@ object ClientTests extends TestSuite {
       }
     }
 
+    test("a TERM to the client reaches the admitted command, whose status it exits with") {
+      inMachine { m =>
+        val l = listening(m, new InMemoryAdmissions(allocatable))
+        try {
+          executable(
+            m.checkout.resolve("term"),
+            "#!/usr/bin/env bash\n" +
+              "trap 'echo got-term > \"$ROOT/term\"; kill %1; exit 143' TERM\n" +
+              "echo \"$$\" > \"$ROOT/started\"\nsleep 30 &\nwait\n"
+          )
+          bash(
+            m,
+            """"$GRIT" machine admit --as ./mill -- "$REPO/term" &
+              |client=$!
+              |for _ in $(seq 60); do [[ -s "$ROOT/started" ]] && break; sleep 0.05; done
+              |kill -TERM "$client"
+              |wait "$client"; echo "exit $?"
+              |cat "$ROOT/term" 2>/dev/null || echo "no term"
+              |kill "$(cat "$ROOT/started")" 2>/dev/null || true
+              |""".stripMargin
+          ).out ==> Vector("exit 143", "got-term")
+        } finally l.close()
+      }
+    }
+
     test("killed -9, its hold is freed") {
       inMachine { m =>
         val a = new InMemoryAdmissions(allocatable)

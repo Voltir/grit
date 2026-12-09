@@ -115,8 +115,28 @@ admit() {
           ;;
         "admitted "*)
           local cores=${line#admitted }
-          GRIT_ADMITTED=1 GRIT_ADMITTED_CPUS=$cores "$@" {fd}<&-
-          local status=$?
+          # In the background, so a TERM or HUP to this script can be passed on: with this
+          # script's stdin (a background command's is otherwise /dev/null), and INT and QUIT not
+          # ignored (they otherwise are), so a terminal's ^C reaches it as it reaches this script,
+          # which only goes on waiting.
+          local in
+          exec {in}<&0
+          (
+            trap - INT QUIT
+            GRIT_ADMITTED=1 GRIT_ADMITTED_CPUS=$cores exec "$@"
+          ) <&"$in" {fd}<&- {in}<&- &
+          local child=$!
+          exec {in}<&-
+          trap 'kill -TERM "$child" 2>/dev/null' TERM
+          trap 'kill -HUP "$child" 2>/dev/null' HUP
+          trap ':' INT QUIT
+          local status
+          # A trapped signal ends `wait` early; wait again until the command has ended.
+          while true; do
+            wait "$child"
+            status=$?
+            kill -0 "$child" 2>/dev/null || break
+          done
           exec {fd}<&-
           kill "$curl" 2>/dev/null
           wait "$curl"
