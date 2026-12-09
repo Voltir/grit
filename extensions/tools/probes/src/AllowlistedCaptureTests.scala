@@ -5,7 +5,8 @@ import grit.core.durable.Probes
 import utest.*
 
 /** What `Coding.allowlisted`'s declared type refuses: its toolbox acts only through the checkout,
-  * its edits, one [[grit.core.host.Allowlisted]] and the clock a call's wait is measured by, so a
+  * its edits, one [[grit.core.host.Allowlisted]], the clock a call's wait is measured by and the
+  * machine's [[grit.core.host.Admissions]] `machine_capacity` reads, so a
   * tool beside them that starts programs through a whole `Processes` or `Runs`, or holds a
   * transaction, does not fit it.
   */
@@ -15,7 +16,8 @@ object AllowlistedCaptureTests extends TestSuite {
     """package outside
       |import scala.concurrent.duration.Duration
       |import grit.core.clock.Clock
-      |import grit.core.host.{Allowlisted, Argv, Edits, Processes, RelPath, Runs, Uncommitted, Workspace}
+      |import grit.core.host.{Admissions, Allowlisted, Argv, Edits, Processes, RelPath, Runs, Uncommitted, Workspace}
+      |import grit.core.place.Place
       |import grit.core.store.Tx
       |import grit.core.visibility.Classification
       |import grit.core.tool.{Args, Believed, Gate, Hosted, Outcome, SetRefusal, ToolName, ToolSpec, Toolbox}
@@ -37,14 +39,13 @@ object AllowlistedCaptureTests extends TestSuite {
        |  )""".stripMargin
 
   private def at(types: String, args: String): String =
-    s"def made(ws: Workspace^, e: Edits^, r: Allowlisted^, g: MachineGuard^, c: Classification, f: Refusals^, t: Uncommitted^$types): Either[SetRefusal, Toolbox[caps.CapSet^{$args}]] = Coding.allowlisted(ws, e, r, g, c, f, None, t, None, k)"
+    s"def made(ws: Workspace^, e: Edits^, r: Allowlisted^, g: MachineGuard^, c: Classification, f: Refusals^, t: Uncommitted^$types): Either[SetRefusal, Toolbox[caps.CapSet^{$args}]] = Coding.allowlisted(ws, e, r, g, c, f, None, t, None, k, a, p)"
 
-  private val itself =
-    at(", k: Clock^", "ws, e, r, g, f, t, k")
-  private val forgettingRefusals =
-    at(", k: Clock^", "ws, e, r, g, t, k")
-  private val forgettingTree =
-    at(", k: Clock^", "ws, e, r, g, f, k")
+  private val clocked = ", k: Clock^, a: Admissions^, p: Place"
+  private val itself = at(clocked, "ws, e, r, g, f, t, k, a")
+  private val forgettingRefusals = at(clocked, "ws, e, r, g, t, k, a")
+  private val forgettingTree = at(clocked, "ws, e, r, g, f, k, a")
+  private val forgettingAdmissions = at(clocked, "ws, e, r, g, f, t, k")
   private val throughAllowlisted =
     model(
       "",
@@ -68,6 +69,7 @@ object AllowlistedCaptureTests extends TestSuite {
         itself,
         forgettingRefusals,
         forgettingTree,
+        forgettingAdmissions,
         throughAllowlisted,
         throughProcesses,
         throughRuns,
@@ -108,7 +110,7 @@ object AllowlistedCaptureTests extends TestSuite {
       assert(
         compiled
           .errors(forgettingRefusals)
-          .exists(_.contains("capability `f` cannot flow into capture set {ws, e, r, g, t, k}"))
+          .exists(_.contains("capability `f` cannot flow into capture set {ws, e, r, g, t, k, a}"))
       )
     }
 
@@ -116,7 +118,15 @@ object AllowlistedCaptureTests extends TestSuite {
       assert(
         compiled
           .errors(forgettingTree)
-          .exists(_.contains("capability `t` cannot flow into capture set {ws, e, r, g, f, k}"))
+          .exists(_.contains("capability `t` cannot flow into capture set {ws, e, r, g, f, k, a}"))
+      )
+    }
+
+    test("an allowlisted toolbox typed without admissions in its capture set is rejected") {
+      assert(
+        compiled
+          .errors(forgettingAdmissions)
+          .exists(_.contains("capability `a` cannot flow into capture set {ws, e, r, g, f, t, k}"))
       )
     }
 

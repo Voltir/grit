@@ -4,6 +4,7 @@ import scala.concurrent.duration.*
 
 import grit.core.clock.Clock
 import grit.core.host.{
+  Admissions,
   Allowlist,
   Allowlisted,
   Argv,
@@ -105,8 +106,9 @@ object Coding {
   ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, shell}]] =
     Toolbox.of(read(ws, None), list(ws), search(ws), write(edits), edit(edits), run(shell))
 
-  /** `read`, `list`, `search`, `write`, `edit`, `run`, `tail` and `stop` as an allowlist offers
-    * them, in that order: described, never run; an edge runs them ([[allowlisted]]). None asks
+  /** `read`, `list`, `search`, `write`, `edit`, `run`, `tail`, `stop` and `machine_capacity` as
+    * an allowlist offers them, in that order: described, never run; an edge runs them
+    * ([[allowlisted]]). None asks
     * first; `write`, `edit`, `run` and `stop` are still bound only to a call stamped at
     * [[Integrity.Member]] or above. `run` takes a program and its arguments, no shell line, its
     * description lists what `allowlist` permits, and its `timeout` is at most the allowlist's
@@ -121,7 +123,8 @@ object Coding {
       freeEdit,
       argvRunHosted(allowlist),
       tailHosted,
-      stopHosted
+      stopHosted,
+      capacityHosted
     )
 
   /** The tools [[allowlistedHosted]] describes for `runs.allowlist`, each `run` refused, running
@@ -135,8 +138,10 @@ object Coding {
     * started through `runs` for at most [[Shell.Longest]], does not exit 0; a `run` of several
     * commands starting each only when the one before it exited 0, every one of them checked
     * against `runs`' allowlist before any starts, `wait` the whole call's, each command waited on
-    * for what `clock` reads is left of it; and `tail` and `stop` reaching only what `runs`
-    * started. `Left` names a tool that cannot be offered with the others.
+    * for what `clock` reads is left of it; `tail` and `stop` reaching only what `runs` started;
+    * and `machine_capacity` answering how the machine's room stands as commands at `runsAt` see
+    * it ([[grit.core.host.CapacityStanding.seenFrom]]). `Left` names a tool that cannot be offered with the
+    * others.
     */
   def allowlisted(
       ws: Workspace^,
@@ -148,8 +153,13 @@ object Coding {
       sources: Option[SourceTools],
       tree: Uncommitted^,
       compile: Option[Argv],
-      clock: Clock^
-  ): Either[SetRefusal, Toolbox[caps.CapSet^{ws, edits, runs, guard, refusals, tree, clock}]] =
+      clock: Clock^,
+      admissions: Admissions^,
+      runsAt: Place
+  ): Either[
+    SetRefusal,
+    Toolbox[caps.CapSet^{ws, edits, runs, guard, refusals, tree, clock, admissions}]
+  ] =
     Toolbox.of(
       read(ws, sources),
       list(ws),
@@ -158,7 +168,8 @@ object Coding {
       editing(freeEdit, edits),
       argvRun(runs, guard, at, refusals, sources, tree, compile, clock),
       tail(runs),
-      stop(runs)
+      stop(runs),
+      capacity(admissions, runsAt, clock)
     )
 
   /** `read` as the engine offers it: an edge runs it ([[read]]). */
@@ -1076,6 +1087,34 @@ object Coding {
       .logging((_, at, shown) => endedCommit(at, shown))
       // Runs are shared by every conversation at the checkout: ending one changes it.
       .changing
+
+  /** `machine_capacity` as an allowlisted set offers it: asking no one, bound at any integrity,
+    * as `tail`.
+    */
+  private lazy val capacityHosted: Hosted[Unit] =
+    new Hosted(
+      ToolSpec(
+        ToolName("machine_capacity"),
+        "How this machine's build room stands: what is held and waiting, naming the commands " +
+          "this run started. A `run` waiting for room shows here. Takes no arguments.",
+        Args.of(NamedTuple.Empty).map(_ => ())
+      ),
+      Gate.Free,
+      _ => "",
+      Believed.At(Integrity.Member)
+    )
+
+  private def capacity(
+      admissions: Admissions^,
+      runsAt: Place,
+      clock: Clock^
+  ): Tool[Unit]^{admissions, clock} =
+    capacityHosted.over(_ =>
+      admissions.standing.fold(
+        why => Outcome.Failed(NotAdmitted.Unavailable(why).message),
+        standing => Outcome.Done(standing.seenFrom(runsAt).written(clock.now()))
+      )
+    )
 
   private def tail(runs: Allowlisted^): Tool[TailArgs]^{runs} =
     tailHosted.over(a =>

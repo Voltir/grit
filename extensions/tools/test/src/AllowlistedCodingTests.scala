@@ -11,7 +11,7 @@ import grit.core.host.*
 import grit.core.host.AllowlistTests.Noting
 import grit.core.id.{TestCallSlots, ToolCallId}
 import grit.core.message.{AssistantBlock, Tokens, Usage}
-import grit.core.place.{Directory, Place}
+import grit.core.place.{Directory, Place, Repository, WorkName}
 import grit.core.session.Event
 import grit.core.tool.{Believed, Bound, Outcome, Repairs, ToolName, Toolbox}
 import grit.core.visibility.Integrity
@@ -189,8 +189,9 @@ object AllowlistedCodingTests extends TestSuite {
       sources: Option[SourceTools] = None,
       tree: Uncommitted^ = Leaving.Nothing,
       compile: Option[Argv] = None,
-      clock: grit.core.clock.Clock^ = KeepStill
-  ): Toolbox[caps.CapSet^{host, runs, guard, refusals, tree, clock}] =
+      clock: grit.core.clock.Clock^ = KeepStill,
+      admissions: Admissions^ = Admissions.unbounded
+  ): Toolbox[caps.CapSet^{host, runs, guard, refusals, tree, clock, admissions}] =
     Coding
       .allowlisted(
         host,
@@ -202,7 +203,9 @@ object AllowlistedCodingTests extends TestSuite {
         sources,
         tree,
         compile,
-        clock
+        clock,
+        admissions,
+        runA
       )
       .fold(d => throw new java.lang.AssertionError(d), identity)
 
@@ -272,9 +275,10 @@ object AllowlistedCodingTests extends TestSuite {
       sources: Option[SourceTools] = None,
       tree: Uncommitted^ = Leaving.Nothing,
       compile: Option[Argv] = None,
-      clock: grit.core.clock.Clock^ = KeepStill
+      clock: grit.core.clock.Clock^ = KeepStill,
+      admissions: Admissions^ = Admissions.unbounded
   ): Either[String, (Boolean, Outcome)] =
-    tools(host, runs, guard, refusals, sources, tree, compile, clock)
+    tools(host, runs, guard, refusals, sources, tree, compile, clock, admissions)
       .requested(
         call(name, args),
         Repairs.All,
@@ -301,6 +305,26 @@ object AllowlistedCodingTests extends TestSuite {
       .of("/work/grit")
       .map(Place.of)
       .fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** The run `work` of the repository `r`: `repository:r/{work}`. */
+  private def runOf(work: String): Place =
+    (for {
+      r <- Repository.of("r")
+      w <- WorkName.of(work)
+    } yield r.run(w)).fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** The place the allowlisted tools' commands run at: `repository:r/a`. */
+  private lazy val runA = runOf("a")
+
+  /** Admissions that cannot be read, as a missing admissions directory leaves them. */
+  private object Unreadable extends Admissions {
+    def admit(
+        request: ResourceRequest,
+        holder: Holder,
+        within: FiniteDuration
+    ): Either[NotAdmitted, Admission^] = Left(NotAdmitted.Unavailable("no admissions directory"))
+    def standing: Either[String, CapacityStanding] = Left("no admissions directory")
+  }
 
   /** What the engine's `name`, called with `args`, logs of the answer `shown`. */
   private def logs(name: String, args: ujson.Value, shown: String) =
@@ -333,7 +357,8 @@ object AllowlistedCodingTests extends TestSuite {
         ("edit", false, Integrity.Member),
         ("run", false, Integrity.Member),
         ("tail", false, Integrity.Untrusted),
-        ("stop", false, Integrity.Member)
+        ("stop", false, Integrity.Member),
+        ("machine_capacity", false, Integrity.Untrusted)
       )
       Coding.allowlistedHosted(list).map(_.output).distinct ==> Vector(
         Believed.At(Integrity.Member)
@@ -1011,6 +1036,63 @@ object AllowlistedCodingTests extends TestSuite {
           _.contains("`xyz` is not a run's id: ids are 8 letters and digits from 0-9 and a-f.")
         )
       ) ==> (Right((false, gone)), Right((false, gone)), Left(true))
+    }
+
+    test(
+      "machine_capacity names holders at exactly its place, and shows any other, a sibling run's " +
+        "within the same repository included, as another run"
+    ) {
+      val (allocatable, one, elsewhere) = (for {
+        build <- CapacityName.of("build")
+        total <- Amount.of("16Gi", "8")
+        cap <- Amount.of("8Gi", "4")
+        each <- Amount.of("1Gi", "1")
+        allocatable <- Allocatable.of(total, Map(build -> cap))
+        elsewhere <- Directory.of("/elsewhere")
+      } yield (allocatable, ResourceRequest(build, each), Place.of(elsewhere)))
+        .fold(e => throw new java.lang.AssertionError(e), identity)
+      val admissions = new InMemoryAdmissions(allocatable)
+      assert(
+        Vector(
+          Holder.of("./mill __.compile", runA),
+          Holder.of("./mill sibling-secret", runOf("b")),
+          Holder.of("scripts/check elsewhere-secret", elsewhere)
+        ).forall(h => admissions.admit(one, h, 1.second).isRight)
+      )
+      settle(
+        new CodingTests.Scripted(),
+        Allowlisted.over(new Noting(scripts), allowlist(2.minutes)),
+        "machine_capacity",
+        ujson.Obj(),
+        admissions = admissions
+      ) ==> Right(
+        (
+          false,
+          Outcome.Done(
+            "Total 16Gi 8: 3Gi 3 held, room for 13Gi 5.\n" +
+              "`build`, capped at 8Gi 4: 3Gi 3 held, room for 5Gi 1.\n" +
+              "Held:\n" +
+              "- `build` 1Gi 1 for 0s, by `./mill __.compile`\n" +
+              "- `build` 1Gi 1 for 0s, by another run\n" +
+              "- `build` 1Gi 1 for 0s, by another run"
+          )
+        )
+      )
+    }
+
+    test("machine_capacity answers Failed with why when admissions can't be read") {
+      settle(
+        new CodingTests.Scripted(),
+        Allowlisted.over(new Noting(scripts), allowlist(2.minutes)),
+        "machine_capacity",
+        ujson.Obj(),
+        admissions = Unreadable
+      ) ==> Right(
+        (
+          false,
+          Outcome.Failed("Room on this machine could not be checked: no admissions directory")
+        )
+      )
     }
 
     test("Gone and Busy say what happened and what to do") {
