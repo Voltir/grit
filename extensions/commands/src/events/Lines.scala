@@ -6,7 +6,7 @@ import java.time.Instant
 import scala.concurrent.duration.*
 import scala.util.Try
 
-import grit.commands.machine.{ClaimHolders, Worktrees}
+import grit.commands.machine.ClaimHolders
 import grit.core.edge.EdgeSessions
 import grit.core.host.MachineName
 import grit.core.id.{ClaimHolder, Harness, SessionId}
@@ -67,7 +67,7 @@ private[commands] object Lines {
     *     session `session/agent` ([[ClaimHolders.agentSession]]), a child of `session`;
     *   - `dir`, the session's directory (the starting session's for an agent), whose holder it
     *     works as ([[ClaimHolders.of]]); `worktree`, where it worked, by default `dir`; each absolute,
-    *     each placed on `machine` ([[Worktrees.at]]);
+    *     each placed on `machine` ([[grit.core.host.MachineName.place]]);
     *   - `n`, its ordinal, a string of ASCII digits above 0, unique within the session, so a line sent
     *     again is known; `at`, an ISO-8601 instant no later than [[Skew]] past `now`;
     *   - `event`, its kind by its grit name ([[Event.Kind.named]]): `started`, `read` (with
@@ -137,7 +137,7 @@ private[commands] object Lines {
         case Some(s: ujson.Obj) => Right(s)
         case Some(_) => Left("shape: a JSON object")
       }
-      place = Worktrees.at(machine, worktree)
+      place = MachineName.place(machine, worktree)
       shape <- shaped(kind, sent, place, machine).left.map(w => s"shape: $w")
       event <- Event.of(n, at, kind, shape).left.map(w => s"n: $w")
     } yield Line(
@@ -257,7 +257,7 @@ private[commands] object Lines {
                   ujson.Obj.from(
                     sent.value.toSeq.map((k, v) =>
                       if (k == Event.Shape.Worktree)
-                        k -> ujson.Str(Worktrees.at(machine, d).written)
+                        k -> ujson.Str(MachineName.place(machine, d).written)
                       else k -> v
                     )
                   )

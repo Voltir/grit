@@ -3,7 +3,6 @@ package grit.commands.routes
 import scala.concurrent.duration.*
 
 import grit.commands.declare.HoldingWatch
-import grit.commands.machine.Worktrees
 import grit.core.document.DocRef
 import grit.core.edge.{
   CommandError,
@@ -15,6 +14,7 @@ import grit.core.edge.{
   Watched
 }
 import grit.core.either.Got.got
+import grit.core.host.MachineName
 import grit.core.id.{ClaimHolder, DocKey, Harness, PluginName, SessionId}
 import grit.core.place.Directory
 import grit.core.plugin.CommandOutcome
@@ -107,7 +107,7 @@ object WaitRouteTests extends TestSuite {
           Owner.account,
           EdgeContracts.Room,
           WatchFor.Committed(
-            WatchFor.Committer.At(Worktrees.at(Machine, got(Directory.of("/work/c")))),
+            WatchFor.Committer.At(MachineName.place(Machine, got(Directory.of("/work/c")))),
             since
           ),
           Duration.Zero
@@ -179,7 +179,7 @@ object WaitRouteTests extends TestSuite {
       "what met a watch is answered: a commit by its sha, subject and worktree, a holding as met says"
     ) {
       val script = new ScriptedWatch.Script
-      val worktree = Worktrees.at(Machine, got(Directory.of("/work/c")))
+      val worktree = MachineName.place(Machine, got(Directory.of("/work/c")))
       val session = got(SessionId.of(got(Harness.of("made-up")), "s1"))
       script.commit(
         session,

@@ -5,7 +5,6 @@ import java.time.Instant
 import scala.concurrent.duration.*
 
 import grit.commands.declare.{HoldingWatch, RunCommand}
-import grit.commands.machine.Worktrees
 import grit.core.edge.{EdgeWatch, WatchError, WatchFor, Watched}
 import grit.core.host.MachineName
 import grit.core.id.ClaimHolder
@@ -20,7 +19,7 @@ private[commands] object Waited {
   /** What `body` asks a watch for, and how long it waits, `within` read as whole seconds, 0 or
     * more ([[Routes.Within]] when absent), any count clamped by [[EdgeWatch.bounded]]; or why not:
     *   - `{"commit": {"worktree": "<absolute path>"}}`: a commit in that directory on `machine`
-    *     ([[Worktrees.at]]), or `{"commit": {"holder": "<holder>"}}`: one by a session working
+    *     ([[grit.core.host.MachineName.place]]), or `{"commit": {"holder": "<holder>"}}`: one by a session working
     *     as the holder; either at or after `since` (an ISO-8601 instant), by default `now`;
     *   - anything else, as `holding` reads it, lent `ran`, when there is one.
     * A key the watch it names does not read is refused, naming it, before `holding` reads it;
@@ -51,7 +50,7 @@ private[commands] object Waited {
               m.get("worktree")
                 .flatMap(_.strOpt)
                 .flatMap(Directory.of(_).toOption)
-                .map(dir => WatchFor.Committer.At(Worktrees.at(machine, dir)))
+                .map(dir => WatchFor.Committer.At(MachineName.place(machine, dir)))
                 .toRight("worktree is an absolute path")
             case Some(m) if m.keySet == Set("holder") =>
               m.get("holder")

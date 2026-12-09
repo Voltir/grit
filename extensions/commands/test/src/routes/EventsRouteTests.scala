@@ -1,8 +1,9 @@
 package grit.commands.routes
 
-import grit.commands.machine.{ClaimHolders, Worktrees}
+import grit.commands.machine.ClaimHolders
 import grit.core.edge.{EdgeContracts, EdgeSessions, ScriptedSessions}
 import grit.core.either.Got.got
+import grit.core.host.MachineName
 import grit.core.id.{Harness, SessionId}
 import grit.core.place.Directory
 import grit.core.session.Event
@@ -66,7 +67,7 @@ object EventsRouteTests extends TestSuite {
               EdgeSessions.Batch(
                 got(SessionId.of(MadeUp, "s-1")),
                 None,
-                Worktrees.at(Machine, dir),
+                MachineName.place(Machine, dir),
                 Some(ClaimHolders.of(Machine, dir, None)),
                 Vector(1L, 2L).map(n => got(Event.of(n, At, Event.Kind.Edited, Event.Shape.Empty)))
               )
@@ -92,7 +93,11 @@ object EventsRouteTests extends TestSuite {
       }
       (statuses, places.flatten) ==> (
         Vector.fill(3)(Status.Ok),
-        Vector(Worktrees.at(Machine, dir), Worktrees.at(Machine, dir), Worktrees.at(Laptop, dir))
+        Vector(
+          MachineName.place(Machine, dir),
+          MachineName.place(Machine, dir),
+          MachineName.place(Laptop, dir)
+        )
       )
     }
 

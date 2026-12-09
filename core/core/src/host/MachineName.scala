@@ -1,6 +1,7 @@
 package grit.core.host
 
 import grit.core.id.Slug
+import grit.core.place.{Directory, Namespace, Place}
 
 /** The name of a machine, a computer or sandbox that holds files and runs commands, as the
   * deployment's configuration names it, never a host's name (ADR 0062); a slug ([[Slug.check]],
@@ -21,4 +22,8 @@ object MachineName {
     Slug.check("a machine's name", s, Some(Longest), leadingDigit = true)
 
   def value(m: MachineName): String = m
+
+  /** `dir` on `machine`: `machine:<name>/<dir>`; one path on two machines is two places. */
+  def place(machine: MachineName, dir: Directory): Place =
+    Place.under(Namespace.Machine, Vector(machine, Directory.value(dir)))
 }

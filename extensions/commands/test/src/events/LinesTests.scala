@@ -2,7 +2,7 @@ package grit.commands.events
 
 import java.time.Instant
 
-import grit.commands.machine.{ClaimHolders, Worktrees}
+import grit.commands.machine.ClaimHolders
 import grit.core.edge.EdgeSessions
 import grit.core.either.Got.got
 import grit.core.host.MachineName
@@ -48,7 +48,7 @@ object LinesTests extends TestSuite {
             id("s-1"),
             None,
             ClaimHolders.of(Desktop, dir("/work/grit"), None),
-            Worktrees.at(Desktop, dir("/work/fixer")),
+            MachineName.place(Desktop, dir("/work/fixer")),
             got(Event.of(1, At, Event.Kind.Edited, shape(ujson.Obj("path" -> "src/A.scala"))))
           )
         )
@@ -64,7 +64,7 @@ object LinesTests extends TestSuite {
             Some(id("s-1")),
             ClaimHolders
               .of(Desktop, dir("/work/grit"), Some(ClaimHolders.Agent("coder", id("s-1")))),
-            Worktrees.at(Desktop, dir("/work/grit")),
+            MachineName.place(Desktop, dir("/work/grit")),
             got(Event.of(1, At, Event.Kind.Started, Event.Shape.Empty))
           )
         )
@@ -74,7 +74,7 @@ object LinesTests extends TestSuite {
       "a commit keeps every key its shape gave, at its worktree as a place, its subject cut to fit"
     ) {
       val besides = ujson.Obj("child" -> true, "replaces" -> ujson.Arr("0123456789ab"))
-      val worktree = Worktrees.at(Desktop, dir("/work/grit"))
+      val worktree = MachineName.place(Desktop, dir("/work/grit"))
       read(
         line(
           "event" -> "commit",
@@ -102,7 +102,10 @@ object LinesTests extends TestSuite {
         Right(
           shape(
             ujson
-              .Obj("path" -> "A.scala", "worktree" -> Worktrees.at(Desktop, dir("/work/b")).written)
+              .Obj(
+                "path" -> "A.scala",
+                "worktree" -> MachineName.place(Desktop, dir("/work/b")).written
+              )
           )
         ),
         Right(Event.Kind.Read(2048)),
@@ -190,7 +193,7 @@ object LinesTests extends TestSuite {
             EdgeSessions.Batch(
               id("s-1"),
               None,
-              Worktrees.at(Desktop, dir("/work/a")),
+              MachineName.place(Desktop, dir("/work/a")),
               Some(ClaimHolders.of(Desktop, dir("/work/grit"), None)),
               Vector(
                 got(Event.of(1, At, Event.Kind.Edited, Event.Shape.Empty)),
