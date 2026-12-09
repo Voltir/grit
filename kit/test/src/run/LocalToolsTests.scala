@@ -963,6 +963,83 @@ object LocalToolsTests extends TestSuite {
     }
 
     test(
+      "two repository runs' machine_capacity each name their own command and show the other's " +
+        "as another run"
+    ) {
+      GitFixture.inRepository { repo =>
+        val copies = new WorkingCopies(
+          GitFixture.repository,
+          repo.source,
+          repo.root,
+          BranchPrefix.Grit,
+          repo.processes,
+          repo.inCopies,
+          Clock.system()
+        )
+        val build = right(CapacityName.of("build"))
+        val admissions = new InMemoryAdmissions(
+          right(
+            Allocatable.of(
+              right(Amount.of("16Gi", "8")),
+              Map(build -> right(Amount.of("8Gi", "4")))
+            )
+          )
+        )
+        val each = ResourceRequest(build, right(Amount.of("1Gi", "1")))
+        val (w1, w2) = (GitFixture.work("w1"), GitFixture.work("w2"))
+        def capacity(tools: LocalTools^, run: WorkName): Outcome =
+          inRun(
+            tools,
+            GitFixture.repository,
+            GitFixture.repository,
+            run,
+            "machine_capacity",
+            ujson.Obj(),
+            _ => None
+          )
+        admitting(writing, Some(copies), admissions) { tools =>
+          right(
+            copies
+              .held(w1) { _ =>
+                right(
+                  copies
+                    .held(w2) { _ =>
+                      val held = Vector(w1 -> "./mill w1-build", w2 -> "./mill w2-build").map {
+                        (w, command) =>
+                          admissions
+                            .admit(each, Holder.of(command, GitFixture.repository.run(w)), 1.second)
+                            .isRight
+                      }
+                      (held, capacity(tools, w1), capacity(tools, w2))
+                    }
+                    .left
+                    .map(_.message)
+                )
+              }
+              .left
+              .map(_.message)
+          )
+        } ==> (
+          Vector(true, true),
+          Outcome.Done(
+            "Total 16Gi 8: 2Gi 2 held, room for 14Gi 6.\n" +
+              "`build`, capped at 8Gi 4: 2Gi 2 held, room for 6Gi 2.\n" +
+              "Held:\n" +
+              "- `build` 1Gi 1 for 0s, by `./mill w1-build`\n" +
+              "- `build` 1Gi 1 for 0s, by another run"
+          ),
+          Outcome.Done(
+            "Total 16Gi 8: 2Gi 2 held, room for 14Gi 6.\n" +
+              "`build`, capped at 8Gi 4: 2Gi 2 held, room for 6Gi 2.\n" +
+              "Held:\n" +
+              "- `build` 1Gi 1 for 0s, by another run\n" +
+              "- `build` 1Gi 1 for 0s, by `./mill w2-build`"
+          )
+        )
+      }
+    }
+
+    test(
       "a request for a repository whose copies these tools do not keep fails, and nothing runs"
     ) {
       GitFixture.inRepository { repo =>

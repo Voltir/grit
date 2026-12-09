@@ -37,7 +37,8 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * read of `sources`' files answering after the line naming what reads them, as
   * [[Coding.allowlisted]] says (`None`: no line), each commit checked, and when `compile` is
   * given, compiled first, as it says. Each allowlisted command first waits for its room in
-  * `admissions`, as [[LocalRuns]] says. A command
+  * `admissions`, as [[LocalRuns]] says, and `machine_capacity` reads that room as the request's
+  * place sees it: its directory's, or its run's. A command
   * sees the process's own environment, not `.env`'s; what a tool shows is cleared by
   * `redaction`, the deployment's one. A command an allowlisted `run` left going is one of its
   * directory's runs, which every later request routed there reaches, whichever conversation
@@ -222,7 +223,7 @@ final class LocalTools(
             new LocalUncommitted(root, sys.env, redaction),
             compile,
             clock,
-            Admissions.unbounded,
+            admissions,
             at
           )
           .fold(refused, tools => Run.request(request, tools))
