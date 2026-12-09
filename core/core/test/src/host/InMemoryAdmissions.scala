@@ -31,7 +31,15 @@ final class InMemoryAdmissions(allocatable: Allocatable) extends Admissions {
         def admissible: Boolean =
           lock.get.waiting.headOption.exists(_._1 == id) &&
             allocatable.fits(request, lock.get.held.map(_._2.request))
-        while (!admissible && left > 0) lock.wait(left)
+        var waiting = !admissible
+        while (waiting) {
+          // Read once: `wait(0)` would wait for ever.
+          val l = left
+          if (l > 0) {
+            lock.wait(l)
+            waiting = !admissible
+          } else waiting = false
+        }
         val admitted = admissible
         val gone = lock.get.copy(waiting = lock.get.waiting.filterNot(_._1 == id))
         lock.set(if (admitted) gone.copy(held = gone.held :+ (id -> hold)) else gone)
