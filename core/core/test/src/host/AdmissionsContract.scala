@@ -83,6 +83,26 @@ abstract class AdmissionsContract extends TestSuite {
       (waiting, small.left.map(noRoom), large.get) ==>
         (1, Left(true), Some(Right(())))
     }
+    test("an interrupted waiter is Unavailable, keeps its interrupt and leaves the queue") {
+      val admissions = make(machine)
+      val first = admissions.admit(build("3Gi"), holder, brief)
+      val got = new AtomicReference[Option[(Either[NotAdmitted, Unit], Boolean)]](None)
+      val thread = new Thread(() => {
+        val result = admissions.admitted(build("2Gi"), holder, ample)(_ => ())
+        got.set(Some((result, Thread.currentThread().isInterrupted)))
+      })
+      thread.start()
+      val waiting = untilWaiting(admissions, 1)
+      thread.interrupt()
+      thread.join(2000)
+      val later = closed(admissions.admit(build("1Gi"), holder, brief))
+      val _ = closed(first)
+      (waiting, got.get, later) ==> (
+        1,
+        Some((Left(NotAdmitted.Unavailable("interrupted while waiting for room")), true)),
+        Right(())
+      )
+    }
     test("NeverFits at once") {
       val admissions = make(machine)
       val started = System.nanoTime()

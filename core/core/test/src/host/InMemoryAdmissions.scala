@@ -32,15 +32,23 @@ final class InMemoryAdmissions(allocatable: Allocatable) extends Admissions {
           lock.get.waiting.headOption.exists(_._1 == id) &&
             allocatable.fits(request, lock.get.held.map(_._2.request))
         var waiting = !admissible
+        var interrupted = false
         while (waiting) {
           // Read once: `wait(0)` would wait for ever.
           val l = left
           if (l > 0) {
-            lock.wait(l)
-            waiting = !admissible
+            try {
+              lock.wait(l)
+              waiting = !admissible
+            } catch {
+              case _: InterruptedException =>
+                Thread.currentThread().interrupt()
+                interrupted = true
+                waiting = false
+            }
           } else waiting = false
         }
-        val admitted = admissible
+        val admitted = !interrupted && admissible
         val gone = lock.get.copy(waiting = lock.get.waiting.filterNot(_._1 == id))
         lock.set(if (admitted) gone.copy(held = gone.held :+ (id -> hold)) else gone)
         lock.notifyAll()
@@ -51,6 +59,8 @@ final class InMemoryAdmissions(allocatable: Allocatable) extends Admissions {
               lock.notifyAll()
             }
           })
+        else if (interrupted)
+          Left(NotAdmitted.Unavailable("interrupted while waiting for room"))
         else {
           val waited = (System.nanoTime() - started).nanos
           Left(NotAdmitted.NoRoom(request, waited, now.totals))
