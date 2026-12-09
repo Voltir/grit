@@ -488,22 +488,26 @@ object ListenerTests extends TestSuite {
       }
     }
 
-    test("once its client has gone, send is false within one send") {
+    test("once its client has gone, a send is false, and every send after it") {
       val firstSent = new CountDownLatch(1)
       val gone = new CountDownLatch(1)
-      val sent = new ConcurrentLinkedQueue[Boolean]()
       val returned = new CountDownLatch(1)
+      // The first send, and the sends until the first false, bounded; then the three after it.
+      val first = new AtomicBoolean(false)
+      val untilFalse = new AtomicInteger(-1)
+      val after = new ConcurrentLinkedQueue[Boolean]()
       val l = answering(
         "127.0.0.1:0",
         (_, _) =>
           Answer.Held { lines =>
-            sent.add(lines.send("one"))
+            first.set(lines.send("one"))
             firstSent.countDown()
-            if (gone.await(3, TimeUnit.SECONDS))
-              (1 to 4).foreach { _ =>
-                Thread.sleep(50)
-                sent.add(lines.send("more"))
-              }
+            if (gone.await(3, TimeUnit.SECONDS)) {
+              // A write the socket still takes after the client went is only learnt of later.
+              val tries = Iterator.from(1).take(100_000).find(_ => !lines.send("more"))
+              untilFalse.set(tries.getOrElse(0))
+              (1 to 3).foreach(_ => after.add(lines.send("more")))
+            }
             returned.countDown()
           },
         new Logged
@@ -515,9 +519,8 @@ object ListenerTests extends TestSuite {
         client.close()
         gone.countDown()
         assert(returned.await(3, TimeUnit.SECONDS))
-        val all = sent.asScala.toVector
-        // The first send after the client went may still be taken by the socket; never a second.
-        (all.headOption, all.drop(2)) ==> (Some(true), Vector(false, false, false))
+        (first.get, untilFalse.get > 0, after.asScala.toVector) ==>
+          (true, true, Vector(false, false, false))
       } finally l.close()
     }
 
