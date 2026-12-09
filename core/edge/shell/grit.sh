@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# grit's machine client: this machine's room, asked of the grit processes serving it. It lives in
+# the admissions directory, beside `token` and `listening/`, whose entries each hold a listener's
+# `host:port`; grit rewrites it each time it starts serving.
+#
+#   grit machine admit --as <name> -- <command> [<arg>…]
+#       runs <command> once it is admitted to its capacity, as `<name> <arg>…` matches a line of
+#       the command's checkout's .grit/requests, holding the room until it ends, and exits with
+#       its status; 75 when it is refused. With no listener answering, or an answer it does not
+#       know, it says why and runs the command unadmitted. The command sees GRIT_ADMITTED=1, and
+#       when admitted GRIT_ADMITTED_CPUS, its cores rounded up.
+#   grit machine capacity
+#       prints the machine's standing.
+#
+# Needs bash 5, curl and jq.
+
+set -uo pipefail
+
+here=${BASH_SOURCE[0]%/*}
+
+say() {
+  printf 'grit: %s\n' "${1//[[:cntrl:]]/?}" >&2
+}
+
+usage() {
+  say "usage: grit machine admit --as <name> -- <command> [<arg>…] | grit machine capacity"
+  exit 64
+}
+
+# The command, unadmitted, saying why when there is a why.
+unadmitted() {
+  if [ -n "$1" ]; then
+    say "$1; running unadmitted"
+  fi
+  shift
+  GRIT_ADMITTED=1 exec "$@"
+}
+
+# curl's config on stdin, so the token is never on a command line.
+config() {
+  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$here/token")"
+}
+
+addresses() {
+  local entry
+  for entry in "$here"/listening/*; do
+    [ -f "$entry" ] && head -n 1 "$entry"
+  done
+}
+
+capacity() {
+  local address
+  [ -r "$here/token" ] || { say "no grit serves this machine's room"; exit 1; }
+  while read -r address; do
+    if config | curl -sf --connect-timeout 2 --config - "http://$address/command/machine_capacity"; then
+      echo
+      exit 0
+    fi
+  done < <(addresses)
+  say "no grit serves this machine's room"
+  exit 1
+}
+
+admit() {
+  if [ "${1-}" != --as ] || [ -z "${2-}" ] || [ "${3-}" != -- ] || [ -z "${4-}" ]; then
+    usage
+  fi
+  local name=$2
+  shift 3
+  local dir
+  dir=$(cd "$(dirname -- "$1")" && pwd -P) || unadmitted "\`$1\`'s directory does not resolve" "$@"
+  [ -r "$here/token" ] || unadmitted "no grit serves this machine's room" "$@"
+  local body
+  body=$(jq -cn --arg dir "$dir" --arg name "$name" '{v: 1, dir: $dir, argv: ([$name] + $ARGS.positional)}' --args "${@:2}") ||
+    unadmitted "the request could not be written" "$@"
+  local address fd line answered waited=""
+  while read -r address; do
+    exec {fd}< <(config | exec curl -sN --connect-timeout 2 --config - \
+      -H 'Content-Type: application/json' --data-binary "$body" \
+      "http://$address/command/machine_admit")
+    local curl=$!
+    answered=""
+    # A last line with no newline, as an error's body may be, is read too.
+    while read -r -u "$fd" line || [ -n "$line" ]; do
+      answered=yes
+      case $line in
+        "waiting "*)
+          [ -z "$waited" ] && say "${line#waiting }"
+          waited=yes
+          ;;
+        "admitted "*)
+          local cores=${line#admitted }
+          GRIT_ADMITTED=1 GRIT_ADMITTED_CPUS=$cores "$@" {fd}<&-
+          local status=$?
+          kill "$curl" 2>/dev/null
+          exec {fd}<&-
+          exit "$status"
+          ;;
+        unrequested)
+          exec {fd}<&-
+          unadmitted "" "$@"
+          ;;
+        "unavailable "*)
+          exec {fd}<&-
+          unadmitted "${line#unavailable }" "$@"
+          ;;
+        "refused "*)
+          say "${line#refused }"
+          exit 75
+          ;;
+        *)
+          exec {fd}<&-
+          unadmitted "the listener at $address answered \`$line\`" "$@"
+          ;;
+      esac
+    done
+    exec {fd}<&-
+    wait "$curl"
+    local ended=$?
+    # 7: nothing listens at the address; try the next.
+    if [ -n "$answered" ] || [ "$ended" != 7 ]; then
+      unadmitted "the listener at $address answered nothing (curl $ended)" "$@"
+    fi
+  done < <(addresses)
+  unadmitted "no grit serves this machine's room" "$@"
+}
+
+case "${1-} ${2-}" in
+  "machine admit") shift 2; admit "$@" ;;
+  "machine capacity") capacity ;;
+  *) usage ;;
+esac

@@ -496,8 +496,38 @@ object grit extends Module {
     def folder = os.sub / "core" / "edge"
     def moduleDeps = Seq(core)
 
+    def shell = Task.Source(moduleDir / "shell")
+
+    /* `grit.edge.machine.Client.script`, shell/grit.sh's text, so the client is a pure value with
+     * no resource to read; bounded as grit.claudecode's `Scripts` are. */
+    def generatedSources = Task {
+      val text = os.read(shell().path / "grit.sh")
+      val bytes = text.getBytes("UTF-8").length
+      if (bytes > 60 * 1024) throw new Exception(s"grit.sh is $bytes bytes, over 60 KB")
+      if (text.contains('\u0000')) throw new Exception("grit.sh holds a NUL")
+      os.write(
+        Task.dest / "Client.scala",
+        "package grit.edge.machine\n\n" +
+          "/** `grit machine admit` and `grit machine capacity`, the client a build started outside\n" +
+          "  * grit asks this machine's room through: a bash 5 script needing curl and jq, run from the\n" +
+          "  * admissions directory, beside its `token` and `listening` entries.\n  */\n" +
+          "object Client {\n\n  /** core/edge/shell/grit.sh's text. */\n" +
+          s"  val script: String = ${ujson.write(ujson.Str(text))}\n}\n"
+      )
+      super.generatedSources() :+ PathRef(Task.dest)
+    }
+
+    /* ClientTests runs bash 5, curl and jq through grit.host against a real MachineListener; the
+     * pinned shellcheck rides in the environment, as for grit.claudecode's ShellcheckTests. */
     object test extends GritTests {
-      def moduleDeps = super.moduleDeps ++ Seq[JavaModule](grit.core.test)
+      def moduleDeps = super.moduleDeps ++ Seq[JavaModule](grit.core.test, grit.host)
+      def shellcheck = Task.Source(mill.api.BuildCtx.workspaceRoot / "tools" / "shellcheck")
+      def forkEnv = Task {
+        super.forkEnv() ++ Map(
+          "GRIT_SHELLCHECK" -> shellcheck().path.toString,
+          "GRIT_SHELLCHECK_SIG" -> shellcheck().sig.toString
+        )
+      }
     }
 
     /* What separation checking rejects of a server's tools, a listener's answer, and their logs. */
