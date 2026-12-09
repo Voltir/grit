@@ -5,11 +5,13 @@ import scala.concurrent.duration.*
 import grit.commands.caller.Callers
 import grit.commands.declare.OwnCommand
 import grit.core.act.{Delegated, Delegation}
+import grit.core.agent.WorkBrief
 import grit.core.edge.{CommandError, ScriptedCommands}
 import grit.core.either.Got.got
 import grit.core.flow.TestTainted
 import grit.core.host.Argv
 import grit.core.id.{AgentType, ConversationId, TurnRef, TurnSeq}
+import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.message.Cost
 import grit.core.place.{Repository, WorkName}
@@ -64,7 +66,7 @@ object McpRouteTests extends TestSuite {
 
   /** Spawns coding as `coder` in `scratch` and `fixer` in `tools`, answering as told. */
   private def spawning(
-      onStart: Either[Delegated, Origin.Work] = Right(fixTypo),
+      onStart: Either[Delegated & Delegated.Unstarted, Origin.Work] = Right(fixTypo),
       onStatus: Delegated = Delegated.Unspawned("unasked"),
       onSentBack: Either[InboxError, NextTurn] = Right(NextTurn.Running)
   ): ScriptedSpawns =
@@ -277,11 +279,24 @@ object McpRouteTests extends TestSuite {
         ScriptedSpawns.Start(
           Own.account,
           Integrity.Authority,
-          coder,
-          "Fix the typo.",
-          Some(got(Argv.of("git", "status"))),
-          Some(fixTypo.work)
+          WorkBrief(coder, fixTypo.work, "Fix the typo.", Some(got(Argv.of("git", "status"))))
         )
+      )
+    }
+
+    test(
+      "delegate with no run names it for its caller's account and task, so the same task again is the same run"
+    ) {
+      val spawns = spawning()
+      val r = routed(spawns = spawns)
+      val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix it."))
+      val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> " Fix it. "))
+      val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix that."))
+      val named = WorkName.named(s"${Account.written(Owner.account)}\nFix it.")
+      spawns.started.map(_.asked.name) ==> Vector(
+        named,
+        named,
+        WorkName.named(s"${Account.written(Owner.account)}\nFix that.")
       )
     }
 
@@ -310,7 +325,7 @@ object McpRouteTests extends TestSuite {
     test("a refused start answers what said tells of it") {
       val unlisted = got(Argv.of("git", "push"))
       val r = routed(spawns =
-        spawning(onStart = Left(Delegated.Refused(Delegation.Refused.Unlisted(unlisted))))
+        spawning(onStart = Left(new Delegated.Refused(Delegation.Refused.Unlisted(unlisted))))
       )
       delegated(r, Delegating) ==> Right(
         (

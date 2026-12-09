@@ -2,6 +2,8 @@ package grit.core.inbox
 
 import java.time.Instant
 
+import grit.core.act.{Delegated, Delegation}
+import grit.core.agent.{Subagent, Subagents, WorkBrief}
 import grit.core.approval.Approval
 import grit.core.id.{
   AgentType,
@@ -21,7 +23,7 @@ import grit.core.identity.{Account, Principal}
 import grit.core.job.Slot
 import grit.core.message.{Cost, Message, SpendCap}
 import grit.core.occasion.Occasion
-import grit.core.place.WorkName
+import grit.core.place.{Repository, WorkName}
 import grit.core.speech.Reach
 import grit.core.spend.{Budget, DailyCap, Day, Spend}
 import grit.core.store.{CheckoutState, Entry, Origin, Payload, StoreError, Tx, WentOn}
@@ -160,6 +162,77 @@ object SpawnInbox {
 
   /** 6: the most turns a run is given, its first included. */
   val Turns: Int = 6
+
+  /** A run of work begun or found: its name in its repository, its first turn, the type it runs
+    * as.
+    */
+  final case class Started(run: Origin.Work, turn: TurnRef, as: Subagent) extends caps.Pure
+
+  /** `asked` begun through `by`, believed at `believed`, started from what is classified `from`,
+    * and its first turn started; or the run already recorded under its name in its type's
+    * repository through `by`, whatever brief began it, nothing started anew. Refused, nothing
+    * recorded: `Unspawned` for a type `subagents` does not declare, one that is no coding type,
+    * or a name begun otherwise (in the same words whoever holds it); `Refused` as
+    * [[Delegation.unparented]] refuses, `hosted` the repositories a coding run is served in, and
+    * `Refused(Above)` when the repository's label does not dominate `from`; `OverDailyCap`.
+    */
+  def started(
+      spawns: SpawnInbox^,
+      subagents: Subagents,
+      hosted: Set[Repository],
+      by: Account,
+      believed: Integrity,
+      asked: WorkBrief,
+      from: Classification
+  ): Either[Delegated & Delegated.Unstarted, Started] =
+    runOf(subagents, hosted, believed, asked).flatMap((run, as) =>
+      spawns
+        .spawned(run, by, asked.agent, asked.brief, asked.check, as.spendCap, believed, from)
+        .left
+        .map(unstarted)
+        .map(Started(run, _, as))
+    )
+
+  /** The run `asked` is, in its type's repository, with the type it runs as; or why
+    * [[started]] refuses it before anything is read or recorded: `Unspawned` for a type
+    * `subagents` does not declare or one that is no coding type, `Refused` as
+    * [[Delegation.unparented]] refuses.
+    */
+  def runOf(
+      subagents: Subagents,
+      hosted: Set[Repository],
+      believed: Integrity,
+      asked: WorkBrief
+  ): Either[Delegated & Delegated.Unstarted, (Origin.Work, Subagent)] =
+    subagents(asked.agent) match {
+      case None => Left(new Delegated.Unspawned(undeclared(asked.agent)))
+      case Some(as) =>
+        as.tools match {
+          case Subagent.Tools.Services(_) => Left(new Delegated.Unspawned(uncoding(asked.agent)))
+          case Subagent.Tools.Coding(_, repository, _) =>
+            Delegation
+              .unparented(as, believed, hosted, asked.check)
+              .left
+              .map(new Delegated.Refused(_))
+              .map(_ => (new Origin.Work(repository, asked.name), as))
+        }
+    }
+
+  /** What a run of work's starter is told of `refused`: `OverDailyCap` for `OverCap`,
+    * `Refused(Above)` for `Above`, else `Unspawned` saying why.
+    */
+  def unstarted(refused: InboxError): Delegated & Delegated.Unstarted = refused match {
+    case _: InboxError.OverCap => Delegated.OverDailyCap
+    case InboxError.Above(at, room) => new Delegated.Refused(Delegation.Refused.Above(at, room))
+    case InboxError.Invalid(why) => new Delegated.Unspawned(why)
+    case e => new Delegated.Unspawned(InboxError.told(e))
+  }
+
+  private def undeclared(agent: AgentType): String =
+    s"no subagent of the type ${AgentType.value(agent)} is declared"
+
+  private def uncoding(agent: AgentType): String =
+    s"the type ${AgentType.value(agent)} is not a coding type: an edge starts coding runs alone"
 
   /** The topic a child's ring reaches its parent's workflow on: one per child. */
   def topic(child: TurnRef): String = s"returned:${WorkflowId.value(child.workflowId)}"

@@ -21,6 +21,8 @@ enum Delegated extends caps.Pure {
     * branch as it ended, `None` for a run that codes nowhere or a branch the reader may not read.
     */
   case Replied(child: TurnRef, reply: Tainted[String], spent: Cost, branch: Option[BranchState])
+      extends Delegated,
+      Delegated.Stands
 
   /** Ended at its spend cap or its round limit; `reply` is what it said, if anything. */
   case Limited(
@@ -28,39 +30,47 @@ enum Delegated extends caps.Pure {
       reply: Option[Tainted[String]],
       spent: Cost,
       branch: Option[BranchState]
-  )
+  ) extends Delegated, Delegated.Stands
 
-  case Refused(why: Delegation.Refused)
+  case Refused(why: Delegation.Refused) extends Delegated, Delegated.Unstarted
 
   /** Its parent's turn had already spawned `most` children. */
-  case OverLimit(most: Int)
+  case OverLimit(most: Int) extends Delegated, Delegated.Unstarted
 
   /** No run was made, started or found: `why` says so in words a person may be shown. */
-  case Unspawned(why: String)
+  case Unspawned(why: String) extends Delegated, Delegated.Unstarted
 
   /** No run was made: the deployment's spend today reached its daily cap
     * ([[grit.core.inbox.InboxError.OverCap]]).
     */
-  case OverDailyCap
+  case OverDailyCap extends Delegated, Delegated.Unstarted
 
   /** Enqueued on its machine's queue and not yet started, for `waited`. Only
     * [[grit.core.edge.EdgeSpawns.status]] answers it.
     */
-  case Waiting(child: TurnRef, waited: FiniteDuration)
+  case Waiting(child: TurnRef, waited: FiniteDuration) extends Delegated, Delegated.Stands
 
   /** Not ended within the wait it was given. */
-  case Unanswered(child: TurnRef)
+  case Unanswered(child: TurnRef) extends Delegated, Delegated.Stands
 
   /** Ended, its reply unread: above what the reader's transaction may read, or that transaction
     * knows more than the request's `bound`.
     */
-  case Unread(child: TurnRef)
+  case Unread(child: TurnRef) extends Delegated, Delegated.Stands
 
   /** Ended without replying, or its reply could not be read; `why` says which. */
-  case Failed(child: TurnRef, why: String)
+  case Failed(child: TurnRef, why: String) extends Delegated, Delegated.Stands
 }
 
 object Delegated {
+
+  /** A case in which no run was made: `Refused`, `OverLimit`, `Unspawned`, `OverDailyCap`. */
+  sealed trait Unstarted
+
+  /** A case of a run that was made: every case [[Unstarted]] does not hold. */
+  sealed trait Stands {
+    def child: TurnRef
+  }
 
   /** What a caller is told of a run of `agent` that came to `came`: `Done` holding its reply and
     * what grit read of its branch, believed at [[believedAt]]; `Failed` saying why no reply

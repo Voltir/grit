@@ -9,7 +9,7 @@ import scala.util.Using
 
 import grit.core.act.Delegated
 import grit.core.agent.SubagentFixtures.{coder, coding, ok, subagent}
-import grit.core.agent.{BranchState, Subagents}
+import grit.core.agent.{BranchState, Subagents, WorkBrief}
 import grit.core.durable.Durable
 import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, OutcomeJson, Permit, ToolRequest}
 import grit.core.id.{ConversationId, PrincipalId, SourceId, TurnRef, TurnSeq, WorkflowId}
@@ -56,7 +56,8 @@ object SqlSpawnsTests extends TestSuite {
   private def spawnsOn(engine: Engine^, repository: Repository): EdgeSpawns^ =
     engine.spawns(coders(repository), Set(repository), ending)
 
-  private def run(name: String): Option[WorkName] = Some(ok(WorkName.of(name)))
+  private def asked(name: String, brief: String, check: Option[grit.core.host.Argv]): WorkBrief =
+    WorkBrief(coder, ok(WorkName.of(name)), brief, check)
 
   private def noClose(id: WorkflowId)(using @unused d: Durable^): String = WorkflowId.value(id)
 
@@ -84,9 +85,9 @@ object SqlSpawnsTests extends TestSuite {
         val spawns = spawnsOn(engine, held)
         val before = java.time.Instant.now()
         val first =
-          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-queued"))
+          spawns.start(ana, Integrity.Member, asked("w-queued", "Fix the typo.", None))
         val again =
-          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-queued"))
+          spawns.start(ana, Integrity.Member, asked("w-queued", "Fix the typo.", None))
         val origin = first.fold(e => throw new java.lang.AssertionError(e), identity)
         val stood = spawns.status(ana, origin, Duration.Zero)
         val bound = java.time.Duration.between(before, java.time.Instant.now()).toMillis.millis
@@ -114,10 +115,10 @@ object SqlSpawnsTests extends TestSuite {
         val _ = engine.inbox
           .ingest(said, SourceId("w"), Message.User("fix it"), ana, None)
           .fold(e => throw new java.lang.AssertionError(e), identity)
-        val _ = spawns.start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-anas"))
+        val _ = spawns.start(ana, Integrity.Member, asked("w-anas", "Fix the typo.", None))
         (
-          spawns.start(ana, Integrity.Member, coder, "Fix it.", None, run("w-said")),
-          spawns.start(bo, Integrity.Member, coder, "Fix it.", None, run("w-anas"))
+          spawns.start(ana, Integrity.Member, asked("w-said", "Fix it.", None)),
+          spawns.start(bo, Integrity.Member, asked("w-anas", "Fix it.", None))
         ) ==> (
           Left(Delegated.Unspawned(InboxError.Taken)),
           Left(Delegated.Unspawned(InboxError.Taken))
@@ -134,7 +135,11 @@ object SqlSpawnsTests extends TestSuite {
         val unlisted = ok(grit.core.host.Argv.of("sh", "-c", "git status"))
         val named = ok(WorkName.of("w-unlisted"))
         (
-          spawns.start(ana, Integrity.Member, coder, "Fix the typo.", Some(unlisted), Some(named)),
+          spawns.start(
+            ana,
+            Integrity.Member,
+            WorkBrief(coder, named, "Fix the typo.", Some(unlisted))
+          ),
           spawns.status(ana, new Origin.Work(held, named), Duration.Zero)
         ) ==> (
           Left(Delegated.Refused(grit.core.act.Delegation.Refused.Unlisted(unlisted))),
@@ -154,7 +159,7 @@ object SqlSpawnsTests extends TestSuite {
         ) ==> Right(())
         val spawns = spawnsOn(engine, held)
         val anas = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-theirs"))
+          .start(ana, Integrity.Member, asked("w-theirs", "Fix the typo.", None))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val none = new Origin.Work(held, ok(WorkName.of("w-none")))
         val stranger = TestAccounts.account("task:never-seen-sql-spawns")
@@ -182,7 +187,7 @@ object SqlSpawnsTests extends TestSuite {
         engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
         val spawns = spawnsOn(engine, held)
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-rung"))
+          .start(ana, Integrity.Member, asked("w-rung", "Fix the typo.", None))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val came = new AtomicReference[(Delegated, Long)]()
         val asking = new Thread(() => {
@@ -238,7 +243,7 @@ object SqlSpawnsTests extends TestSuite {
           ending
         )
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-reread"))
+          .start(ana, Integrity.Member, asked("w-reread", "Fix the typo.", None))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val came = new AtomicReference[(Delegated, Long)]()
         val asking = new Thread(() => {
@@ -330,7 +335,7 @@ object SqlSpawnsTests extends TestSuite {
         def stood(name: String, label: Label) = {
           val _ = LiveDb.conversation(config, Origin.Work(held, ok(WorkName.of(name))), label)
           val origin = spawns
-            .start(ana, Integrity.Member, coder, "Fix the typo.", None, run(name))
+            .start(ana, Integrity.Member, asked(name, "Fix the typo.", None))
             .fold(e => throw new java.lang.AssertionError(e), identity)
           spawns.status(ana, origin, 1.minute) match {
             case Delegated.Limited(_, _, _, branch) => branch
@@ -356,7 +361,7 @@ object SqlSpawnsTests extends TestSuite {
         engine.launch(body, noClose, noClose, noClose, noClose, LiveEngine.Unplaced, Vector.empty)
         val spawns = spawnsOn(engine, held)
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-reviewed"))
+          .start(ana, Integrity.Member, asked("w-reviewed", "Fix the typo.", None))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         // Its first turn runs and ends; its end is what a review reads.
         def endedRun(): Option[TurnRef] =
@@ -394,7 +399,7 @@ object SqlSpawnsTests extends TestSuite {
       try {
         val spawns = spawnsOn(engine, held)
         val origin = spawns
-          .start(ana, Integrity.Member, coder, "Fix the typo.", None, run("w-not-anas"))
+          .start(ana, Integrity.Member, asked("w-not-anas", "Fix the typo.", None))
           .fold(e => throw new java.lang.AssertionError(e), identity)
         val findings = WentOn.Findings
           .of("Add a test.")

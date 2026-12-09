@@ -4,9 +4,11 @@ import scala.concurrent.duration.*
 
 import grit.commands.caller.Caller
 import grit.core.act.Delegated
+import grit.core.agent.WorkBrief
 import grit.core.edge.{EdgeSpawns, EdgeWatch}
 import grit.core.host.Argv
 import grit.core.id.AgentType
+import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn, SpawnInbox}
 import grit.core.place.{Repository, WorkName}
 import grit.core.provider.ToolSchema
@@ -79,22 +81,23 @@ private[commands] object DelegationTools {
         .filter(_.nonEmpty)
         .toRight("task: give the task, not blank")
       check <- args.value.get("check").fold(Right(None))(checkOf(_).map(Some(_)))
+      // Unnamed, a run is named by its caller's account and its task: the same task again is
+      // the same run.
       run <- args.value
         .get("run")
-        .fold(Right(None))(
+        .fold(Right(WorkName.named(s"${Account.written(caller.account)}\n$task")))(
           _.strOpt
             .toRight("give the run's name")
             .flatMap(WorkName.of)
             .left
             .map(why => s"run: $why")
-            .map(Some(_))
         )
-    } yield (agent, task, check, run)) match {
+    } yield WorkBrief(agent, run, task, check)) match {
       case Left(why) => CallResult.BadArguments(why)
-      case Right((agent, task, check, run)) =>
-        spawns.start(caller.account, caller.believed, agent, task, check, run) match {
+      case Right(asked) =>
+        spawns.start(caller.account, caller.believed, asked) match {
           case Right(started) => CallResult.Done(Delegated.written(started))
-          case Left(refused) => result(Delegated.said(agent, refused))
+          case Left(refused) => result(Delegated.said(asked.agent, refused))
         }
     }
 

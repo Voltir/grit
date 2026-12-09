@@ -5,15 +5,14 @@ import javax.sql.DataSource
 import scala.concurrent.duration.*
 
 import grit.core.act.Delegated
-import grit.core.agent.{BranchState, Subagents}
+import grit.core.agent.{BranchState, Subagents, WorkBrief}
 import grit.core.clock.Clock
 import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, ToolRequests}
-import grit.core.host.Argv
 import grit.core.id.{AgentType, TurnRef}
 import grit.core.identity.Account
-import grit.core.inbox.{InboxError, NextTurn, SpawnReply, TurnEnding}
+import grit.core.inbox.{InboxError, NextTurn, SpawnInbox, SpawnReply, TurnEnding}
 import grit.core.message.{Cost, SpendCap}
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.Repository
 import grit.core.store.{ConversationStore, Origin, Tx, WentOn}
 import grit.core.visibility.{Classification, Integrity, Label, Subject}
 import grit.dbos.sql.{Opener, SqlAsking, SqlDb, SqlNotices}
@@ -38,24 +37,13 @@ final class SqlSpawns private[dbos] (
   def start(
       by: Account,
       believed: Integrity,
-      agent: AgentType,
-      brief: String,
-      check: Option[Argv],
-      run: Option[WorkName]
-  ): Either[Delegated, Origin.Work] =
-    EdgeSpawns.asked(subagents, hosted, by, believed, agent, brief, check, run).flatMap {
-      (origin, as) =>
-        roomward(origin).flatMap(
-          inbox.spawned(origin, by, agent, brief, check, as.spendCap, believed, _)
-        ) match {
-          case Right(_) => Right(origin)
-          case Left(_: InboxError.OverCap) => Left(Delegated.OverDailyCap)
-          case Left(InboxError.Above(at, room)) =>
-            Left(Delegated.Refused(grit.core.act.Delegation.Refused.Above(at, room)))
-          case Left(InboxError.Invalid(why)) => Left(Delegated.Unspawned(why))
-          case Left(e) => Left(Delegated.Unspawned(InboxError.told(e)))
-        }
-    }
+      asked: WorkBrief
+  ): Either[Delegated & Delegated.Unstarted, Origin.Work] =
+    SpawnInbox
+      .runOf(subagents, hosted, believed, asked)
+      .flatMap((run, _) => roomward(run).left.map(SpawnInbox.unstarted))
+      .flatMap(from => SpawnInbox.started(inbox, subagents, hosted, by, believed, asked, from))
+      .map(_.run)
 
   val coding: Vector[(AgentType, Repository)] = EdgeSpawns.codingOf(subagents, hosted)
 

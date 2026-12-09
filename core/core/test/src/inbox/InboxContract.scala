@@ -2,6 +2,7 @@ package grit.core.inbox
 
 import java.time.{Instant, ZoneOffset}
 
+import grit.core.agent.{SubagentFixtures, Subagents, WorkBrief}
 import grit.core.approval.Approval
 import grit.core.id.{
   AgentType,
@@ -1741,6 +1742,45 @@ abstract class InboxContract extends TestSuite {
           ),
           store.exists(work)
         ) ==> (Left(InboxError.Above(Internal, Label.Public)), false)
+      }
+    }
+
+    test(
+      "a run of work started again under its name, with another brief, is the first run, its first brief kept"
+    ) {
+      withInbox(Uncapped) { (_, store) =>
+        val ana = TestAccounts.account("task:ana-started-again")
+        val name = WorkName.of("w-started-again").fold(sys.error, identity)
+        val types = SubagentFixtures.ok(
+          Subagents.of(
+            Vector(
+              SubagentFixtures.ok(
+                SubagentFixtures.subagent(
+                  SubagentFixtures.coder,
+                  SubagentFixtures.coding,
+                  Integrity.WritesOut
+                )
+              )
+            )
+          )
+        )
+        def start(brief: String) =
+          SpawnInbox.started(
+            store.spawns,
+            types,
+            Set(SubagentFixtures.scratch),
+            ana,
+            Integrity.WritesOut,
+            WorkBrief(SubagentFixtures.coder, name, brief, None),
+            InboxContract.FromPublic
+          )
+        val first = start("Fix the typo.")
+        val run = Origin.Work(SubagentFixtures.scratch, name)
+        (
+          start("Fix every typo.") == first,
+          first.map(_.run),
+          store.written(run).map(_._1).collect { case p: Payload.Spawn => p.brief }
+        ) ==> (true, Right(run), Vector("Fix the typo."))
       }
     }
 

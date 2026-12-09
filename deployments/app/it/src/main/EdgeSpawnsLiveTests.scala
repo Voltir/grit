@@ -3,9 +3,10 @@ package grit.app.main
 import scala.concurrent.duration.DurationInt
 
 import grit.act.phase.Spawning
-import grit.core.agent.{Subagent, SubagentFixtures, Subagents}
+import grit.core.agent.{Subagent, SubagentFixtures, Subagents, WorkBrief}
 import grit.core.identity.TestAccounts
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.place.WorkName
 import grit.core.provider.{Delta, ModelRequest, Provider, ProviderError}
 import grit.core.tool.Outcome
 import grit.core.visibility.{Integrity, Subject}
@@ -74,7 +75,13 @@ object EdgeSpawnsLiveTests extends TestSuite {
         )
         val spawns = engine.spawns(coders, Set(SubagentFixtures.scratch), Spawning.delegated)
         val run =
-          right(spawns.start(ana, Integrity.Member, SubagentFixtures.coder, "Fix it.", None, None))
+          right(
+            spawns.start(
+              ana,
+              Integrity.Member,
+              WorkBrief(SubagentFixtures.coder, WorkName.named("Fix it."), "Fix it.", None)
+            )
+          )
         val stood = spawns.status(ana, run, 1.minute)
         val pending = right(engine.db.read(Subject.Public)(engine.deliveries.pending()))
         // The stub prices nothing, so the reply says no spend.

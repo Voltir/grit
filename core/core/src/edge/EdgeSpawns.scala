@@ -2,13 +2,12 @@ package grit.core.edge
 
 import scala.concurrent.duration.*
 
-import grit.core.act.{Delegated, Delegation}
-import grit.core.agent.{Subagent, Subagents}
-import grit.core.host.Argv
+import grit.core.act.Delegated
+import grit.core.agent.{Subagent, Subagents, WorkBrief}
 import grit.core.id.AgentType
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn}
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.Repository
 import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.Integrity
 
@@ -19,20 +18,15 @@ import grit.core.visibility.Integrity
   */
 trait EdgeSpawns extends caps.SharedCapability {
 
-  /** A run of `agent` on `brief` as `by`, believed at `believed`, named `run` or else
-    * [[WorkName.named]] of `by` and `brief`, its acceptance check `check`. Refused, nothing
-    * recorded, as [[EdgeSpawns.asked]] refuses, `Unlisted` among them; `Delegated.OverDailyCap`;
-    * `Delegated.Unspawned` as [[grit.core.inbox.SpawnInbox.spawned]] fails, a name begun
-    * otherwise in the same words whoever holds it. A rerun returns the same run.
+  /** `asked` started as `by`'s, believed at `believed`, as
+    * [[grit.core.inbox.SpawnInbox.started]] starts it, from what may be written to its
+    * repository's room. A rerun returns the same run.
     */
   def start(
       by: Account,
       believed: Integrity,
-      agent: AgentType,
-      brief: String,
-      check: Option[Argv],
-      run: Option[WorkName]
-  ): Either[Delegated, Origin.Work]
+      asked: WorkBrief
+  ): Either[Delegated & Delegated.Unstarted, Origin.Work]
 
   /** How `run` stands as `by`'s person reads it in its repository's room, waited for until its
     * newest turn ends or `within` passes (clamped to [0, [[EdgeSpawns.Longest]]], no transaction
@@ -88,42 +82,6 @@ object EdgeSpawns {
       )
       .sortBy((agent, _) => AgentType.value(agent))
 
-  /** The run `by` asks of `agent` on `brief`, believed at `believed`, named `run` or else
-    * [[WorkName.named]] of `by` and `brief`, its acceptance check `check`, with the type it runs
-    * as; or why it is refused before anything is recorded: `Unspawned` for a type `subagents`
-    * does not declare, or one that is not a coding type; `Refused` as
-    * [[Delegation.unparented]] refuses it, `Unlisted` among them, `hosted` the repositories a
-    * coding run is served in.
-    */
-  def asked(
-      subagents: Subagents,
-      hosted: Set[Repository],
-      by: Account,
-      believed: Integrity,
-      agent: AgentType,
-      brief: String,
-      check: Option[Argv],
-      run: Option[WorkName]
-  ): Either[Delegated, (Origin.Work, Subagent)] =
-    subagents(agent) match {
-      case None => Left(Delegated.Unspawned(undeclared(agent)))
-      case Some(as) =>
-        as.tools match {
-          case Subagent.Tools.Services(_) => Left(Delegated.Unspawned(uncoding(agent)))
-          case Subagent.Tools.Coding(_, repository, _) =>
-            Delegation
-              .unparented(as, believed, hosted, check)
-              .left
-              .map(Delegated.Refused(_))
-              .map(_ =>
-                (
-                  new Origin.Work(repository, run.getOrElse(WorkName.named(named(by, brief)))),
-                  as
-                )
-              )
-        }
-    }
-
   /** Starts nothing: it lists no coding type, `start` refuses, `status` is `Unspawned` and
     * `sentBack` is `Invalid`, each saying the edge was built without runs.
     */
@@ -131,11 +89,8 @@ object EdgeSpawns {
     def start(
         by: Account,
         believed: Integrity,
-        agent: AgentType,
-        brief: String,
-        check: Option[Argv],
-        run: Option[WorkName]
-    ): Either[Delegated, Origin.Work] = Left(Delegated.Unspawned(Unbuilt))
+        asked: WorkBrief
+    ): Either[Delegated & Delegated.Unstarted, Origin.Work] = Left(new Delegated.Unspawned(Unbuilt))
     def coding: Vector[(AgentType, Repository)] = Vector.empty
     def status(by: Account, run: Origin.Work, within: FiniteDuration): Delegated =
       Delegated.Unspawned(Unbuilt)
@@ -146,15 +101,6 @@ object EdgeSpawns {
         findings: WentOn.Findings
     ): Either[InboxError, NextTurn] = Left(InboxError.Invalid(Unbuilt))
   }
-
-  /** The text a run is named by when none is: its account's and its brief's. */
-  private def named(by: Account, brief: String): String = s"${Account.written(by)}\n$brief"
-
-  private def undeclared(agent: AgentType): String =
-    s"no subagent of the type ${AgentType.value(agent)} is declared"
-
-  private def uncoding(agent: AgentType): String =
-    s"the type ${AgentType.value(agent)} is not a coding type: an edge starts coding runs alone"
 
   private val Unbuilt = "this edge was built without runs"
 }

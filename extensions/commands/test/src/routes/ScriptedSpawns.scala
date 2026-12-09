@@ -3,12 +3,12 @@ package grit.commands.routes
 import scala.concurrent.duration.FiniteDuration
 
 import grit.core.act.Delegated
+import grit.core.agent.WorkBrief
 import grit.core.edge.EdgeSpawns
-import grit.core.host.Argv
 import grit.core.id.AgentType
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn}
-import grit.core.place.{Repository, WorkName}
+import grit.core.place.Repository
 import grit.core.store.{Origin, WentOn}
 import grit.core.visibility.Integrity
 
@@ -18,7 +18,7 @@ import grit.core.visibility.Integrity
   */
 final class ScriptedSpawns(
     val coding: Vector[(AgentType, Repository)],
-    onStart: Either[Delegated, Origin.Work],
+    onStart: Either[Delegated & Delegated.Unstarted, Origin.Work],
     onStatus: Delegated,
     onSentBack: Either[InboxError, NextTurn] = Right(NextTurn.Running)
 ) extends EdgeSpawns {
@@ -43,12 +43,9 @@ final class ScriptedSpawns(
   def start(
       by: Account,
       believed: Integrity,
-      agent: AgentType,
-      brief: String,
-      check: Option[Argv],
-      run: Option[WorkName]
-  ): Either[Delegated, Origin.Work] = synchronized {
-    starts = starts :+ ScriptedSpawns.Start(by, believed, agent, brief, check, run)
+      asked: WorkBrief
+  ): Either[Delegated & Delegated.Unstarted, Origin.Work] = synchronized {
+    starts = starts :+ ScriptedSpawns.Start(by, believed, asked)
     onStart
   }
 
@@ -71,14 +68,7 @@ final class ScriptedSpawns(
 object ScriptedSpawns {
 
   /** One start, as it was asked. */
-  final case class Start(
-      by: Account,
-      believed: Integrity,
-      agent: AgentType,
-      brief: String,
-      check: Option[Argv],
-      run: Option[WorkName]
-  )
+  final case class Start(by: Account, believed: Integrity, asked: WorkBrief)
 
   /** One send-back, as it was asked. */
   final case class SendBack(
