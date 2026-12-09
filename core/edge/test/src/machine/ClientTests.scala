@@ -266,6 +266,34 @@ object ClientTests extends TestSuite {
       }
     }
 
+    test("a listener that stops answering before admitting: says so, runs unadmitted") {
+      inMachine { m =>
+        val l = got(
+          Listener
+            .open(
+              got(Listen.parse("127.0.0.1:0")),
+              (_, _) =>
+                Answer.Held(_ =>
+                  try Thread.sleep(10000)
+                  catch { case _: InterruptedException => () }
+                ),
+              _ => ()
+            )
+            .left
+            .map(_.toString)
+        )
+        listed(m, l)
+        try {
+          val done = bash(m, s"GRIT_ADMIT_SILENCE=0.5 $Mill")
+          (done.exit, done.out, done.err) ==> (
+            0,
+            Vector("ran 1 "),
+            s"grit: the listener at ${l.at.shown} stopped answering; running unadmitted\n"
+          )
+        } finally l.close()
+      }
+    }
+
     test("refused exits 75 with the reason") {
       inMachine { m =>
         val l = listening(m, new InMemoryAdmissions(allocatable))

@@ -17,6 +17,9 @@
 set -uo pipefail
 
 here=${BASH_SOURCE[0]%/*}
+# Seconds with no line, before admitted, after which the listener counts as stopped: three of its
+# 5 s beats. GRIT_ADMIT_SILENCE overrides it, for tests.
+silence=${GRIT_ADMIT_SILENCE:-15}
 
 say() {
   printf 'grit: %s\n' "${1//[[:cntrl:]]/?}" >&2
@@ -90,8 +93,20 @@ admit() {
       "http://$address/command/machine_admit")
     local curl=$!
     answered=""
-    # A last line with no newline, as an error's body may be, is read too.
-    while read -r -u "$fd" line || [ -n "$line" ]; do
+    while true; do
+      line=""
+      local got=0
+      IFS= read -r -t "$silence" -u "$fd" line || got=$?
+      if [ "$got" -ne 0 ]; then
+        if [ "$got" -gt 128 ]; then
+          exec {fd}<&-
+          kill "$curl" 2>/dev/null
+          wait "$curl"
+          unadmitted "the listener at $address stopped answering" "$@"
+        fi
+        # The end; a last line with no newline, as an error's body may be, is read too.
+        [ -n "$line" ] || break
+      fi
       answered=yes
       case $line in
         "waiting "*)
