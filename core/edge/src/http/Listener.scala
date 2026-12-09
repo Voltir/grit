@@ -108,21 +108,22 @@ object Listener {
     * closing has begun 503. An `answer` that throws, short of a `VirtualMachineError`, is answered 500, its
     * throwable's class and message and the request's verb and path logged, never its query,
     * headers or body. A response the client has gone before is dropped, `answer` having run. A
-    * HEAD is answered with no body. `Refused` when `at` cannot be listened on: its port is taken,
+    * HEAD is answered with no body. A held answer's body runs on the request's own thread, and
+    * `close` interrupts it as it does any answer. `Refused` when `at` cannot be listened on: its port is taken,
     * its host does not resolve, or it is [[Listen.loopback]] and resolves to an address that is
     * not. A `Right` dropped without [[Listener.close]] goes on answering, with nothing left to
     * close it.
     */
   def open(
       at: Listen,
-      answer: (Request, String => Unit) => Response,
+      answer: (Request, String => Unit) => Answer^,
       log: String => Unit
   ): Either[EdgeRefusal, Listener^{answer, log}] = opened(at, answer, log, Limits.Default)
 
   /** [[open]], keeping `limits` in place of the constants. */
   private[http] def opened(
       at: Listen,
-      answer: (Request, String => Unit) => Response,
+      answer: (Request, String => Unit) => Answer^,
       log: String => Unit,
       limits: Limits
   ): Either[EdgeRefusal, Listener^{answer, log}] = {
@@ -178,7 +179,7 @@ private[http] object Limits {
   * way that its `close` waits for.
   */
 private final class Handling(
-    answer: (Request, String => Unit) => Response,
+    answer: (Request, String => Unit) => Answer^,
     log: String => Unit,
     limits: Limits,
     deadlines: ScheduledThreadPoolExecutor
@@ -252,27 +253,74 @@ private final class Handling(
             val headers = exchange.getRequestHeaders.asScala.toVector.flatMap { (name, values) =>
               values.asScala.toVector.map(v => (name, v))
             }
-            val response = body
+            body
               .toRight("the body must be UTF-8")
               .flatMap(text => Request.of(verb, target, headers, text)) match {
-              case Left(why) => Response.text(Status.BadRequest, why)
-              case Right(request) => answered(request, named)
+              case Left(why) => send(exchange, Response.text(Status.BadRequest, why), head)
+              case Right(request) => answered(exchange, request, named, head)
             }
-            send(exchange, response, head)
         }
     }
 
   private def tooLarge: Response =
     Response.text(Status.TooLarge, s"the body is over ${limits.bodyMost} bytes")
 
-  private def answered(request: Request, named: String): Response =
-    try answer(request, log)
-    catch {
-      case e: Throwable if !e.isInstanceOf[VirtualMachineError] =>
-        val message = Option(e.getMessage).getOrElse("").take(Listener.LogMost)
-        log(s"$named failed: ${e.getClass.getName}: $message")
-        Response.text(Status.Failed, "the request failed")
+  private def answered(
+      exchange: HttpExchange,
+      request: Request,
+      named: String,
+      head: Boolean
+  ): Unit = {
+    val returned =
+      try Some(answer(request, log))
+      catch {
+        case e: Throwable if !e.isInstanceOf[VirtualMachineError] =>
+          failed(named, e)
+          None
+      }
+    returned match {
+      case None => send(exchange, Response.text(Status.Failed, "the request failed"), head)
+      case Some(Answer.Whole(response)) => send(exchange, response, head)
+      case Some(Answer.Held(body)) => held(exchange, body, named, head)
     }
+  }
+
+  private def failed(named: String, e: Throwable): Unit = {
+    val message = Option(e.getMessage).getOrElse("").take(Listener.LogMost)
+    log(s"$named failed: ${e.getClass.getName}: $message")
+  }
+
+  /** Sends 200 and runs `body`, each line it sends a chunk of its own; HEAD gets the headers alone,
+    * `body` not run. A `body` that throws is logged as an `answer` that throws is, and the response
+    * just ends: its headers have gone.
+    */
+  private def held(
+      exchange: HttpExchange,
+      body: Lines^ ->{answer*} Unit,
+      named: String,
+      head: Boolean
+  ): Unit = {
+    exchange.getResponseHeaders.set("Content-Type", ContentType.Text.header)
+    val started =
+      try { exchange.sendResponseHeaders(Status.Ok.code, if (head) -1 else 0); true }
+      catch { case _: IOException => false }
+    if (started && !head) {
+      val out = exchange.getResponseBody
+      val gone = new AtomicBoolean(false)
+      val lines = new Lines {
+        def send(line: String): Boolean = out.synchronized {
+          if (gone.get) false
+          else
+            try { out.write(s"$line\n".getBytes(UTF_8)); out.flush(); true }
+            catch { case _: IOException => { gone.set(true); false } }
+        }
+      }
+      try body(lines)
+      catch {
+        case e: Throwable if !e.isInstanceOf[VirtualMachineError] => failed(named, e)
+      }
+    }
+  }
 
   /** The body, or Left when it is over the cap, its text None when not UTF-8; None when the client
     * was dropped for sending it too slowly, or went.

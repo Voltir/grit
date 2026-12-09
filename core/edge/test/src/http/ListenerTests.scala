@@ -40,10 +40,45 @@ object ListenerTests extends TestSuite {
       answer: (Request, String => Unit) => Response,
       logged: Logged
   ): Listener^{answer} =
+    answering(at, (r, said) => Answer.Whole(answer(r, said)), logged)
+
+  private def answering(
+      at: String,
+      answer: (Request, String => Unit) => Answer^,
+      logged: Logged
+  ): Listener^{answer} =
     Listen
       .parse(at)
       .flatMap(l => Listener.opened(l, answer, logged.log, limits).left.map(_.message))
       .fold(why => throw new java.lang.AssertionError(why), l => l)
+
+  /** The status line and headers of a response, read from `in` up to the blank line. */
+  private def headOf(in: java.io.InputStream): Got = {
+    val head = new StringBuilder
+    while (!head.endsWith("\r\n\r\n")) {
+      val b = in.read()
+      if (b < 0) throw new java.lang.AssertionError(s"the response ended in its head: $head")
+      head.append(b.toChar)
+    }
+    got(head.toString)
+  }
+
+  /** One chunk's text, read from `in`; "" for the last chunk. */
+  private def chunk(in: java.io.InputStream): String = {
+    def line(): String = {
+      val got = new StringBuilder
+      while (!got.endsWith("\r\n")) {
+        val b = in.read()
+        if (b < 0) throw new java.lang.AssertionError(s"the response ended in a chunk: $got")
+        got.append(b.toChar)
+      }
+      got.dropRight(2).toString
+    }
+    val size = Integer.parseInt(line().trim, 16)
+    val text = new String(in.readNBytes(size), UTF_8)
+    line()
+    text
+  }
 
   /** A response as a client read it: its status, headers by lower-case name, and body. */
   private final case class Got(status: Int, headers: Map[String, String], body: String)
@@ -299,7 +334,7 @@ object ListenerTests extends TestSuite {
       val first = opened("127.0.0.1:0", echo, new Logged)
       try {
         val refused = Listen.parse(first.at.shown).exists { at =>
-          Listener.opened(at, echo, _ => (), limits) match {
+          Listener.opened(at, (r, s) => Answer.Whole(echo(r, s)), _ => (), limits) match {
             case Left(EdgeRefusal.Refused(_)) => true
             case Left(_) => false
             case Right(second) => { second.close(); false }
@@ -357,7 +392,7 @@ object ListenerTests extends TestSuite {
       val l = Listener
         .opened(
           Listen.parse("127.0.0.1:0").getOrElse(throw new java.lang.AssertionError("address")),
-          answer,
+          (r, s) => Answer.Whole(answer(r, s)),
           logged.log,
           limits.copy(closeWithin = 1.second)
         )
@@ -423,6 +458,99 @@ object ListenerTests extends TestSuite {
         client.close()
       }
     }
+    test("a held answer's lines arrive as they are sent, each flushed") {
+      val firstRead = new CountDownLatch(1)
+      val readBeforeSecond = new AtomicBoolean(false)
+      val l = answering(
+        "127.0.0.1:0",
+        (_, _) =>
+          Answer.Held { lines =>
+            lines.send("one")
+            readBeforeSecond.set(firstRead.await(3, TimeUnit.SECONDS))
+            lines.send("two")
+          },
+        new Logged
+      )
+      val client = connect("127.0.0.1", l.at.port)
+      try {
+        client.getOutputStream.write(get("/held").getBytes(ISO_8859_1))
+        val in = client.getInputStream
+        val head = headOf(in)
+        val chunked = head.headers.get("transfer-encoding").contains("chunked")
+        val first = if (chunked) chunk(in) else ""
+        firstRead.countDown()
+        val rest = if (chunked) Vector(chunk(in), chunk(in)) else Vector.empty
+        (head.status, head.headers.get("content-type"), first +: rest, readBeforeSecond.get) ==>
+          (200, Some(ContentType.Text.header), Vector("one\n", "two\n", ""), true)
+      } finally {
+        client.close()
+        l.close()
+      }
+    }
+
+    test("once its client has gone, send is false within one send") {
+      val firstSent = new CountDownLatch(1)
+      val gone = new CountDownLatch(1)
+      val sent = new ConcurrentLinkedQueue[Boolean]()
+      val returned = new CountDownLatch(1)
+      val l = answering(
+        "127.0.0.1:0",
+        (_, _) =>
+          Answer.Held { lines =>
+            sent.add(lines.send("one"))
+            firstSent.countDown()
+            if (gone.await(3, TimeUnit.SECONDS))
+              (1 to 4).foreach { _ =>
+                Thread.sleep(50)
+                sent.add(lines.send("more"))
+              }
+            returned.countDown()
+          },
+        new Logged
+      )
+      try {
+        val client = connect("127.0.0.1", l.at.port)
+        client.getOutputStream.write(get("/held").getBytes(ISO_8859_1))
+        assert(firstSent.await(3, TimeUnit.SECONDS))
+        client.close()
+        gone.countDown()
+        assert(returned.await(3, TimeUnit.SECONDS))
+        val all = sent.asScala.toVector
+        // The first send after the client went may still be taken by the socket; never a second.
+        (all.headOption, all.drop(2)) ==> (Some(true), Vector(false, false, false))
+      } finally l.close()
+    }
+
+    test("close interrupts a held answer, which returns") {
+      val logged = new Logged
+      val started = new CountDownLatch(1)
+      val interrupted = new AtomicBoolean(false)
+      val returned = new CountDownLatch(1)
+      val l = answering(
+        "127.0.0.1:0",
+        (_, _) =>
+          Answer.Held { lines =>
+            lines.send("one")
+            started.countDown()
+            try new CountDownLatch(1).await()
+            catch { case _: InterruptedException => interrupted.set(true) }
+            returned.countDown()
+          },
+        logged
+      )
+      val client = connect("127.0.0.1", l.at.port)
+      try {
+        client.getOutputStream.write(get("/held").getBytes(ISO_8859_1))
+        assert(started.await(3, TimeUnit.SECONDS))
+        val closed = new CountDownLatch(1)
+        Thread.ofVirtual().start(() => { l.close(); closed.countDown() })
+        (closed.await(3, TimeUnit.SECONDS), interrupted.get, returned.getCount) ==> (true, true, 0L)
+      } finally {
+        client.close()
+        l.close()
+      }
+    }
+
     test("after close, nothing is listening; closing again does nothing") {
       val l = opened("127.0.0.1:0", echo, new Logged)
       l.close()

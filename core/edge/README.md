@@ -36,7 +36,7 @@ for an edge in another process. `Server` is lent its `said` per run rather than 
 ## `grit.edge.http`
 
 An address answered over HTTP: the transport, and nothing carried over it (no MCP, no route, no
-credential). An edge hands `Listener.open` a function from a `Request` to a `Response` and gets a
+credential). An edge hands `Listener.open` a function from a `Request` to an `Answer` and gets a
 `Listener` it closes.
 
 - **`Listen`**: a host and port read from text, an IPv6 literal in brackets, and whether it is
@@ -45,6 +45,8 @@ credential). An edge hands `Listener.open` a function from a `Request` to a `Res
   caller's tests use to build requests as the listener reads them.
 - **`Response`**, **`Status`**, **`ContentType`**: what a request is answered with; a status that
   needs a header carries what the header says (`Status.NotAllowed` its verbs).
+- **`Answer`**, **`Lines`**: a request answered with a `Response` whole, or held open, 200 and
+  text, sending lines while the answer's body runs.
 - **`Hosts`**: the names a request's `Host` may give a listener, and the same-origin check of
   its `Origin` and `Sec-Fetch-Site`, which an edge applies before any route, so a page another
   site serves reaches none.

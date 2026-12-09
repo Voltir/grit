@@ -14,27 +14,27 @@ object ListenerSeparationTests extends TestSuite {
   private val prelude =
     """package probe
       |import grit.core.edge.EdgeRefusal
-      |import grit.edge.http.{Listen, Listener, Response, Status}
+      |import grit.edge.http.{Answer, Listen, Listener, Response, Status}
       |""".stripMargin
 
   private val lent =
     """def f(at: Listen, log: String => Unit): Either[EdgeRefusal, Listener^{log}] =
-      |  Listener.open(at, (r, said) => { said("why"); Response.text(Status.Ok, "") }, log)
+      |  Listener.open(at, (r, said) => { said("why"); Answer.Whole(Response.text(Status.Ok, "")) }, log)
       |""".stripMargin
 
   private val held =
     """def f(at: Listen, log: String => Unit): Either[EdgeRefusal, Listener^{log}] =
-      |  Listener.open(at, (r, said) => { log("why"); Response.text(Status.Ok, "") }, log)
+      |  Listener.open(at, (r, said) => { log("why"); Answer.Whole(Response.text(Status.Ok, "")) }, log)
       |""".stripMargin
 
   private val keptWide =
     """def f(at: Listen, reach: String => Unit, log: String => Unit): Either[EdgeRefusal, Listener^{reach, log}] =
-      |  Listener.open(at, (r, said) => { reach("why"); Response.text(Status.Ok, "") }, log)
+      |  Listener.open(at, (r, said) => { reach("why"); Answer.Whole(Response.text(Status.Ok, "")) }, log)
       |""".stripMargin
 
   private val keptNarrow =
     """def f(at: Listen, reach: String => Unit, log: String => Unit): Either[EdgeRefusal, Listener^{log}] =
-      |  Listener.open(at, (r, said) => { reach("why"); Response.text(Status.Ok, "") }, log)
+      |  Listener.open(at, (r, said) => { reach("why"); Answer.Whole(Response.text(Status.Ok, "")) }, log)
       |""".stripMargin
 
   private lazy val compiled = Probes.batch(prelude, List(lent, held, keptWide, keptNarrow))

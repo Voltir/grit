@@ -11,7 +11,7 @@ import grit.core.identity.{Account, Realm}
 import grit.core.place.Place
 import grit.core.store.StoreError
 import grit.core.tool.ToolName
-import grit.edge.http.{Hosts, Listen, Listener}
+import grit.edge.http.{Answer, Hosts, Listen, Listener}
 import grit.mcp.wire.ServerInfo
 import grit.std.collect.Collect.firstRepeat
 
@@ -112,7 +112,7 @@ final class CommandsEdge private (
         .map(EdgeRefusal.Refused(_))
       source = callers.source(realm)
       _ <- CommandsEdge.vouched(stores, source, callers.accounts)
-      listener <- Listener.open(at, (request, _) => routes.answer(request), log)
+      listener <- Listener.open(at, (request, _) => Answer.Whole(routes.answer(request)), log)
     } yield {
       log(s"${EdgeName.value(name)}: serving on http://${listener.at.shown}")
       new CommandsEdge.Serving(listener, stores, source)

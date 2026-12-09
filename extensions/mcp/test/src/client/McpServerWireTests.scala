@@ -2,7 +2,7 @@ package grit.mcp.client
 
 import grit.core.edge.Variable
 import grit.core.provider.ToolSchema
-import grit.edge.http.{Listen, Listener, Request, Response}
+import grit.edge.http.{Answer, Listen, Listener, Request, Response}
 import grit.mcp.scope.McpScope
 import grit.mcp.wire.{CallResult, Listing, McpTool, Posted, Rpc, ServerInfo}
 
@@ -49,7 +49,10 @@ object McpServerWireTests extends McpServerContract {
     Listen
       .parse("127.0.0.1:0")
       .flatMap(at =>
-        Listener.open(at, (request, _) => answer(request), _ => ()).left.map(_.message)
+        Listener
+          .open(at, (request, _) => Answer.Whole(answer(request)), _ => ())
+          .left
+          .map(_.message)
       ) match {
       case Right(l) => l
       case Left(why) => throw new java.lang.AssertionError(why)
