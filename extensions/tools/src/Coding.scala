@@ -735,6 +735,10 @@ object Coding {
                     s"${CommitCheck.timedOut(c, limit)} " +
                       RunAnswer.of("Its output until then", output, failed = true, share)
                   )
+                // Past its wait still waiting for room: stopped, as a run still going is.
+                case RunStatus.Waiting(_, _, _) =>
+                  val _ = runs.stop(s.id)
+                  stopped(argv, CommitCheck.timedOut(c, limit))
                 case RunStatus.Stopped(after, _) =>
                   stopped(
                     argv,
@@ -1096,6 +1100,13 @@ object Coding {
       limit: Int
   ): (text: String, failed: Boolean) =
     status match {
+      case RunStatus.Waiting(request, waited, totals) =>
+        (
+          s"${lead}Not started yet, as `${id.written}`. ${totals.waiting(request, waited)}\n\n" +
+            s"Call `tail` with id `${id.written}` to see how it stands, giving `wait` to wait " +
+            "for it, or `stop` to end it.",
+          false
+        )
       case RunStatus.Going(elapsed, timeout, output) =>
         val so =
           if (output.text.isEmpty) " No output yet."

@@ -103,6 +103,31 @@ object AllowlistedCodingTests extends TestSuite {
   /** 1500 lines, 41 KB: past the 32 KB an answer shows whole. */
   private lazy val long = (1 to 1500).map(step).mkString("", "\n", "\n")
 
+  /** 4Gi and 2 cores of `build`. */
+  private val buildRequest: ResourceRequest = (for {
+    build <- CapacityName.of("build")
+    amount <- Amount.of("4Gi", "2")
+  } yield ResourceRequest(build, amount)).fold(e => throw new java.lang.AssertionError(e), identity)
+
+  /** A machine of 16Gi and 8 cores, `build` capped at 8Gi and 4, which another run's command
+    * holds 6Gi and 3 of, one waiting.
+    */
+  private val crowded: CapacityStanding.Totals = (for {
+    build <- CapacityName.of("build")
+    total <- Amount.of("16Gi", "8")
+    cap <- Amount.of("8Gi", "4")
+    held <- Amount.of("6Gi", "3")
+    allocatable <- Allocatable.of(total, Map(build -> cap))
+    elsewhere <- Directory.of("/elsewhere")
+  } yield {
+    val other = Holder.of("./mill other-secret", Place.of(elsewhere))
+    CapacityStanding(
+      allocatable,
+      Vector(CapacityStanding.Hold(Some(other), ResourceRequest(build, held), Instant.EPOCH)),
+      Vector(CapacityStanding.Hold(None, buildRequest, Instant.EPOCH))
+    ).totals
+  }).fold(e => throw new java.lang.AssertionError(e), identity)
+
   /** The id the scripted runs give their `n`th run. */
   private def nth(n: Int): String = RunId.of(s"scripted-$n").written
 
@@ -627,6 +652,40 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
+    test(
+      "a run waiting for room answers its id and what it waits for, naming no holder; tail sees it start"
+    ) {
+      val runs = Allowlisted.over(
+        new Noting(
+          scripts + (argv("./mill", "build") -> ScriptedRuns.Script(
+            "built\n",
+            "",
+            Some(Duration.Zero),
+            0,
+            room = Some(ScriptedRuns.Room(buildRequest, crowded, Some(1.minute)))
+          ))
+        ),
+        allowlist(10.minutes)
+      )
+      val host = new CodingTests.Scripted()
+      val id = nth(1)
+      (
+        settle(host, runs, "run", ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("build"))),
+        settle(host, runs, "tail", ujson.Obj("id" -> id, "wait" -> 600))
+      ) ==> (
+        Right(
+          (
+            false,
+            Outcome.Done(
+              s"Not started yet, as `$id`. Waiting 30s for room for 4Gi 2 in `build`: 6Gi 3 of its " +
+                s"cap 8Gi 4 held, 6Gi 3 of the total 16Gi 8, 1 waiting.\n\nCall `tail` with id " +
+                s"`$id` to see how it stands, giving `wait` to wait for it, or `stop` to end it."
+            )
+          )
+        ),
+        Right((false, Outcome.Done("`./mill build`\nExit code 0. Output:\nbuilt\n")))
+      )
+    }
     test("run's wait, when given, is how long it waits before answering with the id") {
       val runs = Allowlisted.over(new Noting(scripts), allowlist(10.minutes))
       val host = new CodingTests.Scripted()

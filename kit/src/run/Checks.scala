@@ -37,7 +37,7 @@ object Checks {
       id: RunId,
       status: RunStatus
   ): Either[HostError, (Option[Int], String)] = status match {
-    case RunStatus.Going(_, _, _) =>
+    case RunStatus.Going(_, _, _) | RunStatus.Waiting(_, _, _) =>
       runs.tail(id, Runs.Wait) match {
         case Right((_, next)) => ended(runs, id, next)
         case Left(refused) => Left(refused)

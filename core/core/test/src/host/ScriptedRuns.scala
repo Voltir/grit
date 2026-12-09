@@ -65,10 +65,21 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
   private def find(id: RunId): Option[Run] = kept.collectFirst { case (k, r) if k == id => r }
 
   /** When `run` ends by itself or is killed at its timeout, the sooner. */
-  private def ends(run: Run): FiniteDuration = {
-    val killed = run.from + run.timeout
-    run.script.lasts.fold(killed)(l => (run.from + l).min(killed))
-  }
+  private def ends(run: Run): FiniteDuration =
+    begins(run).fold(run.from + Admissions.Within) { begun =>
+      val killed = begun + run.timeout
+      run.script.lasts.fold(killed)(l => (begun + l).min(killed))
+    }
+
+  /** When `run` is admitted and starts; `None` when never within [[Admissions.Within]]. */
+  private def begins(run: Run): Option[FiniteDuration] =
+    run.script.room.fold(Some(run.from))(r =>
+      r.after.filter(_ < Admissions.Within).map(run.from + _)
+    )
+
+  /** Whether `run` started before it was stopped, or by now. */
+  private def started(run: Run): Boolean =
+    begins(run).exists(_ <= run.stopped.getOrElse(now))
 
   private def going(run: Run): Boolean = run.stopped.isEmpty && now < ends(run)
 
@@ -84,11 +95,23 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
         kept = kept.filterNot(_._1 == id)
         Left(HostError.TooLarge(RelPath.Root, Workspace.MaxFileBytes + 1, Workspace.MaxFileBytes))
       } else
-        run.stopped match {
-          case Some(at) => Right(RunStatus.Stopped(at - run.from, output))
-          case None if going(run) => Right(RunStatus.Going(now - run.from, run.timeout, output))
-          case None if s.lasts.exists(_ <= run.timeout) => Right(RunStatus.Ended(s.exit, output))
-          case None => Right(RunStatus.TimedOut(run.timeout, output))
+        (run.stopped, run.script.room) match {
+          case (Some(at), _) =>
+            Right(
+              RunStatus.Stopped(begins(run).filter(_ <= at).fold(Duration.Zero)(at - _), output)
+            )
+          case (None, Some(room)) if !started(run) && going(run) =>
+            Right(RunStatus.Waiting(room.request, now - run.from, room.totals))
+          case (None, Some(room)) if !started(run) =>
+            kept = kept.filterNot(_._1 == id)
+            Left(
+              HostError.Unadmitted(NotAdmitted.NoRoom(room.request, Admissions.Within, room.totals))
+            )
+          case (None, _) if going(run) =>
+            Right(RunStatus.Going(now - begins(run).getOrElse(run.from), run.timeout, output))
+          case (None, _) if s.lasts.exists(_ <= run.timeout) =>
+            Right(RunStatus.Ended(s.exit, output))
+          case (None, _) => Right(RunStatus.TimedOut(run.timeout, output))
         }
     }
 
@@ -99,7 +122,8 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
 
   /** What `run` has written: `early`, and `late` once it ended by itself. */
   private def writtenBy(run: Run): String =
-    if (run.stopped.isEmpty && !going(run) && run.script.lasts.exists(_ <= run.timeout))
+    if (!started(run)) ""
+    else if (run.stopped.isEmpty && !going(run) && run.script.lasts.exists(_ <= run.timeout))
       run.script.early + run.script.late
     else run.script.early
 
@@ -118,14 +142,26 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
 object ScriptedRuns {
 
   /** What a command does: writes `early` at once, and `late` as it ends, `lasts` after it
-    * starts (never, when `None`), with `exit`; `flood` writes past [[Workspace.MaxFileBytes]].
+    * starts (never, when `None`), with `exit`; `flood` writes past [[Workspace.MaxFileBytes]];
+    * with `room`, it starts only once admitted.
     */
   final case class Script(
       early: String,
       late: String,
       lasts: Option[FiniteDuration],
       exit: Int,
-      flood: Boolean = false
+      flood: Boolean = false,
+      room: Option[Room] = None
+  )
+
+  /** A command waiting for room for `request` beside `totals`, admitted `after` it is started
+    * (never, when `None`); one not admitted within [[Admissions.Within]] is `Unadmitted` and
+    * forgotten.
+    */
+  final case class Room(
+      request: ResourceRequest,
+      totals: CapacityStanding.Totals,
+      after: Option[FiniteDuration]
   )
 
   private final case class Run(

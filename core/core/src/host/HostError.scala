@@ -65,6 +65,9 @@ enum HostError {
     */
   case NoCopyFree(most: Int)
 
+  /** Not admitted to a capacity ([[NotAdmitted]]); nothing started. */
+  case Unadmitted(why: NotAdmitted)
+
   /** One or two sentences: what went wrong, and for a timeout the output so far. */
   def message: String = this match {
     case NotFound(p, near) =>
@@ -105,5 +108,6 @@ enum HostError {
     case NoCopyFree(most) =>
       s"All $most working copies of this repository are in use or hold changes that were never " +
         "committed, so no copy was made. Try again when a run ends, or ask a person to clear one."
+    case Unadmitted(why) => s"${why.message} Nothing started."
   }
 }
