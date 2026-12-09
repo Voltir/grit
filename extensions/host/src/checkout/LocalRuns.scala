@@ -3,8 +3,8 @@ package grit.host.checkout
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardOpenOption}
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicLong, AtomicReference}
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.annotation.tailrec
 import scala.concurrent.duration.*
@@ -12,7 +12,22 @@ import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.host.{Argv, HostError, RelPath, RunId, RunOutput, RunStatus, Runs, Workspace}
+import grit.core.host.{
+  Admissions,
+  Argv,
+  CapacityStanding,
+  Holder,
+  HostError,
+  NotAdmitted,
+  RelPath,
+  ResourceRequest,
+  RunId,
+  RunOutput,
+  RunStatus,
+  Runs,
+  Workspace
+}
+import grit.core.place.Place
 import grit.host.checkout.Checkout.attempt
 
 /** [[Runs]] under `root` on this machine, each command started as [[LocalProcesses]] starts one
@@ -20,16 +35,33 @@ import grit.host.checkout.Checkout.attempt
   * under `.grit/runs` in the checkout, which git ignores, removed when the run is forgotten or
   * this is closed. Its first start in the checkout kills, with what it started, each run a
   * process that ended without [[close]] left going, and removes its files.
+  *
+  * Each command first waits at most [[Admissions.Within]] for room for its request
+  * ([[LocalResourceRequests.at]]), as `Holder.of(<argv, redacted>, at)`, and holds it until it
+  * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`, cores rounded up.
   */
-final class LocalRuns(
+final class LocalRuns private[checkout] (
     root: Path,
     environment: Map[String, String],
     redaction: Redaction,
     clock: Clock^,
-    fresh: Fresh^
+    fresh: Fresh^,
+    admissions: Admissions^,
+    at: Place,
+    within: FiniteDuration
 ) extends Runs
     with AutoCloseable {
   import LocalRuns.*
+
+  def this(
+      root: Path,
+      environment: Map[String, String],
+      redaction: Redaction,
+      clock: Clock^,
+      fresh: Fresh^,
+      admissions: Admissions^,
+      at: Place
+  ) = this(root, environment, redaction, clock, fresh, admissions, at, Admissions.Within)
 
   private val processes = new LocalProcesses(root, environment, redaction)
   private val runs = root.resolve(Dir)
@@ -54,12 +86,15 @@ final class LocalRuns(
       timeout: FiniteDuration,
       wait: FiniteDuration
   ): Either[HostError, (id: RunId, status: RunStatus)] =
-    begun(argv, timeout.min(Runs.Longest)).flatMap { (id, entry) =>
-      val _ = waited(entry, wait)
-      val status = statusOf(id, entry)
-      forgetting()
-      status.map(s => (id = id, status = s))
-    }
+    LocalResourceRequests
+      .at(root)
+      .flatMap(requests => begun(argv, timeout.min(Runs.Longest), requests.requestOf(argv)))
+      .flatMap { (id, entry) =>
+        val _ = waited(entry, wait)
+        val status = statusOf(id, entry)
+        forgetting()
+        status.map(s => (id = id, status = s))
+      }
 
   def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)] =
     found(id).flatMap { entry =>
@@ -69,21 +104,21 @@ final class LocalRuns(
 
   def stop(id: RunId): Either[HostError, (argv: Argv, status: RunStatus)] =
     found(id).flatMap { entry =>
-      if (entry.process.isAlive) {
-        entry.stopped.compareAndSet(-1L, clock.millis() - entry.from)
-        LocalProcesses.kill(entry.process)
-      }
+      ended(entry)
       statusOf(id, entry).map(s => (argv = entry.argv, status = s))
     }
 
-  /** Kills every run still going, removes every run's files, and lets go of the lock. */
+  /** Kills every run still going and drops every one waiting, its hold closed, removes every
+    * run's files, and lets go of the lock.
+    */
   def close(): Unit = {
     val entries = synchronized {
       val all = kept.values.asScala.toVector
       kept.clear()
       all
     }
-    entries.foreach(e => if (e.process.isAlive) LocalProcesses.kill(e.process))
+    entries.foreach(ended)
+    entries.foreach(e => { val _ = e.done.await(Closing.toMillis, TimeUnit.MILLISECONDS) })
     held.getAndSet(None).foreach { channel =>
       val _ = LocalTree.removed(own)
       channel.close()
@@ -91,31 +126,128 @@ final class LocalRuns(
     }
   }
 
-  /** `argv` started and kept under a fresh id, its watcher started; `Busy` when [[Runs.Most]]
-    * are going.
+  /** `argv` kept under a fresh id: started at once, its watcher started, with no `request`;
+    * else waiting for room on a thread of its own, which starts it once admitted. `Busy` when
+    * [[Runs.Most]] are going or waiting; `Unadmitted` when `request` never fits or the room
+    * cannot be read.
     */
-  private def begun(argv: Argv, timeout: FiniteDuration): Either[HostError, (RunId, Entry)] =
-    synchronized {
-      opened().flatMap { _ =>
-        if (kept.values.asScala.count(_.process.isAlive) >= Runs.Most)
-          Left(HostError.Busy(Runs.Most))
-        else {
-          val id = unused()
-          val out = own.resolve(s"${id.written}.out")
-          val pid = own.resolve(s"${id.written}.pid")
-          processes.writing(argv, RelPath.Root, out).flatMap { process =>
-            attempt(Files.writeString(pid, recorded(process.toHandle))) match {
-              case Left(failed) =>
-                LocalProcesses.kill(process)
-                Left(failed)
-              case Right(_) =>
-                val entry = Entry(argv, process, clock.millis(), timeout, out, pid)
-                val _ = kept.put(id, entry)
-                watch(entry)
-                Right((id, entry))
+  private def begun(
+      argv: Argv,
+      timeout: FiniteDuration,
+      request: Option[ResourceRequest]
+  ): Either[HostError, (RunId, Entry)] = {
+    val room = request.fold(Right(None))(r =>
+      admissions.standing match {
+        case Left(why) => Left(HostError.Unadmitted(NotAdmitted.Unavailable(why)))
+        case Right(standing) if standing.allocatable.neverFits(r) =>
+          Left(HostError.Unadmitted(NotAdmitted.NeverFits(r, standing.allocatable)))
+        case Right(standing) => Right(Some((r, standing.totals)))
+      }
+    )
+    room.flatMap { room =>
+      synchronized {
+        opened().flatMap { _ =>
+          if (kept.values.asScala.count(_.live) >= Runs.Most) Left(HostError.Busy(Runs.Most))
+          else {
+            val id = unused()
+            val out = own.resolve(s"${id.written}.out")
+            val pid = own.resolve(s"${id.written}.pid")
+            room match {
+              case None =>
+                launched(argv, out, pid, Admitted).map { started =>
+                  val entry = new Entry(argv, clock.millis(), timeout, out, pid, started)
+                  val _ = kept.put(id, entry)
+                  watch(entry)
+                  (id, entry)
+                }
+              case Some((r, totals)) =>
+                attempt(Files.writeString(out, "")).map { _ =>
+                  val holder = Holder.of(redaction(argv.written), at)
+                  val cpus = (r.amount.millicores + 999) / 1000
+                  val added = Admitted + ("GRIT_ADMITTED_CPUS" -> cpus.toString)
+                  val entry =
+                    new Entry(argv, clock.millis(), timeout, out, pid, Stage.Waiting(r, totals))
+                  // Its use of `admissions` and this ends as the thread does: when the process
+                  // it starts ends, or once it is refused or dropped, which `close` brings about
+                  // and waits for.
+                  val admitting = Thread.ofVirtual().unstarted { () =>
+                    admissions.admitted(r, holder, within)(_ => admittedRun(entry, added)) match {
+                      case Left(why) => refused(entry, why)
+                      case Right(_) => ()
+                    }
+                    entry.done.countDown()
+                  }
+                  entry.admitting.set(Some(admitting))
+                  val _ = kept.put(id, entry)
+                  admitting.start()
+                  (id, entry)
+                }
             }
           }
         }
+      }
+    }
+  }
+
+  /** `entry`, admitted, started and watched until it ends; nothing when it was dropped first. */
+  private def admittedRun(entry: Entry, added: Map[String, String]): Unit = {
+    val started = synchronized {
+      entry.stage.get match {
+        case Stage.Waiting(_, _) =>
+          launched(entry.argv, entry.out, entry.pid, added) match {
+            case Right(s) =>
+              entry.stage.set(s)
+              Some(s.process)
+            case Left(e) =>
+              entry.stage.set(Stage.Refused(e))
+              None
+          }
+        case _ => None
+      }
+    }
+    started.foreach(watched(entry, _))
+  }
+
+  /** `entry`, still waiting, refused room as `why`. */
+  private def refused(entry: Entry, why: NotAdmitted): Unit = synchronized {
+    entry.stage.get match {
+      case Stage.Waiting(_, _) => entry.stage.set(Stage.Refused(HostError.Unadmitted(why)))
+      case _ => ()
+    }
+  }
+
+  /** `entry` ended: dropped, its thread interrupted, while waiting; killed, as stopped, while
+    * going.
+    */
+  private def ended(entry: Entry): Unit = {
+    val going = synchronized {
+      entry.stage.get match {
+        case Stage.Waiting(_, _) =>
+          entry.stage.set(Stage.Dropped)
+          entry.admitting.get.foreach(_.interrupt())
+          None
+        case Stage.Started(process, from) if process.isAlive =>
+          val _ = entry.stopped.compareAndSet(-1L, clock.millis() - from)
+          Some(process)
+        case _ => None
+      }
+    }
+    going.foreach(LocalProcesses.kill)
+  }
+
+  /** `argv` started with `added` in its environment, its pid recorded in `pid`. */
+  private def launched(
+      argv: Argv,
+      out: Path,
+      pid: Path,
+      added: Map[String, String]
+  ): Either[HostError, Stage.Started] =
+    processes.writing(argv, RelPath.Root, out, added).flatMap { process =>
+      attempt(Files.writeString(pid, recorded(process.toHandle))) match {
+        case Left(failed) =>
+          LocalProcesses.kill(process)
+          Left(failed)
+        case Right(_) => Right(Stage.Started(process, clock.millis()))
       }
     }
 
@@ -170,20 +302,30 @@ final class LocalRuns(
     * passed [[Workspace.MaxFileBytes]].
     */
   private def statusOf(id: RunId, entry: Entry): Either[HostError, RunStatus] =
-    attempt(Files.size(entry.out)).flatMap { bytes =>
-      if (entry.overflowed.get || bytes > Workspace.MaxFileBytes) {
+    entry.stage.get match {
+      case Stage.Waiting(request, totals) =>
+        val now = admissions.standing.map(_.totals).getOrElse(totals)
+        Right(RunStatus.Waiting(request, (clock.millis() - entry.requested).millis, now))
+      case Stage.Refused(error) =>
         forget(id, entry)
-        written(entry.out).flatMap(at =>
-          Left(HostError.TooLarge(at, bytes, Workspace.MaxFileBytes))
-        )
-      } else
-        output(entry).map { out =>
-          val alive = entry.process.isAlive
-          val stoppedAfter = entry.stopped.get
-          if (alive) RunStatus.Going((clock.millis() - entry.from).millis, entry.timeout, out)
-          else if (stoppedAfter >= 0) RunStatus.Stopped(stoppedAfter.millis, out)
-          else if (entry.timedOut.get) RunStatus.TimedOut(entry.timeout, out)
-          else RunStatus.Ended(entry.process.exitValue(), out)
+        Left(error)
+      case Stage.Dropped => output(entry).map(RunStatus.Stopped(Duration.Zero, _))
+      case Stage.Started(process, from) =>
+        attempt(Files.size(entry.out)).flatMap { bytes =>
+          if (entry.overflowed.get || bytes > Workspace.MaxFileBytes) {
+            forget(id, entry)
+            written(entry.out).flatMap(at =>
+              Left(HostError.TooLarge(at, bytes, Workspace.MaxFileBytes))
+            )
+          } else
+            output(entry).map { out =>
+              val stoppedAfter = entry.stopped.get
+              if (process.isAlive)
+                RunStatus.Going((clock.millis() - from).millis, entry.timeout, out)
+              else if (stoppedAfter >= 0) RunStatus.Stopped(stoppedAfter.millis, out)
+              else if (entry.timedOut.get) RunStatus.TimedOut(entry.timeout, out)
+              else RunStatus.Ended(process.exitValue(), out)
+            }
         }
     }
 
@@ -200,16 +342,18 @@ final class LocalRuns(
   /** The ended runs past [[Runs.MostEnded]] forgotten, the one started first first. */
   private def forgetting(): Unit = {
     val past = synchronized {
-      val ended = kept.asScala.toVector.filterNot((_, e) => e.process.isAlive)
-      ended.take((ended.size - Runs.MostEnded).max(0))
+      val over = kept.asScala.toVector.filterNot((_, e) => e.live)
+      over.take((over.size - Runs.MostEnded).max(0))
     }
     past.foreach((id, e) => forget(id, e))
   }
 
-  /** `entry` no longer kept as `id`: killed when it is going, its files removed. */
+  /** `entry` no longer kept as `id`: killed when it is going, dropped when it is waiting, its
+    * files removed.
+    */
   private def forget(id: RunId, entry: Entry): Unit = {
     val _ = synchronized(kept.remove(id))
-    if (entry.process.isAlive) LocalProcesses.kill(entry.process)
+    ended(entry)
     val _ = attempt(Files.deleteIfExists(entry.out))
     val _ = attempt(Files.deleteIfExists(entry.pid))
   }
@@ -228,49 +372,92 @@ object LocalRuns {
   /** 250 ms: how often a run's watcher looks at the size of its output. */
   val Poll: FiniteDuration = 250.millis
 
-  /** A run kept: what it runs, its process, when it started by the runs' clock, its timeout,
-    * its files, and how it was killed: by [[LocalRuns.stop]] (after how many milliseconds, -1
+  /** A run kept: what it runs, when it was asked for by the runs' clock, its timeout, its files,
+    * its stage, and how it was killed: by [[LocalRuns.stop]] (after how many milliseconds, -1
     * until then), at its timeout, or for its output's size.
     */
-  private final case class Entry(
-      argv: Argv,
-      process: Process,
-      from: Long,
-      timeout: FiniteDuration,
-      out: Path,
-      pid: Path
+  private final class Entry(
+      val argv: Argv,
+      val requested: Long,
+      val timeout: FiniteDuration,
+      val out: Path,
+      val pid: Path,
+      first: Stage
   ) {
+    val stage = new AtomicReference[Stage](first)
+
+    /** The thread waiting for its room, when it has one. */
+    val admitting = new AtomicReference[Option[Thread]](None)
+
+    /** Counted down once it has ended, been refused, or been dropped, its hold closed. */
+    val done = new CountDownLatch(1)
     val stopped = new AtomicLong(-1L)
     val timedOut = new AtomicBoolean(false)
     val overflowed = new AtomicBoolean(false)
+
+    /** Whether it waits for room or its process runs: what counts towards [[Runs.Most]]. */
+    def live: Boolean = stage.get match {
+      case Stage.Waiting(_, _) => true
+      case Stage.Started(process, _) => process.isAlive
+      case _ => false
+    }
   }
+
+  /** Where a run is: waiting for room, started (when, by the runs' clock), refused before it
+    * started, or dropped while it waited.
+    */
+  private enum Stage {
+    case Waiting(request: ResourceRequest, totals: CapacityStanding.Totals)
+    case Started(process: Process, from: Long)
+    case Refused(error: HostError)
+    case Dropped
+  }
+
+  /** What every command sees in its environment. */
+  private val Admitted: Map[String, String] = Map("GRIT_ADMITTED" -> "1")
+
+  /** 5 seconds: how long [[LocalRuns.close]] waits for each run's hold to close once it is
+    * killed or dropped.
+    */
+  private val Closing: FiniteDuration = 5.seconds
 
   /** Waits up to `wait` for `entry` to end; whether it has. */
   private def waited(entry: Entry, wait: FiniteDuration): Boolean =
-    entry.process.waitFor(wait.toMillis, TimeUnit.MILLISECONDS)
+    try entry.done.await(wait.toMillis, TimeUnit.MILLISECONDS)
+    catch { case _: InterruptedException => false }
 
-  /** A thread killing `entry`, with what it started, at its timeout or once its output passes
-    * [[Workspace.MaxFileBytes]], marking which.
+  /** A thread [[watched]] `entry`, started at once, then marking it done. */
+  private def watch(entry: Entry): Unit = entry.stage.get match {
+    case Stage.Started(process, _) =>
+      val _ = Thread.ofVirtual().start { () =>
+        watched(entry, process)
+        entry.done.countDown()
+      }
+    case _ => entry.done.countDown()
+  }
+
+  /** `entry`'s `process` waited on until it ends, killed, with what it started, at its timeout or
+    * once its output passes [[Workspace.MaxFileBytes]], marking which.
     */
-  private def watch(entry: Entry): Unit = {
-    val _ = Thread.ofVirtual().start { () =>
+  private def watched(entry: Entry, process: Process): Unit = {
+    {
       var left = entry.timeout.toMillis
       var done = false
       while (!done) {
         val slice = Poll.toMillis.min(left).max(0L)
         done =
-          try entry.process.waitFor(slice, TimeUnit.MILLISECONDS)
+          try process.waitFor(slice, TimeUnit.MILLISECONDS)
           catch { case _: InterruptedException => true }
         if (!done) {
           left -= slice
           val bytes = attempt(Files.size(entry.out)).getOrElse(0L)
           if (bytes > Workspace.MaxFileBytes) {
             entry.overflowed.set(true)
-            LocalProcesses.kill(entry.process)
+            LocalProcesses.kill(process)
             done = true
           } else if (left <= 0) {
             entry.timedOut.set(true)
-            LocalProcesses.kill(entry.process)
+            LocalProcesses.kill(process)
             done = true
           }
         }

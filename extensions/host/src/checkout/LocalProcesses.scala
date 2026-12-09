@@ -41,18 +41,26 @@ final class LocalProcesses(
   ): Either[HostError, Ran] =
     attempt(Files.createTempFile("grit-run-", ".out")).flatMap { out =>
       try {
-        writing(argv, dir, out).flatMap(LocalProcesses.ended(_, timeout, out, redaction, hint))
+        writing(argv, dir, out, Map.empty).flatMap(
+          LocalProcesses.ended(_, timeout, out, redaction, hint)
+        )
       } finally {
         val _ = attempt(Files.deleteIfExists(out))
       }
     }
 
-  /** `argv` started in `dir` with nothing on its input, its output and errors written to the
-    * file `out` as they come, not a pipe, so it never blocks on them. `Left` as [[started]].
+  /** `argv` started in `dir` with nothing on its input, `added` set in its environment, its
+    * output and errors written to the file `out` as they come, not a pipe, so it never blocks on
+    * them. `Left` as [[started]].
     */
-  private[checkout] def writing(argv: Argv, dir: RelPath, out: Path): Either[HostError, Process] =
+  private[checkout] def writing(
+      argv: Argv,
+      dir: RelPath,
+      out: Path,
+      added: Map[String, String]
+  ): Either[HostError, Process] =
     place(dir).flatMap { at =>
-      start(argv, at, Map.empty)(_.redirectErrorStream(true).redirectOutput(out.toFile))
+      start(argv, at, added)(_.redirectErrorStream(true).redirectOutput(out.toFile))
         .flatMap(process => attempt(process.getOutputStream.close()).map(_ => process))
     }
 

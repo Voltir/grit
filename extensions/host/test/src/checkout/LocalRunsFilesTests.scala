@@ -8,7 +8,8 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.host.{Argv, Clipped, RelPath, RunStatus}
+import grit.core.host.{Admissions, Argv, Clipped, RelPath, RunStatus}
+import grit.core.place.Place
 
 import utest.*
 
@@ -28,7 +29,15 @@ object LocalRunsFilesTests extends TestSuite {
 
   /** Runs over `root`, with the system's clock and random ids. */
   def over(root: Path): LocalRuns^ =
-    new LocalRuns(root, sys.env, Redaction.of(Map.empty), Clock.system(), Fresh.random())
+    new LocalRuns(
+      root,
+      sys.env,
+      Redaction.of(Map.empty),
+      Clock.system(),
+      Fresh.random(),
+      Admissions.unbounded,
+      Place.Everywhere
+    )
 
   /** Every path under `dir`, relative to it, sorted. */
   private def listed(dir: Path): Vector[String] = {

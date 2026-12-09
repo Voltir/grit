@@ -6,7 +6,8 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.host.{Argv, Clipped, RunStatus}
+import grit.core.host.{Admissions, Argv, Clipped, RunStatus}
+import grit.core.place.Place
 
 import utest.*
 
@@ -41,7 +42,15 @@ object LocalRunsOutsideTests extends TestSuite {
             "SSH_AUTH_SOCK" -> "/tmp/agent.sock"
           )
           val runs =
-            new LocalRuns(root, parent, Redaction.of(Map.empty), Clock.system(), Fresh.random())
+            new LocalRuns(
+              root,
+              parent,
+              Redaction.of(Map.empty),
+              Clock.system(),
+              Fresh.random(),
+              Admissions.unbounded,
+              Place.Everywhere
+            )
           val program =
             Argv.of(script(outside).toString).getOrElse(throw new IllegalArgumentException("show"))
           val got = runs.start(program, 10.seconds, 5.seconds).map {

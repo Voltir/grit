@@ -3,6 +3,7 @@ package grit.app.main
 import java.nio.file.{Files, Path}
 
 import grit.core.clock.{Clock, Fresh}
+import grit.core.host.Admissions
 import grit.core.id.{ToolCallId, TurnRef}
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.place.{Namespace, Place, Repository}
@@ -195,7 +196,9 @@ object RepositoryLiveTests extends TestSuite {
                 Map.empty,
                 Redaction.of(Map.empty),
                 Clock.system(),
-                Fresh.random()
+                Fresh.random(),
+                Admissions.unbounded,
+                Place.Everywhere
               )
               val verdict =
                 try Work.checked(checks, right(WentOn.Command.of("grep -q changed README.md")))

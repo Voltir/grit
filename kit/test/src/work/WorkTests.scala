@@ -8,7 +8,16 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
-import grit.core.host.{Argv, Branch, HostError, MachineName, Processes, RelPath, RemoteRepository}
+import grit.core.host.{
+  Admissions,
+  Argv,
+  Branch,
+  HostError,
+  MachineName,
+  Processes,
+  RelPath,
+  RemoteRepository
+}
 import grit.core.id.{ConversationId, EntryId, EntrySeq, SourceId, ToolCallId, TurnSeq, WorkflowId}
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message}
@@ -32,7 +41,15 @@ object WorkTests extends TestSuite {
 
   /** Runs over `root`, as `grit work` checks its task: the system's clock and random ids. */
   private def over(root: Path): LocalRuns^ =
-    new LocalRuns(root, sys.env, Redaction.of(Map.empty), Clock.system(), Fresh.random())
+    new LocalRuns(
+      root,
+      sys.env,
+      Redaction.of(Map.empty),
+      Clock.system(),
+      Fresh.random(),
+      Admissions.unbounded,
+      Place.Everywhere
+    )
 
   /** `dir` and everything under it, deleted. */
   private def removed(dir: Path): Unit = {

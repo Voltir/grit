@@ -19,7 +19,9 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   - `LocalShell` — running a command in a checkout with `sh -c`, through `LocalProcesses`.
   - `LocalRuns` — commands that outlive the call starting them, through `LocalProcesses`'
     start, each output a file under the checkout's `.grit/runs`; its first start sweeps what a
-    process that ended left there (ADR 0055).
+    process that ended left there (ADR 0055). Each first waits for room for its request, held
+    in the `Admissions` it is given until it ends.
+  - `LocalResourceRequests` — a checkout's checked-in `.grit/requests`.
   - `LocalHanding` — starting a program handed a secret, as a file only this user reads,
     through `LocalProcesses`' start.
   - `Redaction` — the deployment's secrets, replaced by core's `RedactionMark` in what

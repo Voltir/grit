@@ -7,7 +7,7 @@ import scala.collection.mutable
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
-import grit.core.host.{Argv, Processes, RelPath, RemoteRepository}
+import grit.core.host.{Admissions, Argv, Processes, RelPath, RemoteRepository}
 import grit.core.place.{Directory, Namespace, Place}
 import grit.core.recipe.TurnRecipe
 import grit.core.secret.{Secret, Variable as SecretVariable}
@@ -81,7 +81,15 @@ object WorkLiveTests extends TestSuite {
     * programs it reads `root`'s diff with.
     */
   private def checking[A](root: Path)(body: (LocalRuns^, Processes^) => A): A = {
-    val runs = new LocalRuns(root, sys.env, Redaction.of(Map.empty), Clock.system(), Fresh.random())
+    val runs = new LocalRuns(
+      root,
+      sys.env,
+      Redaction.of(Map.empty),
+      Clock.system(),
+      Fresh.random(),
+      Admissions.unbounded,
+      Place.Everywhere
+    )
     try body(runs, new LocalProcesses(root, sys.env, Redaction.of(Map.empty)))
     finally runs.close()
   }

@@ -8,8 +8,8 @@ import grit.core.agent.BranchState
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{BranchRequest, Route, ToolRequest}
-import grit.core.host.{AbsPath, Allowlisted, Argv, HostError, RepositoryInstructions}
-import grit.core.place.{Directory, Repository, WorkName}
+import grit.core.host.{AbsPath, Admissions, Allowlisted, Argv, HostError, RepositoryInstructions}
+import grit.core.place.{Directory, Place, Repository, WorkName}
 import grit.core.store.{Acceptance, WentOn}
 import grit.core.tool.{Outcome, SetRefusal, ToolSet}
 import grit.core.visibility.{Classification, Clearances}
@@ -268,7 +268,15 @@ final class LocalTools(
   private def runsAt(root: Path): LocalRuns^ = synchronized {
     if (runs.containsKey(root)) runs.get(root)
     else {
-      val made: LocalRuns^ = new LocalRuns(root, sys.env, redaction, clock, fresh)
+      val made: LocalRuns^ = new LocalRuns(
+        root,
+        sys.env,
+        redaction,
+        clock,
+        fresh,
+        Admissions.unbounded,
+        Place.Everywhere
+      )
       val _ = runs.put(root, made)
       made
     }
