@@ -77,8 +77,8 @@ object LocalEdge {
     * its working copy, offering its branch as `pushing` does when given, with what they show
     * cleared by `redaction`, each allowlisted `run` judged by a machine guard asking `guarding`
     * under `clearances`, and a shell read of `sources`' files answering after the line naming what reads them,
-    * each commit compiled first with `compile` when given, each allowlisted command waiting for
-    * its room in `admissions` ([[LocalTools]]),
+    * each commit compiled first with `compile` when given, each allowlisted command waiting to be
+    * admitted in `admissions` ([[LocalTools]]),
     * and the instruction files around the directory as this machine reads them; the tools closed
     * once `use` returns or
     * throws, which ends any command they left running. Why not, before `use` runs: a tool
@@ -156,7 +156,7 @@ object LocalEdge {
     * working copy of the run each request is routed to (a spawned child's, by its name) on
     * the clone's `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
     * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
-    * allowlisted command waiting for its room in `admissions`, each
+    * allowlisted command waiting to be admitted in `admissions`, each
     * shell read of its sources answering after the line naming the clone's `sources` when it
     * declares them, the repository's instruction file read again every `every`, as [[over]]'s is;
     * it offers no pull request. What a run leaves uncommitted is committed to its branch once its

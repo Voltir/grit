@@ -41,7 +41,7 @@ enum SecretsRefusal {
   * pair the deployment's policy assigns reached by one of them, Jev's settings (`None`
   * unless the deployment places messages with Jev), and the directory the file area keeps its
   * bytes in (`GRIT_FILES_DIR`; `None`: one of the machine's temporary directory, by the
-  * database, [[grit.kit.run.Launch.area]]), and the directory this machine keeps its room in
+  * database, [[grit.kit.run.Launch.area]]), and the directory this machine keeps its admissions in
   * (`GRIT_ADMISSIONS`, else `$XDG_STATE_HOME/grit/admissions`, else
   * `$HOME/.local/state/grit/admissions`; `None` when none of them is set).
   */

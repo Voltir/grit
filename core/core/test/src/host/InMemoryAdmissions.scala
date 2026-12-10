@@ -60,7 +60,7 @@ final class InMemoryAdmissions(allocatable: Allocatable) extends Admissions {
             }
           })
         else if (interrupted)
-          Left(NotAdmitted.Unavailable("interrupted while waiting for room"))
+          Left(NotAdmitted.Unavailable("interrupted while waiting to be admitted"))
         else {
           val waited = (System.nanoTime() - started).nanos
           Left(NotAdmitted.NoRoom(request, waited, now.totals))

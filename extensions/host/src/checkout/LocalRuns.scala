@@ -36,7 +36,7 @@ import grit.host.checkout.Checkout.attempt
   * this is closed. Its first start in the checkout kills, with what it started, each run a
   * process that ended without [[close]] left going, and removes its files.
   *
-  * Each command first waits at most [[Admissions.Within]] for room for its request
+  * Each command first waits at most [[Admissions.Within]] to be admitted for its request
   * ([[LocalResourceRequests.at]]), as `CapacityHolder.of(<argv, redacted>, at)`, and holds it until it
   * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`, cores rounded up.
   */
@@ -127,9 +127,9 @@ final class LocalRuns private[checkout] (
   }
 
   /** `argv` kept under a fresh id: started at once, its watcher started, with no `request`;
-    * else waiting for room on a thread of its own, which starts it once admitted. `Busy` when
-    * [[Runs.Most]] are going or waiting; `Unadmitted` when `request` never fits or the room
-    * cannot be read.
+    * else waiting to be admitted on a thread of its own, which starts it once admitted. `Busy` when
+    * [[Runs.Most]] are going or waiting; `Unadmitted` when `request` never fits or the
+    * admissions cannot be read.
     */
   private def begun(
       argv: Argv,
@@ -208,7 +208,7 @@ final class LocalRuns private[checkout] (
     started.foreach(watched(entry, _))
   }
 
-  /** `entry`, still waiting, refused room as `why`. */
+  /** `entry`, still waiting, refused admission as `why`. */
   private def refused(entry: Entry, why: NotAdmitted): Unit = synchronized {
     entry.stage.get match {
       case Stage.Waiting(_, _) => entry.stage.set(Stage.Refused(HostError.Unadmitted(why)))
@@ -386,7 +386,7 @@ object LocalRuns {
   ) {
     val stage = new AtomicReference[Stage](first)
 
-    /** The thread waiting for its room, when it has one. */
+    /** The thread waiting to be admitted, when it has one. */
     val admitting = new AtomicReference[Option[Thread]](None)
 
     /** Counted down once it has ended, been refused, or been dropped, its hold closed. */
@@ -395,7 +395,7 @@ object LocalRuns {
     val timedOut = new AtomicBoolean(false)
     val overflowed = new AtomicBoolean(false)
 
-    /** Whether it waits for room or its process runs: what counts towards [[Runs.Most]]. */
+    /** Whether it waits to be admitted or its process runs: what counts towards [[Runs.Most]]. */
     def live: Boolean = stage.get match {
       case Stage.Waiting(_, _) => true
       case Stage.Started(process, _) => process.isAlive
@@ -403,7 +403,7 @@ object LocalRuns {
     }
   }
 
-  /** Where a run is: waiting for room, started (when, by the runs' clock), refused before it
+  /** Where a run is: waiting to be admitted, started (when, by the runs' clock), refused before it
     * started, or dropped while it waited.
     */
   private enum Stage {

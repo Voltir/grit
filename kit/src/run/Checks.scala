@@ -17,8 +17,8 @@ object Checks {
     * `Failed` named `named`, keeping the end of its output ([[WentOn.failed]]); `Unrun` when it
     * cannot start, or as `runs` refuses it (its output past
     * [[grit.core.host.Workspace.MaxFileBytes]] among them), cut as [[Acceptance.unrun]] cuts it.
-    * `within` counts from the call, waiting for room included; `Unrun`, naming the request, when
-    * still waiting.
+    * `within` counts from the call, waiting to be admitted included; `Unrun`, naming the request,
+    * when still waiting.
     */
   def accepted(
       runs: Runs^,
@@ -39,8 +39,8 @@ object Checks {
   }
 
   /** The run `id` of `runs`, standing as `status`, waited for until it ends or `left` is none:
-    * its exit, `None` when it was killed or stopped, and its output; still waiting for room
-    * then, stopped, and `NoRoom`.
+    * its exit, `None` when it was killed or stopped, and its output; still waiting to be
+    * admitted then, stopped, and `NoRoom`.
     */
   @tailrec private def ended(
       runs: Runs^,

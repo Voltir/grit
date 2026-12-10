@@ -170,7 +170,7 @@ object ScriptedRuns {
       room: Option[Room] = None
   )
 
-  /** A command waiting for room for `request` beside `totals`, admitted `after` it is started
+  /** A command waiting to be admitted for `request` beside `totals`, admitted `after` it is started
     * (never, when `None`); one not admitted within [[Admissions.Within]] is `Unadmitted` and
     * forgotten.
     */

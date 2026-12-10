@@ -8,7 +8,7 @@
 #
 # The image is compose's tag, built from the Dockerfile compose builds, as TestPostgres does.
 # Without this script each `it` JVM starts its own container through Testcontainers.
-# Admitted to this machine's room first, as .grit/requests names it, by the client a serving grit
+# Admitted to this machine first, as .grit/requests names it, by the client a serving grit
 # writes (`grit machine admit`), unless something already admitted it (GRIT_ADMITTED); with no
 # client, or no grit answering, it runs unadmitted. `GRIT_ADMITTED=1 scripts/it …` runs it without
 # asking. Run as `sh scripts/it`, $0 has no slash, and is named from this directory.

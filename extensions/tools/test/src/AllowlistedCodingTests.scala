@@ -678,7 +678,7 @@ object AllowlistedCodingTests extends TestSuite {
     }
 
     test(
-      "a run waiting for room answers its id and what it waits for, naming no holder; tail sees it start"
+      "a run waiting to be admitted answers its id and what it waits for, naming no holder; tail sees it start"
     ) {
       val runs = Allowlisted.over(
         new Noting(
@@ -702,7 +702,7 @@ object AllowlistedCodingTests extends TestSuite {
           (
             false,
             Outcome.Done(
-              s"Not started yet, as `$id`. Waiting 30s for room for 4Gi 2 in `build`: 6Gi 3 of its " +
+              s"Not started yet, as `$id`. Waiting 30s for 4Gi 2 of `build`: 6Gi 3 of its " +
                 s"cap 8Gi 4 held, 6Gi 3 of the total 16Gi 8, 1 waiting.\n\nCall `tail` with id " +
                 s"`$id` to see how it stands, giving `wait` to wait for it, or `stop` to end it."
             )
@@ -1069,8 +1069,8 @@ object AllowlistedCodingTests extends TestSuite {
         (
           false,
           Outcome.Done(
-            "Total 16Gi 8: 3Gi 3 held, room for 13Gi 5.\n" +
-              "`build`, capped at 8Gi 4: 3Gi 3 held, room for 5Gi 1.\n" +
+            "Total 16Gi 8: 3Gi 3 held, 13Gi 5 free.\n" +
+              "`build`, capped at 8Gi 4: 3Gi 3 held, 5Gi 1 free.\n" +
               "Held:\n" +
               "- `build` 1Gi 1 for 0s, by `./mill __.compile`\n" +
               "- `build` 1Gi 1 for 0s, by another run\n" +
@@ -1090,7 +1090,7 @@ object AllowlistedCodingTests extends TestSuite {
       ) ==> Right(
         (
           false,
-          Outcome.Failed("Room on this machine could not be checked: no admissions directory")
+          Outcome.Failed("This machine's capacity could not be checked: no admissions directory")
         )
       )
     }
@@ -1717,7 +1717,7 @@ object AllowlistedCodingTests extends TestSuite {
             false,
             Outcome.Failed(
               "The commit was refused, and nothing was committed: `./mill __.compile` could not " +
-                "be checked. No room for 4Gi 2 in `build` within 2m5s: 6Gi 3 of its cap 8Gi 4 " +
+                "be checked. 4Gi 2 did not fit in `build` within 2m5s: 6Gi 3 of its cap 8Gi 4 " +
                 "held, 6Gi 3 of the total 16Gi 8, 1 waiting. Nothing started."
             )
           )

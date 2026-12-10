@@ -509,7 +509,7 @@ object grit extends Module {
         Task.dest / "Client.scala",
         "package grit.edge.machine\n\n" +
           "/** `grit machine admit` and `grit machine capacity`, the client a build started outside\n" +
-          "  * grit asks this machine's room through: a bash 5 script needing curl and jq, run from the\n" +
+          "  * grit asks to be admitted through: a bash 5 script needing curl and jq, run from the\n" +
           "  * admissions directory, beside its `token` and `listening` entries.\n  */\n" +
           "object Client {\n\n  /** core/edge/shell/grit.sh's text. */\n" +
           s"  val script: String = ${ujson.write(ujson.Str(text))}\n}\n"

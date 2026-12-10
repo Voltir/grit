@@ -820,8 +820,8 @@ private[grit] object Launch {
     */
   private def classifier(d: Deployment, s: Secrets): ClearedClassifier^ = jev(d, s, c => c)
 
-  /** `use` given this machine's room ([[LocalAdmissions.open]]) in `s.admissions`, its holders
-    * named to `s`'s database, closed once `use` returns or throws. `Capacities` when no
+  /** `use` given this machine's admissions ([[LocalAdmissions.open]]) in `s.admissions`, its
+    * holders named to `s`'s database, closed once `use` returns or throws. `Capacities` when no
     * directory is named, or it cannot be opened.
     */
   private[grit] def admitting[A](s: Secrets)(
@@ -843,7 +843,7 @@ private[grit] object Launch {
         }
     }
 
-  /** [[admitting]], the room also served, while `use` runs, to builds started outside grit: a
+  /** [[admitting]], the capacity also admitted, while `use` runs, to builds started outside grit: a
     * [[MachineListener]] on a loopback port as `machine`, its commands redacted by `env`'s
     * secrets, named in the directory with its token and client ([[LocalListening]]). A listener
     * that cannot be opened or named is warned of on `log` and `use` runs without it: an outside

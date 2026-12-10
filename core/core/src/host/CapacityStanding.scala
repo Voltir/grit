@@ -6,7 +6,7 @@ import scala.concurrent.duration.*
 
 import grit.core.place.Place
 
-/** Who holds or waits for room: a command a person would type, redacted by its maker, and the
+/** Who holds or waits for a capacity: a command a person would type, redacted by its maker, and the
   * place it runs at.
   */
 final case class CapacityHolder private (command: String, at: Place) extends caps.Pure
@@ -20,7 +20,7 @@ object CapacityHolder {
   def of(command: String, at: Place): CapacityHolder = new CapacityHolder(command.take(Most), at)
 }
 
-/** What a machine allows, what is held and what waits for room, in arrival order. Never shown
+/** What a machine allows, what is held and what waits, in arrival order. Never shown
   * itself: text is made only from a [[CapacityStanding.Seen]] or its
   * [[CapacityStanding.Totals]].
   */
@@ -67,7 +67,7 @@ object CapacityStanding {
     def written(now: Instant): String = {
       val totals = CapacityStanding(allocatable, held, waiting).totals
       val total = allocatable.total
-      def room(bound: Amount, within: Amount): Amount =
+      def free(bound: Amount, within: Amount): Amount =
         Amount.clamped(
           (bound.mebibytes - within.mebibytes).min(total.mebibytes - totals.all.mebibytes),
           (bound.millicores - within.millicores).min(total.millicores - totals.all.millicores)
@@ -76,7 +76,7 @@ object CapacityStanding {
         allocatable.caps.toVector.sortBy((c, _) => CapacityName.value(c)).map { (c, cap) =>
           val within = totals.held.getOrElse(c, Amount.Zero)
           s"`${CapacityName.value(c)}`, capped at ${Amount.written(cap)}: " +
-            s"${Amount.written(within)} held, room for ${Amount.written(room(cap, within))}."
+            s"${Amount.written(within)} held, ${Amount.written(free(cap, within))} free."
         }
       def line(hold: Hold): String = {
         val age = JDuration.between(hold.since, now).toSeconds.max(0).seconds
@@ -88,9 +88,9 @@ object CapacityStanding {
         if (holds.isEmpty) Vector.empty else title +: holds.map(line)
       (Vector(
         s"Total ${Amount.written(total)}: ${Amount.written(totals.all)} held, " +
-          s"room for ${Amount.written(room(total, totals.all))}."
+          s"${Amount.written(free(total, totals.all))} free."
       ) ++ capLines ++ section("Held:", held) ++
-        section("Waiting for room, in arrival order:", waiting)).mkString("\n")
+        section("Waiting, in arrival order:", waiting)).mkString("\n")
     }
   }
 
@@ -102,10 +102,11 @@ object CapacityStanding {
       waiting: Int
   ) extends caps.Pure {
 
-    /** That `request` has waited `waited` for room, and what is held of its capacity and in all.
+    /** That `request` has waited `waited` to be admitted, and what is held of its capacity and
+      * in all.
       */
     def waiting(request: ResourceRequest, waited: FiniteDuration): String =
-      s"Waiting ${age(waited)} for room for ${Amount.written(request.amount)} in " +
+      s"Waiting ${age(waited)} for ${Amount.written(request.amount)} of " +
         s"`${CapacityName.value(request.capacity)}`: ${beside(request)}."
 
     /** What is held of `request`'s capacity and in all, and how many wait. */
@@ -141,12 +142,12 @@ enum NotAdmitted extends caps.Pure {
         case Some(cap) => s"its cap is ${Amount.written(cap)}"
         case None => s"its total is ${Amount.written(allocatable.total)}"
       }
-      s"There is never room for ${Amount.written(request.amount)} in " +
+      s"${Amount.written(request.amount)} never fits in " +
         s"`${CapacityName.value(request.capacity)}` on this machine: $bound."
     case NoRoom(request, waited, totals) =>
-      s"No room for ${Amount.written(request.amount)} in " +
+      s"${Amount.written(request.amount)} did not fit in " +
         s"`${CapacityName.value(request.capacity)}` within ${CapacityStanding.age(waited)}: " +
         s"${totals.beside(request)}."
-    case Unavailable(why) => s"Room on this machine could not be checked: $why"
+    case Unavailable(why) => s"This machine's capacity could not be checked: $why"
   }
 }

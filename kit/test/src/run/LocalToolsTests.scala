@@ -1030,15 +1030,15 @@ object LocalToolsTests extends TestSuite {
         } ==> (
           Vector(true, true),
           Outcome.Done(
-            "Total 16Gi 8: 2Gi 2 held, room for 14Gi 6.\n" +
-              "`build`, capped at 8Gi 4: 2Gi 2 held, room for 6Gi 2.\n" +
+            "Total 16Gi 8: 2Gi 2 held, 14Gi 6 free.\n" +
+              "`build`, capped at 8Gi 4: 2Gi 2 held, 6Gi 2 free.\n" +
               "Held:\n" +
               "- `build` 1Gi 1 for 0s, by `./mill w1-build`\n" +
               "- `build` 1Gi 1 for 0s, by another run"
           ),
           Outcome.Done(
-            "Total 16Gi 8: 2Gi 2 held, room for 14Gi 6.\n" +
-              "`build`, capped at 8Gi 4: 2Gi 2 held, room for 6Gi 2.\n" +
+            "Total 16Gi 8: 2Gi 2 held, 14Gi 6 free.\n" +
+              "`build`, capped at 8Gi 4: 2Gi 2 held, 6Gi 2 free.\n" +
               "Held:\n" +
               "- `build` 1Gi 1 for 0s, by another run\n" +
               "- `build` 1Gi 1 for 0s, by `./mill w2-build`"

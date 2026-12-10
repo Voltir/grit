@@ -7,7 +7,7 @@ import scala.concurrent.duration.*
 import grit.core.host.{Amount, CapacityHolder, CapacityName, ResourceRequest}
 import grit.core.place.Place
 
-/** A process of its own holding room until it is killed: `<dir> <scope> <capacity> <memory>
+/** A process of its own holding a request until it is killed: `<dir> <scope> <capacity> <memory>
   * <cpu> <place> <command>`. It prints `held` once admitted, or why not, and exits 1 then.
   */
 object HoldFor {

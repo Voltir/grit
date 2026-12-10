@@ -157,7 +157,7 @@ final class LocalAdmissions private (
                 } catch {
                   case _: InterruptedException =>
                     Thread.currentThread().interrupt()
-                    Some(Waited.Failed("interrupted while waiting for room"))
+                    Some(Waited.Failed("interrupted while waiting to be admitted"))
                 }
           }
     }

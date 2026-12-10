@@ -99,7 +99,7 @@ abstract class AdmissionsContract extends TestSuite {
       val _ = closed(first)
       (waiting, got.get, later) ==> (
         1,
-        Some((Left(NotAdmitted.Unavailable("interrupted while waiting for room")), true)),
+        Some((Left(NotAdmitted.Unavailable("interrupted while waiting to be admitted")), true)),
         Right(())
       )
     }

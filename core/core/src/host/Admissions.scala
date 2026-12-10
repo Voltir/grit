@@ -2,14 +2,14 @@ package grit.core.host
 
 import scala.concurrent.duration.*
 
-/** Room held in a machine's capacities, until it is closed or its process ends. */
+/** A share of a machine's capacities, held until it is closed or its process ends. */
 trait Admission extends caps.SharedCapability {
 
-  /** Frees its room; closing again does nothing. */
+  /** Frees what it holds; closing again does nothing. */
   def close(): Unit
 }
 
-/** Room in a machine's capacities, shared by every process on it that opens the same place. */
+/** A machine's capacities, shared by every process on it that opens the same place. */
 trait Admissions extends caps.SharedCapability {
 
   /** `request` held for `holder` once it fits beside what is held ([[Allocatable.fits]]),
@@ -22,8 +22,8 @@ trait Admissions extends caps.SharedCapability {
       within: FiniteDuration
   ): Either[NotAdmitted, Admission^]
 
-  /** `body` of `request`'s room, admitted as [[admit]] admits it and closed when `body` returns
-    * or throws.
+  /** `body`, run while `request` is held, admitted as [[admit]] admits it and closed when `body`
+    * returns or throws.
     */
   final def admitted[A](request: ResourceRequest, holder: CapacityHolder, within: FiniteDuration)(
       body: Admission^ => A
@@ -52,6 +52,6 @@ object Admissions {
         within: FiniteDuration
     ): Either[NotAdmitted, Admission^] = Right(new Admission { def close(): Unit = () })
 
-    def standing: Either[String, CapacityStanding] = Left("room on this machine is not bounded")
+    def standing: Either[String, CapacityStanding] = Left("this machine's capacity is not bounded")
   }
 }

@@ -47,7 +47,7 @@ object ServedDeployment {
       .fold(r => sys.error(r.message), identity)
 
   /** The environment naming `config`'s database, as a serving process reads it, and a fresh
-    * directory of its own for the machine's room, so no test opens the user's or another's.
+    * directory of its own for the machine's admissions, so no test opens the user's or another's.
     */
   def env(config: DbConfig): Map[String, String] =
     Map(

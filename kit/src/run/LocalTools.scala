@@ -36,8 +36,8 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * `clearances`, and a shell
   * read of `sources`' files answering after the line naming what reads them, as
   * [[Coding.allowlisted]] says (`None`: no line), each commit checked, and when `compile` is
-  * given, compiled first, as it says. Each allowlisted command first waits for its room in
-  * `admissions`, as [[LocalRuns]] says, and `machine_capacity` reads that room as the request's
+  * given, compiled first, as it says. Each allowlisted command first waits to be admitted in
+  * `admissions`, as [[LocalRuns]] says, and `machine_capacity` reads that capacity as the request's
   * place sees it: its directory's, or its run's. A command
   * sees the process's own environment, not `.env`'s; what a tool shows is cleared by
   * `redaction`, the deployment's one. A command an allowlisted `run` left going is one of its

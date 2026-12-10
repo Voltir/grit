@@ -85,7 +85,7 @@
 #
 # --timeout DUR bounds each tier's Mill call (a timeout(1) duration; default 20m). On expiry
 # the tier's Mill daemon is shut down, which stops the test JVMs it forked.
-# Admitted to this machine's room first, as .grit/requests names it, by the client a serving grit
+# Admitted to this machine first, as .grit/requests names it, by the client a serving grit
 # writes (`grit machine admit`), unless something already admitted it (GRIT_ADMITTED); with no
 # client, or no grit answering, it runs unadmitted. `GRIT_ADMITTED=1 scripts/check …` runs it without
 # asking. Run as `sh scripts/check`, $0 has no slash, and is named from this directory.

@@ -199,7 +199,7 @@ object ClientTests extends TestSuite {
         l.close()
         val done = bash(m, Mill)
         (done.exit, done.out, done.err) ==>
-          (0, Vector("ran 1 "), "grit: no grit serves this machine's room; running unadmitted\n")
+          (0, Vector("ran 1 "), "grit: no grit admits builds on this machine; running unadmitted\n")
       }
     }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# grit's machine client: this machine's room, asked of the grit processes serving it. It lives in
-# the admissions directory, beside `token` and `listening/`, whose entries each hold a listener's
-# `host:port`; grit rewrites it each time it starts serving.
+# grit's machine client: this machine's capacity, admitted by the grit processes serving it. It
+# lives in the admissions directory, beside `token` and `listening/`, whose entries each hold a
+# listener's `host:port`; grit rewrites it each time it starts serving.
 #
 #   grit machine admit --as <name> -- <command> [<arg>…]
 #       runs <command> once it is admitted to its capacity, as `<name> <arg>…` matches a line of
-#       .grit/requests in the root of the git checkout holding <command> (else in its directory), holding the room until it ends, and exits with
+#       .grit/requests in the root of the git checkout holding <command> (else in its directory), holding its share until it ends, and exits with
 #       its status; 75 when it is refused. With no listener answering, or an answer it does not
 #       know, it says why and runs the command unadmitted. The command sees GRIT_ADMITTED=1, and
 #       when admitted GRIT_ADMITTED_CPUS, its cores rounded up. A launcher calls this only when
@@ -54,14 +54,14 @@ addresses() {
 
 capacity() {
   local address
-  [ -r "$here/token" ] || { say "no grit serves this machine's room"; exit 1; }
+  [ -r "$here/token" ] || { say "no grit admits builds on this machine"; exit 1; }
   while read -r address; do
     if curl -sf --connect-timeout 2 --config <(config) "http://$address/command/machine_capacity"; then
       echo
       exit 0
     fi
   done < <(addresses)
-  say "no grit serves this machine's room"
+  say "no grit admits builds on this machine"
   exit 1
 }
 
@@ -78,7 +78,7 @@ admit() {
   if root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
     dir=$root
   fi
-  [ -r "$here/token" ] || unadmitted "no grit serves this machine's room" "$@"
+  [ -r "$here/token" ] || unadmitted "no grit admits builds on this machine" "$@"
   local body
   # The words NUL-separated on stdin, so none is read as one of jq's options.
   body=$(printf '%s\0' "$name" "${@:2}" |
@@ -172,7 +172,7 @@ admit() {
       unadmitted "the listener at $address answered nothing (curl $ended)" "$@"
     fi
   done
-  unadmitted "no grit serves this machine's room" "$@"
+  unadmitted "no grit admits builds on this machine" "$@"
 }
 
 case "${1-} ${2-}" in

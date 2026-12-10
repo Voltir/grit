@@ -30,7 +30,7 @@
 # GRIT_ADMITTED_CPUS=N passes --jobs N: an admitted build is held to the cores it was admitted
 # with, and the variable is set by what admits it. Unset or empty, Mill picks its own job count.
 # Any other value than a whole number of at least 1 exits 2, starting nothing.
-# Admitted to this machine's room first, as .grit/requests names it, by the client a serving grit
+# Admitted to this machine first, as .grit/requests names it, by the client a serving grit
 # writes (`grit machine admit`), unless something already admitted it (GRIT_ADMITTED); with no
 # client, or no grit answering, it runs unadmitted. `GRIT_ADMITTED=1 ./mill …` runs it without
 # asking. Run as `sh ./mill`, $0 has no slash, and is named from this directory.

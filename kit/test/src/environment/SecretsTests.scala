@@ -89,7 +89,7 @@ object SecretsTests extends TestSuite {
     }
 
     test(
-      "the machine's room is in GRIT_ADMISSIONS, else XDG_STATE_HOME's grit/admissions, else HOME's .local/state/grit/admissions; none named, none; a relative one refused"
+      "the machine's admissions are in GRIT_ADMISSIONS, else XDG_STATE_HOME's grit/admissions, else HOME's .local/state/grit/admissions; none named, none; a relative one refused"
     ) {
       val d = Deployments.accepted()
       (

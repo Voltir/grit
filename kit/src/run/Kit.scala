@@ -88,7 +88,7 @@ enum KitFailure {
   /** A machine's executor would not open ([[Kit.serveMachine]]). */
   case Refused(why: ExecutorRefused)
 
-  /** This machine's room could not be opened ([[Launch.admitting]]): `why`. */
+  /** This machine's admissions could not be opened ([[Launch.admitting]]): `why`. */
   case Capacities(why: String)
 
   def message: String = this match {
@@ -101,7 +101,7 @@ enum KitFailure {
       s"the deployment hosts no repository on the machine ${MachineName.value(machine)}, " +
         "or it is the engine's own: nothing would run there"
     case Refused(why) => why.message
-    case Capacities(why) => s"this machine's room could not be opened: $why"
+    case Capacities(why) => s"this machine's admissions could not be opened: $why"
   }
 }
 
@@ -146,7 +146,7 @@ object Kit {
     * workflows runs ([[opened]]). Each finished turn is logged in one line at INFO under [[TurnLog]].
     * Each time the engine opens, the live workflows on a turns queue no declared machine has
     * are logged at WARN ([[Engine.stranded]]).
-    * This machine's room is served to builds started outside grit while it runs
+    * This machine's capacity is admitted to builds started outside grit while it runs
     * ([[Launch.serving]]).
     * When `deployment` declares a review, heard messages are picked for it every
     * [[PickEvery]]; a round the database fails is logged as a warning and run again next time.
@@ -169,7 +169,7 @@ object Kit {
   /** Runs `deployment`'s workflows for `machine` on the database `env` names, blocking until
     * the process is stopped: its [[Executor]], each repository it hosts on `machine` served by
     * an edge of its own, then all its workflow bodies launched, unswept ([[opened]]); no other
-    * edge, sweep or delivery; this machine's room served to builds started outside grit as
+    * edge, sweep or delivery; this machine's capacity admitted to builds started outside grit as
     * [[serve]] serves it. Stopped by its lock's loss or a new engine start, it closes and
     * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
     * anything runs: [[KitFailure.NothingHosted]] when the deployment hosts nothing on

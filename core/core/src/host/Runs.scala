@@ -39,7 +39,7 @@ final case class RunOutput(text: String, file: RelPath) extends caps.Pure
 /** How a run stands. */
 enum RunStatus {
 
-  /** Not yet started: waited `waited` for room for `request`. */
+  /** Not yet started: waited `waited` to be admitted for `request`. */
   case Waiting(request: ResourceRequest, waited: FiniteDuration, totals: CapacityStanding.Totals)
 
   /** Still running after `elapsed`; it is killed at `timeout`. */
@@ -64,7 +64,7 @@ trait Runs extends caps.SharedCapability {
   /** `argv` started with nothing on its input, and killed with everything it started at
     * `timeout` or [[Runs.Longest]], the less, or once its output passes
     * [[Workspace.MaxFileBytes]]; its id and how it stands once it ends or `wait` passes,
-    * whichever is first; `Waiting` while waiting for room. `Left`: `Busy` when [[Runs.Most]]
+    * whichever is first; `Waiting` while waiting to be admitted. `Left`: `Busy` when [[Runs.Most]]
     * are going or waiting, and nothing starts; `Unadmitted` when it never fits or admissions
     * can't be read; `TooLarge` when its output passed the most, and it is forgotten; `Failed`
     * when it cannot start.
@@ -78,7 +78,7 @@ trait Runs extends caps.SharedCapability {
   /** The command `id` runs and how it stands, once it ends or `wait` passes, whichever is first.
     * `Left`: `Gone` when no run `id` is kept; `TooLarge` when its output passed
     * [[Workspace.MaxFileBytes]], and it is forgotten; `Unadmitted`, and forgotten, past its
-    * bound for room; `Failed` when its output cannot be read.
+    * bound for admission; `Failed` when its output cannot be read.
     */
   def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)]
 

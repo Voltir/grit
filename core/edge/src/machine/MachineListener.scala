@@ -22,16 +22,16 @@ import grit.core.host.{
 import grit.core.place.Directory
 import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Response, Status, Verb}
 
-/** The machine's room served to builds started outside grit, over loopback HTTP, every request
-  * bearing `Authorization: Bearer <token>` (401 otherwise):
+/** The machine's capacity admitted to builds started outside grit, over loopback HTTP, every
+  * request bearing `Authorization: Bearer <token>` (401 otherwise):
   *
   *   - `POST /command/machine_admit`, a body `{"v": 1, "dir": "<absolute checkout root>",
   *     "argv": ["<program>", "<arg>", …]}` (400 for any other `v` or shape), held open and
   *     answered a line at a time: `unrequested` when no line of `dir`'s requests begins `argv`;
-  *     `unavailable <why>` when they do not read, or room cannot be checked; `refused <why>`
+  *     `unavailable <why>` when they or the capacity cannot be read; `refused <why>`
   *     when it is never or not in time admitted to its capacity; else `waiting <totals>` each
   *     [[Beat]] while it waits, then `admitted <cores, rounded up>`, then `beat` each [[Beat]].
-  *     Its room is held, for `argv` redacted by `redact` at `dir` on `machine`, until a line
+  *     Its share is held, for `argv` redacted by `redact` at `dir` on `machine`, until a line
   *     cannot be sent (the client has gone) or the listener closes.
   *   - `GET /command/machine_capacity`: the standing, naming this deployment's holders, every
   *     other as "another run"; 503 with why when it cannot be read.
@@ -66,7 +66,7 @@ object MachineListener {
       beat: FiniteDuration
   ): Either[EdgeRefusal, Listener^{admissions, requestsAt, redact, clock, log}] =
     if (!at.loopback)
-      Left(EdgeRefusal.Refused(s"${at.shown} is not loopback: this machine's room is its own"))
+      Left(EdgeRefusal.Refused(s"${at.shown} is not loopback: this machine's capacity is its own"))
     else
       Listener.open(
         at,
@@ -98,7 +98,7 @@ object MachineListener {
         log
       )
 
-  /** What a `machine_admit` body asks: the checkout, the command, and who holds its room. */
+  /** What a `machine_admit` body asks: the checkout, the command, and who holds its share. */
   private final case class Asked(dir: AbsPath, argv: Argv, holder: CapacityHolder)
 
   private def asked(
@@ -131,7 +131,7 @@ object MachineListener {
       CapacityHolder.of(redact(argv.written), MachineName.place(machine, directory))
     )
 
-  /** `asked` answered on `lines`, its room held while they can be sent. */
+  /** `asked` answered on `lines`, its share held while they can be sent. */
   private def admitting(
       asked: Asked,
       admissions: Admissions^,
@@ -176,7 +176,7 @@ object MachineListener {
         going = !entered.await(beat.toMillis, TimeUnit.MILLISECONDS) && sending.synchronized {
           !in.get && {
             val text = admissions.standing.fold(
-              why => s"for room, which could not be read: $why",
+              why => s"to be admitted; the capacity could not be read: $why",
               _.totals.waiting(request, (clock.millis() - started).millis)
             )
             // A send that throws counts as a client gone, so the asking thread still stops.

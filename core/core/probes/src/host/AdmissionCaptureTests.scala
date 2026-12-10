@@ -4,7 +4,7 @@ import grit.core.durable.Probes
 
 import utest.*
 
-/** What the compiler rejects about room in a machine's capacities: an [[Admission]] kept past
+/** What the compiler rejects about holding a machine's capacities: an [[Admission]] kept past
   * the body of [[Admissions.admitted]] that lent it, or held by a pure value, and [[Admissions]]
   * reached from a pure closure or a flow's step body. Pinned by compiling probe sources against
   * core, as `ProcessesCaptureTests` does.

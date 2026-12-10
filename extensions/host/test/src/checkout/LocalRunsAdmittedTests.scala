@@ -53,7 +53,7 @@ object LocalRunsAdmittedTests extends TestSuite {
     )
   }
 
-  /** The room `request` takes, held by the test itself. */
+  /** `request` held by the test itself. */
   private def holding(admissions: Admissions^): Admission^ =
     admissions.admit(request, CapacityHolder.of("the test", here), 1.second) match {
       case Right(hold) => hold
@@ -69,7 +69,7 @@ object LocalRunsAdmittedTests extends TestSuite {
   }
 
   val tests = Tests {
-    test("over its room it waits with an id, and starts when the hold before it ends") {
+    test("past what is free it waits with an id, and starts when the hold before it ends") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
         val runs = over(root, admissions, 5.seconds)

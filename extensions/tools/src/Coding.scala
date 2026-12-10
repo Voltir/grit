@@ -139,7 +139,7 @@ object Coding {
     * commands starting each only when the one before it exited 0, every one of them checked
     * against `runs`' allowlist before any starts, `wait` the whole call's, each command waited on
     * for what `clock` reads is left of it; `tail` and `stop` reaching only what `runs` started;
-    * and `machine_capacity` answering how the machine's room stands as commands at `runsAt` see
+    * and `machine_capacity` answering how the machine's capacity stands as commands at `runsAt` see
     * it ([[grit.core.host.CapacityStanding.seenFrom]]). `Left` names a tool that cannot be offered with the
     * others.
     */
@@ -747,7 +747,7 @@ object Coding {
                     s"${CommitCheck.timedOut(c, limit)} " +
                       RunAnswer.of("Its output until then", output, failed = true, share)
                   )
-                // Past its wait still waiting for room: stopped, as a run still going is, so the
+                // Past its wait, still not admitted: stopped, as a run still going is, so the
                 // whole call stays within its bound.
                 case RunStatus.Waiting(request, waited, totals) =>
                   val _ = runs.stop(s.id)
