@@ -18,14 +18,14 @@ trait Admissions extends caps.SharedCapability {
     */
   def admit(
       request: ResourceRequest,
-      holder: Holder,
+      holder: CapacityHolder,
       within: FiniteDuration
   ): Either[NotAdmitted, Admission^]
 
   /** `body` of `request`'s room, admitted as [[admit]] admits it and closed when `body` returns
     * or throws.
     */
-  final def admitted[A](request: ResourceRequest, holder: Holder, within: FiniteDuration)(
+  final def admitted[A](request: ResourceRequest, holder: CapacityHolder, within: FiniteDuration)(
       body: Admission^ => A
   ): Either[NotAdmitted, A] =
     admit(request, holder, within) match {
@@ -48,7 +48,7 @@ object Admissions {
   def unbounded: Admissions^ = new Admissions {
     def admit(
         request: ResourceRequest,
-        holder: Holder,
+        holder: CapacityHolder,
         within: FiniteDuration
     ): Either[NotAdmitted, Admission^] = Right(new Admission { def close(): Unit = () })
 

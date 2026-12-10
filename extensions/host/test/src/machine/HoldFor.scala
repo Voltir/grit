@@ -4,7 +4,7 @@ import java.nio.file.Path
 
 import scala.concurrent.duration.*
 
-import grit.core.host.{Amount, CapacityName, Holder, ResourceRequest}
+import grit.core.host.{Amount, CapacityHolder, CapacityName, ResourceRequest}
 import grit.core.place.Place
 
 /** A process of its own holding room until it is killed: `<dir> <scope> <capacity> <memory>
@@ -18,7 +18,7 @@ object HoldFor {
         name <- CapacityName.of(capacity)
         amount <- Amount.of(memory, cpu)
         at <- Place.read(place)
-      } yield (ResourceRequest(name, amount), Holder.of(command, at))
+      } yield (ResourceRequest(name, amount), CapacityHolder.of(command, at))
       val got = (request, LocalAdmissions.open(Path.of(dir), scope)) match {
         case (Right((asked, holder)), Right(admissions)) =>
           admissions

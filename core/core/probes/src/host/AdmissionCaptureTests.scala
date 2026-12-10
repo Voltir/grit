@@ -20,7 +20,7 @@ object AdmissionCaptureTests extends TestSuite {
       |val n: StepName[Any] = StepName("n")
       |""".stripMargin
 
-  private val params = "(admissions: Admissions, request: ResourceRequest, holder: Holder)"
+  private val params = "(admissions: Admissions, request: ResourceRequest, holder: CapacityHolder)"
 
   private def admitted(body: String): String =
     s"admissions.admitted(request, holder, 1.second)($body)"

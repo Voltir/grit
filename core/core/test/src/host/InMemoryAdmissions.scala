@@ -17,7 +17,7 @@ final class InMemoryAdmissions(allocatable: Allocatable) extends Admissions {
 
   def admit(
       request: ResourceRequest,
-      holder: Holder,
+      holder: CapacityHolder,
       within: FiniteDuration
   ): Either[NotAdmitted, Admission^] =
     if (allocatable.neverFits(request)) Left(NotAdmitted.NeverFits(request, allocatable))

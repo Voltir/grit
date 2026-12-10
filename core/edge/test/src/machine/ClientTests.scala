@@ -15,9 +15,9 @@ import grit.core.host.{
   Allocatable,
   Amount,
   Argv,
+  CapacityHolder,
   CapacityName,
   CapacityStanding,
-  Holder,
   HostError,
   InMemoryAdmissions,
   MachineName,
@@ -165,7 +165,11 @@ object ClientTests extends TestSuite {
 
   /** Admissions refusing every request as unavailable, for `why`. */
   private def unavailable(why: String): Admissions = new Admissions {
-    def admit(r: ResourceRequest, h: Holder, w: FiniteDuration): Either[NotAdmitted, Admission^] =
+    def admit(
+        r: ResourceRequest,
+        h: CapacityHolder,
+        w: FiniteDuration
+    ): Either[NotAdmitted, Admission^] =
       Left(NotAdmitted.Unavailable(why))
     def standing: Either[String, CapacityStanding] = Left(why)
   }

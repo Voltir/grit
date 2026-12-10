@@ -23,9 +23,9 @@ object CapacityStandingTests extends TestSuite {
 
   private val here = place("fs:/work/a")
 
-  private val compile = Holder.of("./mill __.compile", here)
-  private val below = Holder.of("scripts/check", place("fs:/work/a/b"))
-  private val elsewhere = Holder.of("./mill __.test", place("fs:/work/c"))
+  private val compile = CapacityHolder.of("./mill __.compile", here)
+  private val below = CapacityHolder.of("scripts/check", place("fs:/work/a/b"))
+  private val elsewhere = CapacityHolder.of("./mill __.test", place("fs:/work/c"))
 
   private val standing = CapacityStanding(
     Proven.right(

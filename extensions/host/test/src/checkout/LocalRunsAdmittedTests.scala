@@ -55,7 +55,7 @@ object LocalRunsAdmittedTests extends TestSuite {
 
   /** The room `request` takes, held by the test itself. */
   private def holding(admissions: Admissions^): Admission^ =
-    admissions.admit(request, Holder.of("the test", here), 1.second) match {
+    admissions.admit(request, CapacityHolder.of("the test", here), 1.second) match {
       case Right(hold) => hold
       case Left(why) => throw new java.lang.AssertionError(why.message)
     }

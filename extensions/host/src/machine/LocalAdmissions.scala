@@ -56,7 +56,7 @@ final class LocalAdmissions private (
 
   def admit(
       request: ResourceRequest,
-      holder: Holder,
+      holder: CapacityHolder,
       within: FiniteDuration
   ): Either[NotAdmitted, Admission^] =
     if (allocatable.neverFits(request)) Left(NotAdmitted.NeverFits(request, allocatable))
@@ -97,35 +97,36 @@ final class LocalAdmissions private (
     }
 
   /** A waiter's file for `request`, made and locked under the directory's lock: its name. */
-  private def entered(request: ResourceRequest, holder: Holder): String = locked { entries =>
-    val arrival = entries.map(_._2.arrival).maxOption.fold(0L)(_ + 1)
-    val name = f"w-$arrival%019d-${LocalTree.ownPrefix}${made.getAndIncrement()}"
-    val channel = FileChannel.open(
-      dir.resolve(name),
-      StandardOpenOption.CREATE_NEW,
-      StandardOpenOption.WRITE
-    )
-    try {
-      val _ = channel.lock()
-      val since = Instant.now() // clock-check: a hold's start, shown as its age
-      val text = Vector(
-        scope,
-        since.toEpochMilli.toString,
-        CapacityName.value(request.capacity),
-        Amount.written(request.amount),
-        holder.at.written,
-        holder.command.replace('\n', ' ')
-      ).mkString("", "\n", "\n")
-      val _ = channel.write(ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)))
-      val hold = CapacityStanding.Hold(Some(holder), request, since)
-      own.set(own.get + (name -> Own(Entry(arrival, held = false, hold), channel)))
-      name
-    } catch {
-      case e: (IOException | UncheckedIOException | OverlappingFileLockException) =>
-        channel.close()
-        val _ = Files.deleteIfExists(dir.resolve(name))
-        throw e
-    }
+  private def entered(request: ResourceRequest, holder: CapacityHolder): String = locked {
+    entries =>
+      val arrival = entries.map(_._2.arrival).maxOption.fold(0L)(_ + 1)
+      val name = f"w-$arrival%019d-${LocalTree.ownPrefix}${made.getAndIncrement()}"
+      val channel = FileChannel.open(
+        dir.resolve(name),
+        StandardOpenOption.CREATE_NEW,
+        StandardOpenOption.WRITE
+      )
+      try {
+        val _ = channel.lock()
+        val since = Instant.now() // clock-check: a hold's start, shown as its age
+        val text = Vector(
+          scope,
+          since.toEpochMilli.toString,
+          CapacityName.value(request.capacity),
+          Amount.written(request.amount),
+          holder.at.written,
+          holder.command.replace('\n', ' ')
+        ).mkString("", "\n", "\n")
+        val _ = channel.write(ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)))
+        val hold = CapacityStanding.Hold(Some(holder), request, since)
+        own.set(own.get + (name -> Own(Entry(arrival, held = false, hold), channel)))
+        name
+      } catch {
+        case e: (IOException | UncheckedIOException | OverlappingFileLockException) =>
+          channel.close()
+          val _ = Files.deleteIfExists(dir.resolve(name))
+          throw e
+      }
   }
 
   /** `waiter` waited on until it is first and fits, `within` of `started` passes, or a check
@@ -253,7 +254,7 @@ final class LocalAdmissions private (
             Option
               .when(theirs == scope)(())
               .flatMap(_ => Place.read(place).toOption)
-              .map(Holder.of(command, _)),
+              .map(CapacityHolder.of(command, _)),
             ResourceRequest(c, a),
             at
           )

@@ -13,7 +13,7 @@ import grit.core.host.{
   AbsPath,
   Admissions,
   Argv,
-  Holder,
+  CapacityHolder,
   MachineName,
   NotAdmitted,
   ResourceRequest,
@@ -99,7 +99,7 @@ object MachineListener {
       )
 
   /** What a `machine_admit` body asks: the checkout, the command, and who holds its room. */
-  private final case class Asked(dir: AbsPath, argv: Argv, holder: Holder)
+  private final case class Asked(dir: AbsPath, argv: Argv, holder: CapacityHolder)
 
   private def asked(
       body: String,
@@ -125,7 +125,11 @@ object MachineListener {
         case program :: args => Argv.of(program, args*)
         case Nil => Left("`argv` is empty")
       }
-    } yield Asked(dir, argv, Holder.of(redact(argv.written), MachineName.place(machine, directory)))
+    } yield Asked(
+      dir,
+      argv,
+      CapacityHolder.of(redact(argv.written), MachineName.place(machine, directory))
+    )
 
   /** `asked` answered on `lines`, its room held while they can be sent. */
   private def admitting(
@@ -153,7 +157,7 @@ object MachineListener {
     */
   private def held(
       request: ResourceRequest,
-      holder: Holder,
+      holder: CapacityHolder,
       admissions: Admissions^,
       clock: Clock^,
       beat: FiniteDuration,

@@ -26,7 +26,7 @@ abstract class AdmissionsContract extends TestSuite {
   /** 4Gi and 4 cores in all, with no capacity declared. */
   private val machine: Allocatable = Proven.right(Allocatable.of(amount("4Gi", "4"), Map.empty))
 
-  private val holder = Holder.of("./mill __.compile", Place.Everywhere)
+  private val holder = CapacityHolder.of("./mill __.compile", Place.Everywhere)
 
   /** A wait a request that cannot fit gives up after. */
   private val brief = 150.millis

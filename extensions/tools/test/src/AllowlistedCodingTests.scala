@@ -120,7 +120,7 @@ object AllowlistedCodingTests extends TestSuite {
     allocatable <- Allocatable.of(total, Map(build -> cap))
     elsewhere <- Directory.of("/elsewhere")
   } yield {
-    val other = Holder.of("./mill other-secret", Place.of(elsewhere))
+    val other = CapacityHolder.of("./mill other-secret", Place.of(elsewhere))
     CapacityStanding(
       allocatable,
       Vector(CapacityStanding.Hold(Some(other), ResourceRequest(build, held), Instant.EPOCH)),
@@ -320,7 +320,7 @@ object AllowlistedCodingTests extends TestSuite {
   private object Unreadable extends Admissions {
     def admit(
         request: ResourceRequest,
-        holder: Holder,
+        holder: CapacityHolder,
         within: FiniteDuration
     ): Either[NotAdmitted, Admission^] = Left(NotAdmitted.Unavailable("no admissions directory"))
     def standing: Either[String, CapacityStanding] = Left("no admissions directory")
@@ -1054,9 +1054,9 @@ object AllowlistedCodingTests extends TestSuite {
       val admissions = new InMemoryAdmissions(allocatable)
       assert(
         Vector(
-          Holder.of("./mill __.compile", runA),
-          Holder.of("./mill sibling-secret", runOf("b")),
-          Holder.of("scripts/check elsewhere-secret", elsewhere)
+          CapacityHolder.of("./mill __.compile", runA),
+          CapacityHolder.of("./mill sibling-secret", runOf("b")),
+          CapacityHolder.of("scripts/check elsewhere-secret", elsewhere)
         ).forall(h => admissions.admit(one, h, 1.second).isRight)
       )
       settle(

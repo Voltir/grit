@@ -9,15 +9,15 @@ import grit.core.place.Place
 /** Who holds or waits for room: a command a person would type, redacted by its maker, and the
   * place it runs at.
   */
-final case class Holder private (command: String, at: Place) extends caps.Pure
+final case class CapacityHolder private (command: String, at: Place) extends caps.Pure
 
-object Holder {
+object CapacityHolder {
 
   /** 200. */
   val Most: Int = 200
 
   /** `command` cut to [[Most]] characters; its maker redacts it first. */
-  def of(command: String, at: Place): Holder = new Holder(command.take(Most), at)
+  def of(command: String, at: Place): CapacityHolder = new CapacityHolder(command.take(Most), at)
 }
 
 /** What a machine allows, what is held and what waits for room, in arrival order. Never shown
@@ -52,7 +52,7 @@ final case class CapacityStanding(
 object CapacityStanding {
 
   /** `request` held or waited for by `holder` since `since`; `None` when it may not be named. */
-  final case class Hold(holder: Option[Holder], request: ResourceRequest, since: Instant)
+  final case class Hold(holder: Option[CapacityHolder], request: ResourceRequest, since: Instant)
       extends caps.Pure
 
   final case class Seen private[CapacityStanding] (

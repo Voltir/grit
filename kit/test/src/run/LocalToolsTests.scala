@@ -14,8 +14,8 @@ import grit.core.host.{
   Allowlist,
   Amount,
   Argv,
+  CapacityHolder,
   CapacityName,
-  Holder,
   HostError,
   InMemoryAdmissions,
   ResourceRequest,
@@ -637,7 +637,11 @@ object LocalToolsTests extends TestSuite {
         Offered.Allowlisted(right(Allowlist.of(Vector(listed), 5.seconds, Vector(listed))))
       val elsewhere = Place.of(right(Directory.of("/elsewhere")))
       val hold =
-        admissions.admit(ResourceRequest(build, amount), Holder.of("x", elsewhere), 1.second)
+        admissions.admit(
+          ResourceRequest(build, amount),
+          CapacityHolder.of("x", elsewhere),
+          1.second
+        )
       admitting(offered, None, admissions) { tools =>
         val started =
           call(tools, root, "run", ujson.Obj("program" -> "./build", "wait" -> 0), Some(_))
@@ -1007,7 +1011,11 @@ object LocalToolsTests extends TestSuite {
                       val held = Vector(w1 -> "./mill w1-build", w2 -> "./mill w2-build").map {
                         (w, command) =>
                           admissions
-                            .admit(each, Holder.of(command, GitFixture.repository.run(w)), 1.second)
+                            .admit(
+                              each,
+                              CapacityHolder.of(command, GitFixture.repository.run(w)),
+                              1.second
+                            )
                             .isRight
                       }
                       (held, capacity(tools, w1), capacity(tools, w2))

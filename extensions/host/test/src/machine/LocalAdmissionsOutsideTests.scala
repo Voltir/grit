@@ -7,7 +7,14 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
-import grit.core.host.{Allocatable, Amount, CapacityName, Holder, NotAdmitted, ResourceRequest}
+import grit.core.host.{
+  Allocatable,
+  Amount,
+  CapacityHolder,
+  CapacityName,
+  NotAdmitted,
+  ResourceRequest
+}
 import grit.core.place.Place
 import grit.host.checkout.LocalMemory
 import grit.std.either.Proven
@@ -79,11 +86,13 @@ object LocalAdmissionsOutsideTests extends TestSuite {
       try {
         heldElsewhere(dir, scope) { child =>
           val counted = admissions.standing.map(_.held.map(h => (h.holder, h.request)))
-          val refused = admissions.admitted(build("2Gi"), Holder.of("b", here), 100.millis)(_ => ())
+          val refused =
+            admissions.admitted(build("2Gi"), CapacityHolder.of("b", here), 100.millis)(_ => ())
           val _ = child.destroyForcibly().waitFor()
-          val freed = admissions.admitted(build("2Gi"), Holder.of("b", here), 100.millis)(_ => ())
+          val freed =
+            admissions.admitted(build("2Gi"), CapacityHolder.of("b", here), 100.millis)(_ => ())
           (counted, refused.isLeft, freed) ==> (
-            Right(Vector((Some(Holder.of("./mill __.compile", here)), build("3Gi")))),
+            Right(Vector((Some(CapacityHolder.of("./mill __.compile", here)), build("3Gi")))),
             true,
             Right(())
           )
@@ -106,7 +115,9 @@ object LocalAdmissionsOutsideTests extends TestSuite {
       try {
         val file = dir.resolve("h-0000000000000000000-1-1-0")
         child("grit.host.machine.LockFor", Vector(file.toString, "garbage\n")) { _ =>
-          admissions.admitted(build("1Gi"), Holder.of("b", here), 100.millis)(_ => ()) match {
+          admissions.admitted(build("1Gi"), CapacityHolder.of("b", here), 100.millis)(_ =>
+            ()
+          ) match {
             case Left(NotAdmitted.Unavailable(why)) => assert(why.contains(file.toString))
             case other => other ==> Left("Unavailable")
           }
@@ -151,7 +162,7 @@ object LocalAdmissionsOutsideTests extends TestSuite {
       val _ = Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"))
       val admissions = opened(dir, scope)
       try {
-        admissions.admitted(build("1Gi"), Holder.of("b", here), 100.millis)(_ => ()) match {
+        admissions.admitted(build("1Gi"), CapacityHolder.of("b", here), 100.millis)(_ => ()) match {
           case Left(NotAdmitted.Unavailable(why)) => assert(why.contains(s"`$dir`"))
           case other => other ==> Left("Unavailable")
         }

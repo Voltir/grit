@@ -15,8 +15,8 @@ import grit.core.clock.{Clock, Fresh}
 import grit.core.host.{
   Admissions,
   Argv,
+  CapacityHolder,
   CapacityStanding,
-  Holder,
   HostError,
   NotAdmitted,
   RelPath,
@@ -37,7 +37,7 @@ import grit.host.checkout.Checkout.attempt
   * process that ended without [[close]] left going, and removes its files.
   *
   * Each command first waits at most [[Admissions.Within]] for room for its request
-  * ([[LocalResourceRequests.at]]), as `Holder.of(<argv, redacted>, at)`, and holds it until it
+  * ([[LocalResourceRequests.at]]), as `CapacityHolder.of(<argv, redacted>, at)`, and holds it until it
   * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`, cores rounded up.
   */
 final class LocalRuns private[checkout] (
@@ -162,7 +162,7 @@ final class LocalRuns private[checkout] (
                 }
               case Some((r, totals)) =>
                 attempt(Files.writeString(out, "")).map { _ =>
-                  val holder = Holder.of(redaction(argv.written), at)
+                  val holder = CapacityHolder.of(redaction(argv.written), at)
                   val cpus = (r.amount.millicores + 999) / 1000
                   val added = Admitted + ("GRIT_ADMITTED_CPUS" -> cpus.toString)
                   val entry =

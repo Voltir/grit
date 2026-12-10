@@ -15,9 +15,9 @@ import grit.core.host.{
   Admissions,
   Allocatable,
   Amount,
+  CapacityHolder,
   CapacityName,
   CapacityStanding,
-  Holder,
   InMemoryAdmissions,
   MachineName,
   NotAdmitted,
@@ -264,7 +264,7 @@ object MachineListenerTests extends TestSuite {
 
     test("capacity names this deployment's holders, and another scope's as another run") {
       val now = Instant.now()
-      val ours = Holder.of(
+      val ours = CapacityHolder.of(
         "./mill compile",
         MachineName.place(MachineName.Local, got(Directory.of(Checkout)))
       )
@@ -280,7 +280,7 @@ object MachineListenerTests extends TestSuite {
       val a = new Admissions {
         def admit(
             r: ResourceRequest,
-            h: Holder,
+            h: CapacityHolder,
             w: FiniteDuration
         ): Either[NotAdmitted, Admission^] =
           Left(NotAdmitted.Unavailable("not asked"))
