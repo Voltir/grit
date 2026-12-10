@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 import grit.core.host.Argv
 import grit.core.place.{Namespace, Place, Repository}
 import grit.core.secret.Variable
-import grit.kit.deployment.{Offered, RepositoryClone}
+import grit.kit.deployment.{Offered, PullRequests, RepositoryClone}
 
 import utest.*
 
@@ -58,7 +58,14 @@ object ClonesTests extends TestSuite {
         None,
         None
       )
-      made.map(_.map(c => c.repository.name -> c.remote.map(r => (r.named, r.place, r.token)))) ==>
+      made.map(
+        _.map(c =>
+          c.repository.name -> (c.pullRequests match {
+            case PullRequests.FromWorkCommand(r) => Some((r.named, r.place, r.token))
+            case _ => None
+          })
+        )
+      ) ==>
         Right(
           Vector(
             "app" -> Some(

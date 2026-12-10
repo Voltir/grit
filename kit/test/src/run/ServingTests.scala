@@ -1,6 +1,6 @@
 package grit.kit.run
 
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import grit.core.admin.InMemoryAdministration
 import grit.core.clock.{Clock, SetClock}
@@ -17,13 +17,24 @@ import grit.core.edge.{
   ServedEdge,
   Variable
 }
+import grit.core.agent.{SubagentFixtures, Subagents}
+import grit.core.edge.{Desk, DeskError, Desks, ToolRequest}
 import grit.core.files.NoIntake
-import grit.core.host.{Admissions, MachineName}
-import grit.core.id.EdgeName
+import grit.core.host.{Admissions, MachineName, RemoteRepository}
+import grit.core.id.{CallSlot, EdgeName, PrincipalId}
 import grit.core.inbox.InMemoryInbox
+import grit.core.place.{Namespace, Place}
+import grit.core.prompt.Fragment
 import grit.core.review.InMemoryReviews
+import grit.core.secret.Secret
 import grit.core.spend.Budget
-import grit.core.store.{InMemoryVoucher, StoreError, TestJot}
+import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot}
+import grit.core.tool.{Outcome, ToolSet}
+import grit.core.visibility.Integrity
+import grit.host.git.GitFixture
+import grit.kit.deployment.{Deployments, PullRequests, RepositoryClone}
+import grit.kit.environment.Secrets
+import grit.tools.Versioning
 
 import utest.*
 
@@ -36,7 +47,10 @@ object ServingTests extends TestSuite {
   private def stopped(): Clock^ = new SetClock(java.time.Instant.EPOCH)
 
   // Fresh for each use: a suite object cannot hold a capability as a field.
-  private def stores: EdgeStores^ = {
+  private def stores: EdgeStores^ = advertisingTo(new InMemoryEdges)
+
+  /** [[stores]] registering their places through `desks`. */
+  private def advertisingTo(consume desks: Desks^): EdgeStores^ = {
     val inbox = InMemoryInbox.fresh(Budget(java.time.ZoneOffset.UTC, None))
     EdgeStores(
       inbox,
@@ -50,7 +64,7 @@ object ServingTests extends TestSuite {
       new InMemoryOrigins(inbox.conversations),
       (new InMemoryDocuments).reviews.of,
       TestJot(),
-      new InMemoryEdges,
+      desks,
       new Attesting(InMemoryVoucher.none(), TestJot(), _ => ()),
       new NoIntake
     )
@@ -95,6 +109,85 @@ object ServingTests extends TestSuite {
   }
 
   private def log() = new java.util.concurrent.ConcurrentLinkedQueue[String]()
+
+  private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
+
+  /** `repo`'s origin as a remote repository, its token in [[TokenVar]]. */
+  private def remoteOf(repo: GitFixture.Repo^): RemoteRepository.Declared = {
+    val origin = repo.origin.toString
+    new RemoteRepository.Declared(
+      "acme/app",
+      Place.under(Namespace.Service, Vector("github", "acme", "app")),
+      grit.core.secret.Variable(TokenVar)
+    ) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
+        Right(new GitFixture.FakeRemoteRepository(origin))
+    }
+  }
+
+  /** The edge serving `repo`'s clone, for a coding type over it, its runs pushing as
+    * `pullRequests` says.
+    */
+  private def servedEdge(repo: GitFixture.Repo^, pullRequests: PullRequests): ServedEdge^ = {
+    val coding = SubagentFixtures.coding.copy(repository = GitFixture.repository)
+    val subagents = SubagentFixtures.ok(
+      Subagents.of(
+        Vector(
+          SubagentFixtures.ok(
+            SubagentFixtures.subagent(SubagentFixtures.coder, coding, Integrity.Member)
+          )
+        )
+      )
+    )
+    val clone = RepositoryClone(
+      GitFixture.repository,
+      repo.source,
+      repo.root,
+      None,
+      pullRequests = pullRequests
+    )
+    val deployment = Deployments
+      .of(subagents = subagents, repositories = Vector(clone))
+      .fold(r => sys.error(r.message), identity)
+    val secrets = Secrets
+      .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+      .fold(r => sys.error(r.toString), identity)
+    deployment.hosted.toList match {
+      case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
+      case other => sys.error(s"hosted: $other")
+    }
+  }
+
+  /** `edges`' desks, the tools each place was last advertised with kept in `seen`. */
+  private final class Advertising(
+      edges: InMemoryEdges,
+      seen: java.util.concurrent.ConcurrentHashMap[Place, ToolSet]
+  ) extends Desks {
+    def register(principal: PrincipalId, places: Set[Place]): Either[DeskError, Desk^] =
+      edges.register(principal, places) match {
+        case Left(e) => Left(e)
+        case Right(desk) =>
+          Right(new Desk {
+            def registration = desk.registration
+            def await(within: FiniteDuration): Boolean = desk.await(within)
+            def open(): Either[DeskError, Vector[ToolRequest]] = desk.open()
+            def claim(request: ToolRequest): Either[DeskError, Boolean] = desk.claim(request)
+            def origin(request: ToolRequest): Either[DeskError, Option[Origin]] =
+              desk.origin(request)
+            def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] =
+              desk.answer(slot, outcome)
+            def orphans(): Either[DeskError, Vector[ToolRequest]] = desk.orphans()
+            def advertise(
+                place: Place,
+                tools: ToolSet,
+                instructions: Vector[Fragment]
+            ): Either[DeskError, Unit] = {
+              val _ = seen.put(place, tools)
+              desk.advertise(place, tools, instructions)
+            }
+          })
+      }
+  }
 
   import scala.jdk.CollectionConverters.*
 
@@ -351,6 +444,51 @@ object ServingTests extends TestSuite {
         answered,
         java.nio.file.Files.isExecutable(dir.resolve("grit"))
       ) ==> (Right(Vector(("HTTP/1.1 200 OK", true))), true)
+    }
+
+    test(
+      "a served clone whose every run pushes offers offer_pull_request at its place; one whose grit work alone pushes does not"
+    ) {
+      GitFixture.inRepository { repo =>
+        def offered(pullRequests: PullRequests): Option[Boolean] = {
+          val seen = new java.util.concurrent.ConcurrentHashMap[Place, ToolSet]()
+          servedEdge(repo, pullRequests).open(
+            advertisingTo(new Advertising(new InMemoryEdges, seen)),
+            Map(TokenVar -> "t0ken"),
+            Clock.system(),
+            _ => ()
+          ) match {
+            case Left(r) => sys.error(r.message)
+            case Right(opened) =>
+              opened.close()
+              Option(seen.get(GitFixture.repository.place))
+                .map(_.named(Versioning.Name).isDefined)
+          }
+        }
+        (
+          offered(PullRequests.FromEveryRun(remoteOf(repo))),
+          offered(PullRequests.FromWorkCommand(remoteOf(repo)))
+        ) ==> (Some(true), Some(false))
+      }
+    }
+
+    test(
+      "a served clone whose every run pushes is refused at open while its remote's token is unset, naming it"
+    ) {
+      GitFixture.inRepository { repo =>
+        servedEdge(repo, PullRequests.FromEveryRun(remoteOf(repo)))
+          .open(stores, Map.empty, Clock.system(), _ => ()) match {
+          case Left(refused) => Some(refused)
+          case Right(opened) =>
+            opened.close()
+            None
+        }
+      } ==> Some(
+        EdgeRefusal.Failed(
+          "the clone of grit: its served runs push to acme/app, and its token, " +
+            "GRIT_REMOTE_REPOSITORY_TOKEN is not set"
+        )
+      )
     }
   }
 }

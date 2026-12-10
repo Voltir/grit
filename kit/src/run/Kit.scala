@@ -141,7 +141,8 @@ object Kit {
     * turns), holding the process open [[ClosedWithin]] for them. Refused before the engine
     * opens when a secret or an edge's variable is missing; an edge refusing to open closes
     * those already opened. Each repository it hosts on the engine's machine
-    * ([[Deployment.hostedOn]]) is served at its place by an edge of its own, a coding child's run in its own working copy, pushing nothing. Once the engine opens, and before any edge does, what the deployment's
+    * ([[Deployment.hostedOn]]) is served at its place by an edge of its own, a coding child's run in its own working copy, pushing as its clone's pull requests say
+    * ([[grit.kit.deployment.PullRequests]]). Once the engine opens, and before any edge does, what the deployment's
     * identities no longer trust is ended ([[Engine.untrust]]); its edges open before any of its
     * workflows runs ([[opened]]). Each finished turn is logged in one line at INFO under [[TurnLog]].
     * Each time the engine opens, the live workflows on a turns queue no declared machine has
@@ -180,7 +181,9 @@ object Kit {
       machine: MachineName,
       env: Map[String, String]
   ): Either[KitFailure, Unit] =
-    // A hosted repository's edge needs no variable of its own.
+    // A hosted repository's edge declares no variable: the token its served runs push with is
+    // read at its open, which refuses it unset, since `needs` names an edge's own variables
+    // and the token is its clone's.
     hosting(deployment, machine)
       .flatMap(_ => preflight(deployment, env, Nil))
       .flatMap(secrets =>

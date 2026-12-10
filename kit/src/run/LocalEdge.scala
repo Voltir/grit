@@ -158,12 +158,16 @@ object LocalEdge {
     * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
     * allowlisted command waiting to be admitted in `admissions`, each
     * shell read of its sources answering after the line naming the clone's `sources` when it
-    * declares them, the repository's instruction file read again every `every`, as [[over]]'s is;
-    * it offers no pull request. What a run leaves uncommitted is committed to its branch once its
-    * copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its copies' sweeps remove,
-    * and any advert that later fails, is logged under `grit.serve`. Refused at open when the
-    * clone is no directory, or its place cannot be registered or first advertised. Closing it
-    * stops its server, its adverts, and every command its tools left running.
+    * declares them, the repository's instruction file read again every `every`, as [[over]]'s is,
+    * and `offer_pull_request` when every run in the clone pushes
+    * ([[grit.kit.deployment.PullRequests.FromEveryRun]]), opened at open with the token its
+    * environment file holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to
+    * its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its
+    * copies' sweeps remove, and any advert that later fails, is logged under `grit.serve`.
+    * Refused at open when the clone is no directory, its served runs' token is refused as
+    * [[grit.core.secret.Secret.read]] refuses it, or its place cannot be registered or first
+    * advertised. Closing it stops its server, its adverts, and every command its tools left
+    * running.
     */
   private[run] def served(
       hosted: Deployment.Hosted,
@@ -192,56 +196,75 @@ object LocalEdge {
         else {
           val logged = org.slf4j.LoggerFactory.getLogger("grit.serve")
           val redaction = Redaction.of(env)
-          val tools = new LocalTools(
-            Offered.Allowlisted(hosted.allowlist),
-            redaction,
-            clock,
-            Fresh.random(),
-            Some(
-              copies(
-                cloned,
-                redaction,
-                clock,
-                None,
-                line => logged.info(line),
-                WorkingCopies.Leftovers.Committed
-              )
-            ),
-            Launch.guarding(deployment, secrets),
-            deployment.visibility.clearances,
-            cloned.sources,
-            cloned.compile,
-            admissions,
-            None
-          )
-          val opened = tools.hostedInRepository match {
-            case Left(twice) => Left(EdgeRefusal.Failed(twice.refusing("the coding tools")))
-            case Right(set) =>
-              serve(
-                stores.desks,
-                PrincipalId.Grit,
-                None,
-                Some((cloned.repository, set)),
-                new LocalInstructions(),
-                tools,
-                every,
-                log,
-                line => logged.info(line)
-              )
+          def pushedBy(
+              pushing: Option[Pushing^],
+              branches: Option[Branches^]
+          ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
+            val tools = new LocalTools(
+              Offered.Allowlisted(hosted.allowlist),
+              redaction,
+              clock,
+              Fresh.random(),
+              Some(
+                copies(
+                  cloned,
+                  redaction,
+                  clock,
+                  branches,
+                  line => logged.info(line),
+                  WorkingCopies.Leftovers.Committed
+                )
+              ),
+              Launch.guarding(deployment, secrets),
+              deployment.visibility.clearances,
+              cloned.sources,
+              cloned.compile,
+              admissions,
+              pushing
+            )
+            val opened = tools.hostedInRepository match {
+              case Left(twice) => Left(EdgeRefusal.Failed(twice.refusing("the coding tools")))
+              case Right(set) =>
+                serve(
+                  stores.desks,
+                  PrincipalId.Grit,
+                  None,
+                  Some((cloned.repository, set)),
+                  new LocalInstructions(),
+                  tools,
+                  every,
+                  log,
+                  line => logged.info(line)
+                )
+            }
+            opened match {
+              case Left(refused) =>
+                tools.close()
+                Left(refused)
+              case Right(serving) =>
+                log(s"${cloned.repository.place.written}: serving its runs in ${cloned.copies}")
+                Right(new ServedEdge.Open {
+                  def deliver(): Either[StoreError, Int] = Right(0)
+                  def close(): Unit = {
+                    serving.close()
+                    tools.close()
+                  }
+                })
+            }
           }
-          opened match {
-            case Left(refused) =>
-              tools.close()
-              Left(refused)
-            case Right(serving) =>
-              log(s"${cloned.repository.place.written}: serving its runs in ${cloned.copies}")
-              Right(new ServedEdge.Open {
-                def deliver(): Either[StoreError, Int] = Right(0)
-                def close(): Unit = {
-                  serving.close()
-                  tools.close()
-                }
-              })
+          cloned.pullRequests.forServed match {
+            case None => pushedBy(None, None)
+            case Some(remote) =>
+              Pushing.declared(cloned, remote, env, redaction, clock) match {
+                case Left(why) =>
+                  Left(
+                    EdgeRefusal.Failed(
+                      s"the clone of ${cloned.repository.name}: its served runs push to " +
+                        s"${remote.named}, and $why"
+                    )
+                  )
+                case Right(pushing) => pushedBy(Some(pushing), Some(pushing.branches))
+              }
           }
         }
     }

@@ -14,7 +14,15 @@ import grit.core.recipe.TurnRecipe
 import grit.core.speech.Speaking
 import grit.core.visibility.{Cap, Cleared, Compartments, Integrity, Party}
 import grit.formats.choice.Defaults
-import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer, RepositoryClone}
+import grit.kit.deployment.{
+  Assembly,
+  Deployment,
+  Offer,
+  Offered,
+  Placer,
+  PullRequests,
+  RepositoryClone
+}
 import grit.mcp.github.GitHubRepository
 import grit.models.{JevConfig, OpenRouterConfig, Seed}
 import grit.slack.edge.SlackAccounts
@@ -98,12 +106,12 @@ private[main] object Deploying {
                   s"${RepositoriesEnv.RepositoriesVar} names $at as a clone, which is no " +
                     "directory here"
                 )
-                remote <- named.get(repository) match {
-                  case None => Right(None)
+                pullRequests <- named.get(repository) match {
+                  case None => Right(PullRequests.Off)
                   case Some(full) =>
                     GitHubRepository
                       .declared(full, grit.core.secret.Variable(RepositoriesEnv.RemoteTokenVar))
-                      .map(Some(_))
+                      .map(PullRequests.FromWorkCommand(_))
                       .left
                       .map(why => s"${RepositoriesEnv.RemoteRepositoriesVar}: $why")
                 }
@@ -114,7 +122,7 @@ private[main] object Deploying {
                 compile,
                 sources,
                 None,
-                remote
+                pullRequests
               )
           }
         } yield made

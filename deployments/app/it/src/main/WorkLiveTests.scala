@@ -16,7 +16,7 @@ import grit.core.visibility.Subject
 import grit.dbos.sql.{DbConfig, TestPostgres}
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
 import grit.host.git.{GitFixture, WorkingCopies}
-import grit.kit.deployment.{Deployment, Offered, RepositoryClone}
+import grit.kit.deployment.{Deployment, Offered, PullRequests, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.Rehearsed
 import grit.kit.run.{Kit, Pushing}
@@ -598,7 +598,7 @@ object WorkLiveTests extends TestSuite {
             repo.source,
             repo.root,
             None,
-            remote = Some(declared)
+            pullRequests = PullRequests.FromWorkCommand(declared)
           )
         )
       )

@@ -55,9 +55,10 @@ object Pushing {
 
   /** How `clone`'s runs push to `remote` and offer its pull requests, opened with the token
     * `env` holds for it (the environment file of the process the runs are served in), git run
-    * in the process's own environment, what it shows cleared by `redaction`. Why not: the token
-    * as [[Secret.read]] refuses it, or as the remote's maker and [[of]] refuse; nothing asks the
-    * remote whether it accepts the token until a run pushes.
+    * in the process's own environment, what it shows cleared by `redaction`. Why not, in words
+    * that follow the remote's name: its token as [[Secret.read]] refuses it ("its token, …"), or
+    * as the remote's maker and [[of]] refuse; nothing asks the remote whether it accepts the
+    * token until a run pushes.
     */
   def declared(
       clone: RepositoryClone,
@@ -67,13 +68,13 @@ object Pushing {
       clock: Clock^
   ): Either[String, Pushing^] =
     Secret.read(env, remote.token) match {
-      case Left(refused) => Left(s"${remote.named}: its token, ${refused.message}")
+      case Left(refused) => Left(s"its token, ${refused.message}")
       case Right(secret) =>
         remote.open(secret, clock) match {
-          case Left(why) => Left(s"${remote.named}: $why")
+          case Left(why) => Left(why)
           case Right(repository) =>
             PushTarget.of(repository) match {
-              case Left(why) => Left(s"${remote.named}: $why")
+              case Left(why) => Left(why)
               case Right(target) =>
                 of(
                   clone.at,
@@ -84,7 +85,7 @@ object Pushing {
                   redaction,
                   remote.place,
                   remote.named
-                ).left.map(why => s"${remote.named}: $why")
+                )
             }
         }
     }

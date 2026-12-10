@@ -843,7 +843,8 @@ object Deployment {
   }
 
   /** A repository a coding subagent works in, its clone on the machine `on`, and the allowlist
-    * its tools run under: served by that machine's process alone, pushing nothing.
+    * its tools run under: served by that machine's process alone, the token its runs push with,
+    * when they do, read from that process's environment file.
     */
   final case class Hosted private[deployment] (
       cloned: RepositoryClone,

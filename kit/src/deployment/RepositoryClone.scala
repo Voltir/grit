@@ -2,7 +2,7 @@ package grit.kit.deployment
 
 import java.nio.file.Path
 
-import grit.core.host.{Argv, RemoteRepository, SetUp, Shutdown}
+import grit.core.host.{Argv, SetUp, Shutdown}
 import grit.core.place.{BranchPrefix, Repository}
 import grit.tools.SourceTools
 
@@ -19,9 +19,8 @@ import grit.tools.SourceTools
   * code with, named before a shell read of them answers; `None`: none. `shutdown`: what stops a
   * copy's builds' leftovers, run in the copy before grit removes or gives it up and once a turn's
   * `branch_state` has read it, only as a rule the allowlist hosting it clears, as it runs a script
-  * the copy's runs may edit; `None`: nothing. `remote`: where `work --in`'s runs push their
-  * branches and offer their pull requests; `None`: they push nothing. A served deployment's coding
-  * children push nothing either way. `setUp`: what readies each copy made
+  * the copy's runs may edit; `None`: nothing. `pullRequests`: which of its runs push and offer
+  * pull requests ([[PullRequests]]). `setUp`: what readies each copy made
   * ([[grit.core.host.SetUp]]), only as a rule the allowlist of a coding subagent working in the
   * repository clears, as it runs files a run may have written; `None`: nothing. `branchPrefix`:
   * what its runs' branches sit under ([[BranchPrefix]]). Changing it leaves branches under the
@@ -35,7 +34,7 @@ final case class RepositoryClone(
     compile: Option[Argv],
     sources: Option[SourceTools] = None,
     shutdown: Option[Shutdown] = None,
-    remote: Option[RemoteRepository.Declared] = None,
+    pullRequests: PullRequests = PullRequests.Off,
     setUp: Option[SetUp] = None,
     branchPrefix: BranchPrefix = BranchPrefix.Grit
 ) extends caps.Pure

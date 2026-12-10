@@ -27,7 +27,7 @@ import grit.core.store.{CheckoutState, Entry, Payload, TestWentOn, WentOn}
 import grit.core.visibility.Integrity
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
 import grit.host.git.GitFixture
-import grit.kit.deployment.{Deployment, Deployments, Offered, RepositoryClone}
+import grit.kit.deployment.{Deployment, Deployments, Offered, PullRequests, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearsed}
 import grit.kit.run.Pushing
@@ -775,7 +775,13 @@ object WorkTests extends TestSuite {
       at: Path,
       remote: Option[RemoteRepository.Declared]
   ): RepositoryClone =
-    RepositoryClone(repository, at, at.resolveSibling("copies"), None, remote = remote)
+    RepositoryClone(
+      repository,
+      at,
+      at.resolveSibling("copies"),
+      None,
+      pullRequests = remote.fold(PullRequests.Off)(PullRequests.FromWorkCommand(_))
+    )
 
   private def supplied(deployment: Deployment, env: Map[String, String]): Work.Under =
     Work.Under(

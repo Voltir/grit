@@ -429,7 +429,7 @@ object Work {
     * run after each that answers. The run goes on in `here`'s directory, or with `asked.in` as a
     * run of work in that repository's clone (from `under.deployment.repositories`), in its own
     * working copy, held while it runs and removed once its pull request is open or merged. Its
-    * branch is pushed and offered on the clone's `remote` when the clone declares one.
+    * branch is pushed and offered as the clone's pull requests say ([[grit.kit.deployment.PullRequests]]).
     * [[Stopped.Refused]]: the file unread or blank ([[text]]); dry while a model key is set
     * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, or its
     * remote's token unset or refused; a tool `here` offers that cannot be served; the database
@@ -502,7 +502,7 @@ object Work {
   /** `use` given where a run of `text` goes on, as `in` asks, and what that place adds to it: at
     * `here`'s directory in its session, with `here`'s compile and sources and `under.admit`; or as
     * the run `in` names (or [[WorkName.named]] names `text`'s) of its repository's clone, in its
-    * own working copy, pushed as the clone's `remote` says, with the clone's compile and sources,
+    * own working copy, pushed as its pull requests say, with the clone's compile and sources,
     * admitted only as `under.admit` and [[startedHere]] both allow. Why not, before `use` runs:
     * as [[run]] says of the repository.
     */
@@ -561,11 +561,11 @@ object Work {
                 )
               )
             }
-            clone.remote match {
+            clone.pullRequests.forWorkCommand match {
               case None => Right(pushedBy(None, None))
               case Some(remote) =>
                 Pushing.declared(clone, remote, under.env, under.redaction, clock) match {
-                  case Left(why) => Left(s"$asked: $why")
+                  case Left(why) => Left(s"$asked: ${remote.named}: $why")
                   case Right(pushing) => Right(pushedBy(Some(pushing), Some(pushing.branches)))
                 }
             }
