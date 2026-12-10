@@ -15,13 +15,12 @@ import grit.core.identity.Account
 import grit.core.inbox.{InboxError, TurnEnding}
 import grit.core.message.Message
 import grit.core.place.{Directory, Repository, WorkName}
-import grit.core.secret.Secret
 import grit.core.store.{Acceptance, CheckoutState, Entry, Origin, Payload, WentOn}
 import grit.core.visibility.Subject
 import grit.dbos.sql.DbConfig
 import grit.host.checkout.{LocalProcesses, LocalRuns, LocalShell, Redaction}
-import grit.host.git.{BranchDiff, Branches, PushTarget, WorkingCopies}
-import grit.kit.deployment.{Deployment, Offered, RepositoryClone}
+import grit.host.git.{BranchDiff, Branches, WorkingCopies}
+import grit.kit.deployment.{Deployment, Offered}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
 import grit.kit.run.{Checks, Kit, Launch, LocalEdge, Pushing}
@@ -548,7 +547,7 @@ object Work {
                 s"in a clone on the engine's machine, ${MachineName.value(machines.engine)}"
             )
           case Some(clone) =>
-            pushed(clone, under, clock) { (pushing, branches) =>
+            def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
               val copies: WorkingCopies^ =
                 LocalEdge.copies(clone, under.redaction, clock, branches, print)
               use(
@@ -561,45 +560,13 @@ object Work {
                   r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
                 )
               )
-            }.left.map(why => s"$asked: $why")
-        }
-    }
-
-  /** How `clone`'s runs are pushed and offered: on its `remote`, opened with the token read from
-    * `under.env`, git run in the process's own environment, as the copies' git is
-    * ([[LocalEdge.copies]]); `None` when it declares none. Why not: the token unset or refused,
-    * or as the remote's maker and [[Pushing.of]] refuse.
-    */
-  private def pushed[A](
-      clone: RepositoryClone,
-      under: Under,
-      clock: Clock^
-  )(use: (Option[Pushing^], Option[Branches^]) => A): Either[String, A] =
-    clone.remote match {
-      case None => Right(use(None, None))
-      case Some(remote) =>
-        Secret.read(under.env, remote.token) match {
-          case Left(refused) => Left(s"${remote.named}: its token, ${refused.message}")
-          case Right(secret) =>
-            remote.open(secret, clock) match {
-              case Left(why) => Left(s"${remote.named}: $why")
-              case Right(repository) =>
-                PushTarget.of(repository) match {
-                  case Left(why) => Left(s"${remote.named}: $why")
-                  case Right(target) =>
-                    Pushing.of(
-                      clone.at,
-                      clone.branchPrefix,
-                      target,
-                      secret,
-                      sys.env,
-                      under.redaction,
-                      remote.place,
-                      remote.named
-                    ) match {
-                      case Left(why) => Left(s"${remote.named}: $why")
-                      case Right(pushing) => Right(use(Some(pushing), Some(pushing.branches)))
-                    }
+            }
+            clone.remote match {
+              case None => Right(pushedBy(None, None))
+              case Some(remote) =>
+                Pushing.declared(clone, remote, under.env, under.redaction, clock) match {
+                  case Left(why) => Left(s"$asked: $why")
+                  case Right(pushing) => Right(pushedBy(Some(pushing), Some(pushing.branches)))
                 }
             }
         }
