@@ -70,7 +70,7 @@ object CapacityStandingTests extends TestSuite {
     }
     test("NotAdmitted's messages name the request and its totals, never a holder") {
       Vector(
-        NotAdmitted.NoFit(ask("build", "8Gi", "4"), 30.minutes, standing.totals),
+        NotAdmitted.ResourceLimit(ask("build", "8Gi", "4"), 30.minutes, standing.totals),
         NotAdmitted.Unavailable("`/x` cannot be read")
       ).map(_.message) ==> Vector(
         "8Gi 4 did not fit in `build` within 30m: 6Gi 3 of its cap 8Gi 4 held, " +

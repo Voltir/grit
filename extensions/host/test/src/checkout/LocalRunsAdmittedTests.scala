@@ -112,7 +112,7 @@ object LocalRunsAdmittedTests extends TestSuite {
         )
       }
     }
-    test("past within, tail is Unadmitted NoFit and it is forgotten") {
+    test("past within, tail is Unadmitted ResourceLimit and it is forgotten") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
         val runs = over(root, admissions, 300.millis)
@@ -120,7 +120,7 @@ object LocalRunsAdmittedTests extends TestSuite {
           val hold = holding(admissions)
           val id = runs.start(sh("echo never"), 10.seconds, Duration.Zero).map(_.id)
           val past = id.flatMap(runs.tail(_, 1.second)).left.map {
-            case HostError.Unadmitted(NotAdmitted.NoFit(r, _, _)) => r
+            case HostError.Unadmitted(NotAdmitted.ResourceLimit(r, _, _)) => r
             case other => other
           }
           val again = id.flatMap(i => runs.tail(i, Duration.Zero).left.map(_ == HostError.Gone(i)))

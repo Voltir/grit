@@ -76,7 +76,7 @@ final class LocalAdmissions private (
               released(waiter)
               val waited = (System.nanoTime() - started).nanos // clock-check: as `started`
               checked(locked(standingOf).totals) match {
-                case Right(totals) => Left(NotAdmitted.NoFit(request, waited, totals))
+                case Right(totals) => Left(NotAdmitted.ResourceLimit(request, waited, totals))
                 case Left(why) => Left(NotAdmitted.Unavailable(why))
               }
             case Waited.Failed(why) =>

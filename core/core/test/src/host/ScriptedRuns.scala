@@ -122,7 +122,7 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
             kept = kept.filterNot(_._1 == id)
             Left(
               HostError.Unadmitted(
-                NotAdmitted.NoFit(queued.request, Admissions.Within, queued.totals)
+                NotAdmitted.ResourceLimit(queued.request, Admissions.Within, queued.totals)
               )
             )
           case (None, _) if going(run) =>

@@ -300,7 +300,7 @@ object ClientTests extends TestSuite {
 
     test("refused exits 75 with the reason, naming the escape") {
       inMachine { m =>
-        val why = NotAdmitted.NoFit(
+        val why = NotAdmitted.ResourceLimit(
           ResourceRequest(build, got(Amount.of("2Gi", "2"))),
           Admissions.Within,
           CapacityStanding(allocatable, Vector.empty, Vector.empty).totals
