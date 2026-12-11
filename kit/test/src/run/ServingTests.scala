@@ -137,7 +137,11 @@ object ServingTests extends TestSuite {
   private def servedEdge(repo: GitFixture.Repo^, pullRequests: PullRequests): ServedEdge^ = {
     val deployment = served(repo, pullRequests)
     val secrets = Secrets
-      .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+      .of(
+        Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+        deployment,
+        Right("test-machine")
+      )
       .fold(r => sys.error(r.toString), identity)
     deployment.hosted.toList match {
       case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
@@ -338,7 +342,11 @@ object ServingTests extends TestSuite {
           .fold(r => sys.error(r.message), identity)
         val hosted = deployment.hosted
         val secrets = grit.kit.environment.Secrets
-          .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+          .of(
+            Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+            deployment,
+            Right("test-machine")
+          )
           .fold(r => sys.error(r.toString), identity)
         val name = s"grit-advert ${GitFixture.repository.place.written}"
         def advertising: Boolean =
@@ -402,7 +410,11 @@ object ServingTests extends TestSuite {
         )
         .fold(r => sys.error(r.message), identity)
       val secrets = grit.kit.environment.Secrets
-        .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+        .of(
+          Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+          deployment,
+          Right("test-machine")
+        )
         .fold(r => sys.error(r.toString), identity)
       val admissions = Admissions.unbounded
       (
@@ -418,7 +430,7 @@ object ServingTests extends TestSuite {
         "GRIT_ADMISSIONS" -> dir.toString
       )
       val secrets = grit.kit.environment.Secrets
-        .of(env, grit.kit.deployment.Deployments.accepted())
+        .of(env, grit.kit.deployment.Deployments.accepted(), Right("test-machine"))
         .fold(r => sys.error(r.toString), identity)
       val answered = Launch.serving(
         secrets,

@@ -39,7 +39,8 @@ object RunReportLiveTests extends TestSuite {
         DbConfig.UserVar -> config.user,
         DbConfig.PasswordVar -> config.password
       )
-      val secrets = Secrets.of(env, deployment).fold(r => sys.error(r.message), identity)
+      val secrets =
+        Secrets.of(env, deployment, Right("test-machine")).fold(r => sys.error(r.message), identity)
       val origin = Origin.Task("run", "report")
       val engine = LiveEngine.open(config, deployment.runsUnder, visibility = deployment.visibility)
       val conversation =

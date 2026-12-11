@@ -53,7 +53,8 @@ object MachineServeLiveTests extends TestSuite {
     private val ended = new AtomicReference[Option[Either[KitFailure, Unit]]](None)
     private val thread = {
       val env = ServedDeployment.env(config)
-      val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
+      val secrets =
+        Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       new Thread(() =>
         ended.set(
           Some(

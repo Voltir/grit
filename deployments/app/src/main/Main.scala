@@ -339,7 +339,8 @@ object Main {
           repositories
         )
       )
-    val secrets = exitOnLeft(Secrets.of(env, deployment).left.map(_.message))
+    val secrets =
+      exitOnLeft(Secrets.of(env, deployment, LocalMachine.hostName()).left.map(_.message))
     val config = secrets.database
     val budget = deployment.assembly match {
       case Assembly.Retrieval(window, _) => window

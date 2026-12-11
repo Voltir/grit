@@ -102,7 +102,7 @@ object WorkLiveTests extends TestSuite {
   ): Either[String, Unit] = {
     val secrets =
       Secrets
-        .of(ServedDeployment.env(config), deployment)
+        .of(ServedDeployment.env(config), deployment, Right("test-machine"))
         .fold(r => sys.error(r.message), identity)
     val clock = Clock.system()
     right(
@@ -147,7 +147,7 @@ object WorkLiveTests extends TestSuite {
       val origin = Origin.Tui(right(Directory.of(root.toString)), "bench")
       val secrets =
         Secrets
-          .of(ServedDeployment.env(config), deployment)
+          .of(ServedDeployment.env(config), deployment, Right("test-machine"))
           .fold(r => sys.error(r.message), identity)
       val clock = Clock.system()
       val printed = mutable.ArrayBuffer.empty[String]
@@ -462,7 +462,7 @@ object WorkLiveTests extends TestSuite {
           )
           val secrets =
             Secrets
-              .of(ServedDeployment.env(config), deployment)
+              .of(ServedDeployment.env(config), deployment, Right("test-machine"))
               .fold(r => sys.error(r.message), identity)
           val clock = Clock.system()
           val run = GitFixture.work("w1")
@@ -604,7 +604,9 @@ object WorkLiveTests extends TestSuite {
       )
     )
     val secrets =
-      Secrets.of(ServedDeployment.env(config), deployment).fold(r => sys.error(r.message), identity)
+      Secrets
+        .of(ServedDeployment.env(config), deployment, Right("test-machine"))
+        .fold(r => sys.error(r.message), identity)
     val pushing = Pushing.of(
       repo.source,
       grit.core.place.BranchPrefix.Grit,

@@ -85,7 +85,8 @@ object ServedSessionsLiveTests extends TestSuite {
         val answers = new ConcurrentLinkedQueue[Either[StoreError, Int]]()
         val d = ServedDeployment.of(new Recording(answers))
         val env = ServedDeployment.env(config)
-        val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
+        val secrets =
+          Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
         val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
         Kit.opened(
           engine,

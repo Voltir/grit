@@ -144,7 +144,9 @@ object TrustingLiveTests extends TestSuite {
         .deployment(Map.empty, Offered.Read, Vector.empty, Vector.empty, java.time.ZoneOffset.UTC)
         .fold(sys.error, identity)
       val secrets =
-        Secrets.of(on(config, Map.empty), deployment).fold(r => sys.error(r.message), identity)
+        Secrets
+          .of(on(config, Map.empty), deployment, Right("test-machine"))
+          .fold(r => sys.error(r.message), identity)
       val engine = LiveEngine.open(config, deployment.runsUnder, visibility = deployment.visibility)
       try { val _ = Main.ownEngine(engine, deployment, secrets, Launch.Run.Served) }
       finally engine.close()

@@ -15,7 +15,10 @@ object GuardingTests extends TestSuite {
 
   private def guarding(placer: Placer): grit.core.classify.ClearedClassifier^ = {
     val d = Deployments.accepted(placer = placer)
-    Launch.guarding(d, Secrets.of(db, d).fold(r => sys.error(r.toString), identity))
+    Launch.guarding(
+      d,
+      Secrets.of(db, d, Right("test-machine")).fold(r => sys.error(r.toString), identity)
+    )
   }
 
   val tests = Tests {

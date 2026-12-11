@@ -43,7 +43,9 @@ object ClearedLiveTests extends TestSuite {
         )
       )
       val secrets =
-        Secrets.of(on(config, Map.empty), deployment).fold(r => sys.error(r.message), identity)
+        Secrets
+          .of(on(config, Map.empty), deployment, Right("test-machine"))
+          .fold(r => sys.error(r.message), identity)
       val origin = Origin.Task("cleared", "secret")
       val engine = LiveEngine.open(config, deployment.runsUnder, visibility = deployment.visibility)
       val replies =

@@ -61,7 +61,8 @@ object LockRecoveryLiveTests extends TestSuite {
     private val thread = {
       val d = ServedDeployment.of(new Reopening(opens))
       val env = ServedDeployment.env(config)
-      val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
+      val secrets =
+        Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       new Thread(() => ended.set(Some(Kit.serving(d, secrets, env, Clock.system(), stopped))))
     }
     thread.setDaemon(true)
