@@ -8,24 +8,46 @@ import scala.jdk.CollectionConverters.*
 import grit.core.agent.{Subagent, Subagents}
 import grit.core.clock.Clock
 import grit.core.files.PagedText
-import grit.core.host.{Allowlist, Argv, MachineName}
+import grit.core.host.{Allowlist, Argv, MachineName, RemoteRepository, SetUp}
 import grit.core.id.{AgentType, SourceId}
 import grit.core.identity.Account
 import grit.core.message.{Message, SpendCap, Tokens}
-import grit.core.model.{Assignment, Ladder, ModelId, ModelRef, Policy}
+import grit.core.model.{Assignment, Ladder, Policy}
 import grit.core.period.LifecycleSettings
 import grit.core.persona.Persona
+import grit.core.place.{Namespace, Place}
+import grit.core.secret.{Secret, Variable as SecretVariable}
 import grit.core.speech.Speaking
 import grit.core.spend.Budget
 import grit.core.store.Origin
-import grit.core.visibility.Integrity
+import grit.core.visibility.{
+  Cleared,
+  Compartment,
+  Compartments,
+  DeclaredLabel,
+  Integrity,
+  Label,
+  Labelled,
+  Level,
+  Party,
+  RoomLabels,
+  Visibility
+}
 import grit.dbos.engine.LiveEngine
 import grit.dbos.sql.{DbConfig, TestPostgres}
 import grit.host.git.GitFixture
-import grit.kit.deployment.{Assembly, Deployment, Offer, Offered, Placer, RepositoryClone}
+import grit.kit.deployment.{
+  Assembly,
+  Deployment,
+  Offer,
+  Offered,
+  Placer,
+  PullRequests,
+  RepositoryClone
+}
 import grit.kit.environment.Secrets
 import grit.kit.run.Kit
-import grit.models.StubProvider
+import grit.models.{StubModels, StubProvider}
 import grit.turn.{Turn, TurnLoop}
 
 import utest.*
@@ -39,22 +61,28 @@ object ServedRepositoryLiveTests extends TestSuite {
   private def ok[A](e: Either[String, A]): A =
     e.fold(why => throw new java.lang.AssertionError(why), identity)
 
-  private val assigned =
-    Assignment(ModelRef(ok(ModelId.of("openai/gpt-oss-120b").toRight("id")), None), 100, None)
+  // The stub's pair, so a visibility can clear it as a party.
+  private val assigned = Assignment(StubModels.Ref, 100, None)
 
   /** A coder's allowlist as a deployment declares one: `git add` and `git commit` alone among
     * git's commands, and a build.
     */
-  private val allowlist: Allowlist = ok(
+  private val allowlist: Allowlist = allowing()
+
+  /** [[allowlist]]'s rules, `cleared` among them. */
+  private def allowing(cleared: Vector[Allowlist.Rule] = Vector.empty): Allowlist = ok(
     Allowlist.of(
       Vector(
         Allowlist.Rule.Leading(ok(Argv.of("git", "add"))),
-        Allowlist.Rule.Leading(ok(Argv.of("git", "commit"))),
+        Committing,
         Allowlist.Rule.Leading(ok(Argv.of("./mill")))
       ),
-      10.minutes
+      10.minutes,
+      cleared
     )
   )
+
+  private lazy val Committing = Allowlist.Rule.Leading(ok(Argv.of("git", "commit")))
 
   private val coder: AgentType = ok(AgentType.of("coder"))
 
@@ -63,14 +91,16 @@ object ServedRepositoryLiveTests extends TestSuite {
     */
   private[main] def deployment(
       clone: RepositoryClone,
-      machines: Option[(MachineName, Int)] = None
+      machines: Option[(MachineName, Int)] = None,
+      visibility: Visibility = Visibility.Shipped,
+      permitted: Allowlist = allowlist
   ): Deployment = {
     val coding = ok(
       Subagent.of(
         coder,
         ok(Persona.of("Coder")),
         Ladder.one(assigned),
-        Subagent.Tools.Coding(Vector.empty, clone.repository, allowlist),
+        Subagent.Tools.Coding(Vector.empty, clone.repository, permitted),
         ok(SpendCap.of(BigDecimal("0.05"))),
         Integrity.WritesOut
       )
@@ -91,7 +121,8 @@ object ServedRepositoryLiveTests extends TestSuite {
         subagents = ok(Subagents.of(Vector(coding))),
         repositories = Vector(clone),
         holding = machines.toVector.map((m, _) => clone.repository -> m),
-        runs = machines.toMap
+        runs = machines.toMap,
+        visibility = visibility
       )
       .fold(r => sys.error(r.message), identity)
   }
@@ -105,72 +136,213 @@ object ServedRepositoryLiveTests extends TestSuite {
       finally listing.close()
     }
 
+  private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
+
+  private val Trial = ok(Compartment.of("trial"))
+
+  /** `repo`'s clone, every run of it pushing to `remote`, each copy made holding one commit past
+    * origin's default branch, as a run that committed its change leaves it.
+    */
+  private def pushingClone(
+      repo: GitFixture.Repo^,
+      remote: GitFixture.FakeRemoteRepository
+  ): RepositoryClone = {
+    // A copy is a worktree of the clone, so it commits under the clone's own identity.
+    val _ = GitFixture.git(repo, repo.source, "config", "user.name", "t")
+    val _ = GitFixture.git(repo, repo.source, "config", "user.email", "t@example.com")
+    // `open` hands back the one fake, so the test reads what the run asked of it: a capability
+    // only handed back is not charged to a declaration (docs/capture-checking.md).
+    val declared = new RemoteRepository.Declared(
+      "acme/app",
+      Place.under(Namespace.Service, Vector("github", "acme", "app")),
+      SecretVariable(TokenVar)
+    ) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
+    }
+    RepositoryClone(
+      GitFixture.repository,
+      repo.source,
+      repo.root,
+      None,
+      pullRequests = PullRequests.FromEveryRun(declared),
+      setUp =
+        Some(ok(SetUp.of(ok(Argv.of("git", "commit", "--allow-empty", "-qm", "fix")), 1.minute)))
+    )
+  }
+
+  /** The branches under `grit/` that `repo`'s origin holds. */
+  private def onOrigin(repo: GitFixture.Repo^): Vector[String] =
+    GitFixture
+      .git(repo, repo.origin, "branch", "--list", "--format=%(refname:short)", "grit/*")
+      .output
+      .text
+      .linesIterator
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .toVector
+
+  /** A task's turn in `d`, served over a fresh database named `name` with `env` beside its own,
+    * delegating `task` to the coder; `after` once that turn ended, before the deployment closes.
+    */
+  private def delegated[A](name: String, d: Deployment, env: Map[String, String], task: String)(
+      after: => A
+  ): A = {
+    val config = TestPostgres.freshDatabase(name)
+    val engine = LiveEngine.open(config, Turn.Epoch, visibility = d.visibility)
+    try {
+      val all = env ++ Map(
+        DbConfig.UrlVar -> config.jdbcUrl,
+        DbConfig.UserVar -> config.user,
+        DbConfig.PasswordVar -> config.password
+      )
+      val secrets = Secrets.of(all, d).fold(r => sys.error(r.message), identity)
+      val delegate = ujson.Obj("agent" -> "coder", "task" -> task)
+      val turn = (for {
+        turn <- engine.inbox.ingest(
+          Origin.Task("served", "parent"),
+          SourceId("served-1"),
+          Message.User(s"hand it on ${StubProvider.calling("delegate")}${delegate.render()}"),
+          Account.Local,
+          None
+        )
+        _ <- engine.inbox.startTurn(turn)
+      } yield turn).fold(e => sys.error(s"inbox: $e"), identity)
+      val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
+      Kit.opened(
+        engine,
+        d,
+        secrets,
+        all,
+        Clock.system(),
+        _ => (),
+        log,
+        grit.core.host.Admissions.unbounded
+      ) match {
+        case Left(failure) => sys.error(failure.toString)
+        case Right(opened) =>
+          try {
+            val _ = engine.awaitTurn(turn)
+            after
+          } finally opened.close()
+      }
+    } finally engine.close()
+  }
+
+  /** The task that has the coder offer its branch, and nothing else. */
+  private val offering: String = {
+    val offer = ujson.Obj("title" -> "Fix", "body" -> "Fixed.", "to" -> "acme/app")
+    s"Offer the change.\n${StubProvider.calling("offer_pull_request")}${offer.render()}\n"
+  }
+
   val tests = Tests {
+    test(
+      "a served child whose clone's every run pushes opens one pull request from its branch, pushed to origin, and its sweep deletes a merged run's branch there"
+    ) {
+      GitFixture.inRepository { repo =>
+        val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+        val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", "grit/done", "main")
+        val _ = GitFixture.git(
+          repo,
+          repo.source,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "commit",
+          "--quiet",
+          "--allow-empty",
+          "-m",
+          "done"
+        )
+        val tip = GitFixture.git(repo, repo.source, "rev-parse", "HEAD").output.text.trim
+        val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
+        val _ =
+          GitFixture.git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/done")
+        val _ = remote.open("grit/done", "Done", "Done.")
+        remote.merge("grit/done", tip)
+        val d = deployment(pushingClone(repo, remote), permitted = allowing(Vector(Committing)))
+        delegated("served_push", d, Map(TokenVar -> GitFixture.token), offering) {
+          val opened = remote.opens.asScala.toVector.map(_._1).filter(_ != "grit/done")
+          (opened.size, opened.forall(_.startsWith("grit/s")), onOrigin(repo) == opened) ==>
+            (1, true, true)
+        }
+      }
+    }
+
+    test(
+      "a served child's offer is refused when its run is classified above its remote's place, and nothing is pushed or opened; at its remote's label it opens one"
+    ) {
+      // The same deployment twice, but for the repository's label: the remote's place is
+      // internal, as every unmapped place is, and the stub is cleared for both labels.
+      def offered(repository: DeclaredLabel, name: String): (Int, Int, Int) =
+        GitFixture.inRepository { repo =>
+          val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+          val visibility = (for {
+            compartments <- Compartments.of(Vector(Trial)).left.map(_.toString)
+            rooms <- RoomLabels
+              .of(
+                Vector(GitFixture.repository.place -> repository),
+                Labelled.Mapped(Label.at(Level.Internal))
+              )
+              .left
+              .map(_.toString)
+            stub <- Party.of(StubModels.Ref).toRight("the stub's party")
+            v <- Visibility
+              .of(
+                compartments,
+                rooms,
+                Vector.empty,
+                Vector.empty,
+                clearances = Vector(Cleared(stub, Label.at(Level.Confidential, Trial)))
+              )
+              .left
+              .map(_.toString)
+          } yield v).fold(e => throw new java.lang.AssertionError(e), identity)
+          val d = deployment(
+            pushingClone(repo, remote),
+            visibility = visibility,
+            permitted = allowing(Vector(Committing))
+          )
+          delegated(name, d, Map(TokenVar -> GitFixture.token), offering) {
+            (
+              made(repo.root.resolve(GitFixture.repository.name)).size,
+              remote.opens.size,
+              onOrigin(repo).size
+            )
+          }
+        }
+      (
+        offered(Label.at(Level.Confidential, Trial), "served_push_above"),
+        offered(Label.at(Level.Internal), "served_push_level")
+      ) ==> ((1, 0, 0), (1, 1, 1))
+    }
+
     test(
       "a served deployment's coding child, delegated to from a task's turn, writes in a working copy of its own on its own branch"
     ) {
       GitFixture.inRepository { repo =>
-        val config = TestPostgres.freshDatabase("served_repository")
-        val engine = LiveEngine.open(config, Turn.Epoch)
-        try {
-          val d = deployment(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
-          val env = Map(
-            DbConfig.UrlVar -> config.jdbcUrl,
-            DbConfig.UserVar -> config.user,
-            DbConfig.PasswordVar -> config.password
-          )
-          val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
-          val write = ujson.Obj("path" -> "hello.txt", "content" -> "hello\n")
-          val task = s"Write the greeting.\n${StubProvider.calling("write")}${write.render()}\n"
-          val delegate = ujson.Obj("agent" -> "coder", "task" -> task)
-          val turn = (for {
-            turn <- engine.inbox.ingest(
-              Origin.Task("served", "parent"),
-              SourceId("served-1"),
-              Message.User(s"hand it on ${StubProvider.calling("delegate")}${delegate.render()}"),
-              Account.Local,
-              None
+        val d = deployment(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
+        val write = ujson.Obj("path" -> "hello.txt", "content" -> "hello\n")
+        val task = s"Write the greeting.\n${StubProvider.calling("write")}${write.render()}\n"
+        delegated("served_repository", d, Map.empty, task) {
+          val copies = made(repo.root.resolve(GitFixture.repository.name))
+          val seen = copies.map { copy =>
+            val name = copy.getFileName.toString
+            val branch =
+              GitFixture.git(repo, copy, "rev-parse", "--abbrev-ref", "HEAD").output.text.trim
+            (
+              branch == s"grit/$name",
+              name.startsWith("s"),
+              Option.when(Files.exists(copy.resolve("hello.txt")))(
+                Files.readString(copy.resolve("hello.txt"))
+              )
             )
-            _ <- engine.inbox.startTurn(turn)
-          } yield turn).fold(e => sys.error(s"inbox: $e"), identity)
-          val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
-          Kit.opened(
-            engine,
-            d,
-            secrets,
-            env,
-            Clock.system(),
-            _ => (),
-            log,
-            grit.core.host.Admissions.unbounded
-          ) match {
-            case Left(failure) => sys.error(failure.toString)
-            case Right(opened) =>
-              try {
-                val _ = engine.awaitTurn(turn)
-                val copies = made(repo.root.resolve(GitFixture.repository.name))
-                val seen = copies.map { copy =>
-                  val name = copy.getFileName.toString
-                  val branch = GitFixture
-                    .git(repo, copy, "rev-parse", "--abbrev-ref", "HEAD")
-                    .output
-                    .text
-                    .trim
-                  (
-                    branch == s"grit/$name",
-                    name.startsWith("s"),
-                    Option.when(Files.exists(copy.resolve("hello.txt")))(
-                      Files.readString(copy.resolve("hello.txt"))
-                    )
-                  )
-                }
-                (seen, Files.exists(repo.source.resolve("hello.txt"))) ==> (
-                  Vector((true, true, Some("hello\n"))),
-                  false
-                )
-              } finally opened.close()
           }
-        } finally engine.close()
+          (seen, Files.exists(repo.source.resolve("hello.txt"))) ==> (
+            Vector((true, true, Some("hello\n"))),
+            false
+          )
+        }
       }
     }
   }
