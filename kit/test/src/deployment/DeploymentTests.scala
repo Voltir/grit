@@ -1373,6 +1373,24 @@ object DeploymentTests extends TestSuite {
       )
     }
 
+    test("an edge whose credentials name an undeclared machine is refused, naming both") {
+      import grit.core.host.MachineName
+      val served = edge("serve", ServedEdge.Asks.Unanswered, on = Set(MachineName.Local, laptop))
+      val commands = edge("commands", ServedEdge.Asks.Unanswered, on = Set(laptop, sandbox))
+      val refused = Deployments.of(edges = Vector(served, commands), runs = Map(laptop -> 1))
+      (
+        refused.map(_ => ()),
+        refused.left.map(_.message),
+        Deployments.of(edges = Vector(served), runs = Map(laptop -> 1)).map(_.machines.all)
+      ) ==> (
+        Left(DeploymentRefusal.MachineUndeclared(EdgeName("commands"), sandbox)),
+        Left(
+          "the credentials of the edge commands name the machine sandbox, which the deployment does not declare"
+        ),
+        Right(Set(MachineName.Local, laptop))
+      )
+    }
+
     test("a repository held on a machine with no clone of it declared is refused, naming both") {
       import SubagentFixtures.scratch
       Deployments

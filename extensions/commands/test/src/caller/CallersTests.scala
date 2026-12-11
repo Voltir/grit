@@ -5,6 +5,8 @@ import grit.commands.routes.RouteFixtures.{
   Away,
   AwayText,
   Credentialed,
+  Laptop,
+  Machine,
   Own,
   OwnText,
   Owner,
@@ -77,6 +79,10 @@ object CallersTests extends TestSuite {
         Vector(Owner.account),
         (true, false)
       )
+    }
+
+    test("machines names each caller's machine once") {
+      (Credentialed.machines, Owners.machines) ==> (Set(Machine, Laptop), Set(Machine))
     }
 
     test("the source says the owner is a full member of the realm, and no one else is") {

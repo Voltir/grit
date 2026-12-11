@@ -423,6 +423,11 @@ enum DeploymentRefusal {
     */
   case MachinesMisdeclared(why: String)
 
+  /** `edge`'s credentials name `machine`, which the deployment does not declare: its holders and
+    * places would name a machine no queue serves.
+    */
+  case MachineUndeclared(edge: EdgeName, machine: MachineName)
+
   def message: String = this match {
     case AsksUnanswered(edges) =>
       s"${edges.map(EdgeName.value).mkString(", ")} cannot answer a tool call that asks first, so the tools offered must be read's or an allowlist's"
@@ -506,6 +511,8 @@ enum DeploymentRefusal {
     case SetUpUnhosted(repository, setUp) =>
       s"the repository ${repository.name} declares the set-up `${setUp.written}`, but no coding subagent works in it, so no allowlist clears it"
     case MachinesMisdeclared(why) => why
+    case MachineUndeclared(edge, machine) =>
+      s"the credentials of the edge ${EdgeName.value(edge)} name the machine ${MachineName.value(machine)}, which the deployment does not declare"
   }
 }
 
@@ -807,6 +814,15 @@ object Deployment {
         .of(machine, holding, runs)
         .left
         .map(DeploymentRefusal.MachinesMisdeclared(_))
+      _ <- edges
+        .flatMap(e =>
+          e.machines.toVector
+            .sortBy(MachineName.value)
+            .filterNot(machines.all.contains)
+            .map(DeploymentRefusal.MachineUndeclared(e.name, _))
+        )
+        .headOption
+        .toLeft(())
       hosted <- hosting(edges, subagents, repositories, machines)
     } yield Deployment(
       edges,

@@ -57,6 +57,12 @@ final class Callers private (rule: Callers.Rule) extends caps.Pure {
     case Callers.Rule.Tokens(tokens) => tokens.map(_.caller.account).distinct
   }
 
+  /** Every machine a caller is on. */
+  def machines: Set[MachineName] = rule match {
+    case Callers.Rule.Owner(owner) => Set(owner.machine)
+    case Callers.Rule.Tokens(tokens) => tokens.map(_.caller.machine).toSet
+  }
+
   /** What the realm's source says when the edge serving these attests `realm`: every caller's
     * account in `realm` a full member, with no email; every other account outside.
     */

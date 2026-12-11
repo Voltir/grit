@@ -55,6 +55,10 @@ object CommandsEdgeTests extends TestSuite {
     )
 
   val tests = Tests {
+    test("the machines it names are its callers' machines") {
+      edge(callers = Credentialed).map(_.machines) ==> Right(Set(Machine, Laptop))
+    }
+
     test(
       "of refuses two own commands of one name, a caller outside its realm, an address beyond loopback, and with no credential a name beyond loopback's"
     ) {

@@ -5,6 +5,7 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import grit.core.clock.Clock
 import grit.core.edge.{EdgeRefusal, EdgeStores, ServedEdge, Variable}
 import grit.core.files.PagedText
+import grit.core.host.MachineName
 import grit.core.id.{AttesterName, EdgeName}
 import grit.core.message.Tokens
 import grit.core.model.{Assignment, ModelId, ModelRef, Policy}
@@ -19,7 +20,7 @@ object Deployments {
 
   /** An edge named `called` that needs `needs`, does `asks` with a call that asks first, posts
     * review prompts at `reviews`, names `naming`, is the attester `attests`, says its replies
-    * show `shows`, and never opens.
+    * show `shows`, whose credentials name `on`, and never opens.
     */
   def edge(
       called: String,
@@ -28,7 +29,8 @@ object Deployments {
       naming: Vector[Compartment] = Vector.empty,
       reviews: Option[Place] = None,
       attests: Option[String] = None,
-      shows: Option[String] = None
+      shows: Option[String] = None,
+      on: Set[MachineName] = Set.empty
   ): ServedEdge = {
     val wanted = needs.map(Variable(_))
     val asked = asks
@@ -40,6 +42,7 @@ object Deployments {
       override def compartments: Vector[Compartment] = naming
       override def attester: Option[AttesterName] = attests.map(AttesterName(_))
       override def renders: Option[String] = shows
+      override def machines: Set[MachineName] = on
       def open(
           stores: EdgeStores^,
           env: Map[String, String],

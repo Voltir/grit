@@ -6,6 +6,7 @@ import grit.commands.routes.{DelegationTools, Routes}
 import grit.core.clock.Clock
 import grit.core.edge.Adapter
 import grit.core.edge.{Attesting, EdgeRefusal, EdgeStores, RealmSource, ServedEdge, Variable}
+import grit.core.host.MachineName
 import grit.core.id.{AttesterName, EdgeName, Harness}
 import grit.core.identity.{Account, Realm}
 import grit.core.place.Place
@@ -64,6 +65,8 @@ final class CommandsEdge private (
   def asks: ServedEdge.Asks = ServedEdge.Asks.Never
 
   override def attester: Option[AttesterName] = Some(attesterName)
+
+  override def machines: Set[MachineName] = callers.machines
 
   /** Listens at `at` once each caller's account is vouched. `Refused` when a guarding own command
     * names no offered plugin command, an added one names an offered command, an own or offered

@@ -5,6 +5,7 @@ import java.time.Instant
 import grit.core.admin.Administration
 import grit.core.clock.Clock
 import grit.core.files.Intake
+import grit.core.host.MachineName
 import grit.core.id.{AttesterName, EdgeName, PluginName}
 import grit.core.inbox.Inbox
 import grit.core.place.Place
@@ -116,6 +117,9 @@ trait ServedEdge {
     * ([[grit.core.identity.Vouching]]); none by default.
     */
   def attester: Option[AttesterName] = None
+
+  /** The machines its credentials name. A deployment is refused unless it declares each. */
+  def machines: Set[MachineName] = Set.empty
 
   /** Connects to the edge's service with `env`'s credentials and starts taking its messages
     * into `stores`, reading the time only from `clock`, and telling `log` what a person
