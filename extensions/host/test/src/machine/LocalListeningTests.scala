@@ -61,6 +61,15 @@ object LocalListeningTests extends TestSuite {
       )
     }
 
+    test("closed removes this process's entry, once; serving again names it anew") {
+      val dir = fresh()
+      val served = LocalListening.serving(dir, "127.0.0.1", 4103, "")
+      val closed = Vector(LocalListening.closed(dir), LocalListening.closed(dir))
+      val gone = listed(dir)
+      val again = LocalListening.serving(dir, "127.0.0.1", 4104, "")
+      (served, closed, gone, again, listed(dir).map(_._2)) ==>
+        (Right(()), Vector(Right(()), Right(())), Vector(), Right(()), Vector("127.0.0.1:4104\n"))
+    }
     test("a dead process's address is swept") {
       val dir = fresh()
       val listening = Files.createDirectories(dir.resolve("listening"))

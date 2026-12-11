@@ -886,7 +886,12 @@ private[grit] object Launch {
           use(admissions)
         case Right(listener) =>
           try use(admissions)
-          finally listener.close()
+          finally {
+            s.admissions.foreach(
+              LocalListening.closed(_).left.foreach(why => log.warn(s"machine listener: $why"))
+            )
+            listener.close()
+          }
       }
     }
 

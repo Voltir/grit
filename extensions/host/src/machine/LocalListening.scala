@@ -47,7 +47,7 @@ object LocalListening {
   }
 
   /** This process's listener at `host:port` named in `dir`'s `listening/`, in place of the one
-    * it named before, held until the process ends; every entry no process holds is swept; and
+    * it named before, held until [[closed]] or the process ends; every entry no process holds is swept; and
     * `client` written as `dir/grit`, executable by this user alone. Why not, naming the file.
     */
   def serving(dir: Path, host: String, port: Int, client: String): Either[String, Unit] = {
@@ -67,6 +67,20 @@ object LocalListening {
     } yield ()
   }
 
+  /** This process's entry in `dir`'s `listening/` removed, so no client finds a listener that
+    * has closed; nothing when it has none. Why not, naming the file.
+    */
+  def closed(dir: Path): Either[String, Unit] = {
+    val listening = dir.resolve(Listening)
+    checked(listening)(Own.synchronized {
+      Option(Own.remove(listening)).foreach { channel =>
+        // Deleted while still locked, so no sweep meanwhile takes it for another's.
+        try { val _ = Files.deleteIfExists(listening.resolve(s"${LocalTree.ownPrefix}0")) }
+        finally channel.close()
+      }
+    })
+  }
+
   private val Token = "token"
   private val Alphabet =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -77,8 +91,8 @@ object LocalListening {
   private val Runs =
     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
 
-  /** This process's entry of each `listening/` directory, its channel locked and never closed
-    * (closing any channel on a file lets go of this process's lock on it).
+  /** This process's entry of each `listening/` directory, its channel locked and closed only by
+    * `closed` (closing any channel on a file lets go of this process's lock on it).
     */
   private val Own: ConcurrentHashMap[Path, FileChannel] = new ConcurrentHashMap()
 
