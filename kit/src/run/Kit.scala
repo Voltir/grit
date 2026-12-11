@@ -1095,9 +1095,13 @@ object Kit {
             case None => unset(rest)
           }
       }
-    Secrets.of(env, deployment).left.map(KitFailure.Unconfigured(_)).flatMap { secrets =>
-      unset(needs).toLeft(secrets)
-    }
+    Secrets
+      .of(env, deployment, LocalMachine.hostName())
+      .left
+      .map(KitFailure.Unconfigured(_))
+      .flatMap { secrets =>
+        unset(needs).toLeft(secrets)
+      }
   }
 
   /** `deployment`'s engine over `database`, held by this machine's process and opened with

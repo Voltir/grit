@@ -41,7 +41,7 @@ object ConsoleLiveTests extends TestSuite {
       val deployment = ServedDeployment.of()
       val secrets =
         Secrets
-          .of(ServedDeployment.env(config), deployment)
+          .of(ServedDeployment.env(config), deployment, Right("test-machine"))
           .fold(r => sys.error(r.message), identity)
       val clock = Clock.system()
       val registered = new ConcurrentLinkedQueue[Boolean]()
