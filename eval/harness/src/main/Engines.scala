@@ -42,7 +42,8 @@ private[main] object Engines {
   /** The process an engine the harness opens for itself says it is: no edge attaches to that
     * engine, so nothing need find this process by it.
     */
-  private[main] val Builder: ProcessIdentity = ProcessIdentity("eval-synthetic", 0)
+  private[main] val Builder: ProcessIdentity =
+    ProcessIdentity(MachineName.of("eval-synthetic").getOrElse(MachineName.Local), 0)
 
   /** What that engine takes new messages under: no cap, as none is ever sent it. */
   private[main] val Uncapped: grit.core.spend.Budget = grit.core.spend.Budget(ZoneOffset.UTC, None)

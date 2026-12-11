@@ -483,7 +483,7 @@ object Kit {
       secrets.database,
       machine,
       deployment.runsUnder,
-      LocalMachine.identity(),
+      LocalMachine.identity(secrets.machine),
       deployment.budget,
       deployment.visibility,
       deployment.machines,
@@ -891,7 +891,7 @@ object Kit {
       announced: Boolean = false
   ): Either[KitFailure, Console.Opener^] = {
     val database = secrets.database
-    val identity = LocalMachine.identity()
+    val identity = LocalMachine.identity(secrets.machine)
     EngineLock.take(database) match {
       case Right(lock) =>
         Right(new Console.Opener {
@@ -1065,7 +1065,7 @@ object Kit {
           Link.attach(
             secrets.database,
             deployment.runsUnder,
-            LocalMachine.identity(),
+            LocalMachine.identity(secrets.machine),
             deployment.budget,
             deployment.visibility,
             deployment.machines,
@@ -1104,7 +1104,7 @@ object Kit {
       }
   }
 
-  /** `deployment`'s engine over `database`, held by this machine's process and opened with
+  /** `deployment`'s engine over `database`, held by this process on `machine` and opened with
     * `clock`, under the deployment's version, budget and visibility; it ends nothing. Refused
     * as [[Engine.open]] refuses: [[grit.dbos.engine.Unopened.Lock]] while another process holds
     * the database's engine.
@@ -1112,12 +1112,13 @@ object Kit {
   private[grit] def open(
       database: DbConfig,
       deployment: Deployment,
+      machine: MachineName,
       clock: Clock^
   ): Either[Unopened, Engine^] =
     Engine.open(
       database,
       deployment.runsUnder,
-      LocalMachine.identity(),
+      LocalMachine.identity(machine),
       deployment.budget,
       deployment.visibility,
       deployment.machines,
@@ -1132,7 +1133,7 @@ object Kit {
       secrets: Secrets,
       clock: Clock^
   ): Either[Unopened | KitFailure, Engine^] =
-    open(secrets.database, deployment, clock) match {
+    open(secrets.database, deployment, secrets.machine, clock) match {
       case Left(refused) => Left(refused)
       case Right(engine) =>
         trusting(engine, deployment) match {

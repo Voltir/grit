@@ -370,7 +370,7 @@ object Main {
     val run = Launch.Run(announced = !tui, stubDelay)
 
     // This process, as the engine's row and this edge's registration name it.
-    val identity = LocalMachine.identity()
+    val identity = LocalMachine.identity(secrets.machine)
     // The process's own time and fresh values, read here at its root and passed down.
     val clock: Clock^ = Clock.system() // clock-check: the reference deployment's composition root
     val fresh: Fresh^ = Fresh.random()
@@ -514,7 +514,7 @@ object Main {
         )
         None
       } else
-        Kit.open(config, deployment, clock) match {
+        Kit.open(config, deployment, secrets.machine, clock) match {
           case Left(Unopened.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed)) =>
             // Another grit runs the engine: its turns are sent to it, as a TUI's are.
             val link =
