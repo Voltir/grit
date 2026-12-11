@@ -43,7 +43,8 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   (`LocalBranch`), pushed and offered from the clone alone. `LocalStashes` — a checkout's git
   stash, read for the machine guard. `LocalUncommitted` — the files a commit in a checkout
   would leave out, read before a coding turn's `git commit`.
-- **`machine`**: `LocalMachine` — this process's `ProcessIdentity`. `LocalAdmissions` — memory
+- **`machine`**: `LocalMachine` — the name this host gives itself, read once per process
+  (the kit's `Secrets` turns it into the machine's name), and this process's `ProcessIdentity`. `LocalAdmissions` — memory
   and CPU in this machine's capacities, kept in one directory every process on the machine shares:
   each hold and waiter a file its process locks, so a process that ends frees its hold at the next
   check by any other; admitted strictly in arrival order, polling every `Poll` for other

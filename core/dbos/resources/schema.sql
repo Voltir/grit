@@ -245,7 +245,8 @@ CREATE INDEX IF NOT EXISTS idx_places_direct ON grit.places (id) WHERE path[1] =
 -- The lock is the truth; this row says who holds it. It is current only while its
 -- backend_pid holds the advisory lock (pg_locks): a row a dead engine left is overwritten by
 -- the next holder, and never reported, since only a process refused the lock reads it.
--- Where grit runs (a directory) is an edge's, and not here.
+-- Where grit runs (a directory) is an edge's, and not here. `machine` is the holder's
+-- MachineName: its host's first DNS label, lower-cased, unless GRIT_MACHINE names another.
 -- Retention: kept: one row, overwritten by each holder.
 CREATE TABLE IF NOT EXISTS grit.engines (
     slot         BOOLEAN PRIMARY KEY DEFAULT true CHECK (slot),
@@ -261,7 +262,7 @@ CREATE TABLE IF NOT EXISTS grit.engines (
 -- which epoch, running which grit build. Written with grit.engines' row, in one statement, so
 -- a start that did not take the lock leaves none. grit.engines says who holds the lock now;
 -- this is the history. `commit` and `dirty` are NULL together when the build is not known
--- (Build.Unknown).
+-- (Build.Unknown). `machine` is the process's MachineName, as grit.engines'.
 -- Retention: kept: one small row per start.
 CREATE TABLE IF NOT EXISTS grit.engine_starts (
     id         UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -643,7 +644,8 @@ CREATE INDEX IF NOT EXISTS idx_acknowledgements_turn
 -- which the desk writes every beat for a person to read. `session` names its current
 -- incarnation, so a claim made by an earlier one is known for an orphan. A registration is
 -- reused when the same principal hosts the same places on the same machine again (`key`),
--- unless it is live: then the new edge takes another slot.
+-- unless it is live: then the new edge takes another slot. `machine` is the process's
+-- MachineName, as grit.engines'; `key` is principal|machine|places.
 -- Retention: kept: bounded by the places opened on each machine, and the edges open at once.
 CREATE TABLE IF NOT EXISTS grit.edges (
     id           UUID PRIMARY KEY DEFAULT uuidv7(),
