@@ -113,7 +113,7 @@ object LocalBranchTests extends TestSuite {
       }
     }
     test(
-      "a branch the repository holds diverged from is refused, never forced, and nothing opens"
+      "a branch the repository holds diverged from is refused, never forced, and nothing opens; the refusal says to report it, or else offer again"
     ) {
       inRepository { repo =>
         onBranch(repo, "first")
@@ -128,7 +128,11 @@ object LocalBranchTests extends TestSuite {
             // git's refusal, in its words; its advice after them differs between its versions.
             val m = e.message
             m.startsWith(s"Pushing grit/w1 to ${repo.origin} exited 1: ") &&
-            m.contains("[rejected]") && m.contains("grit/w1 -> grit/w1 (non-fast-forward)")
+            m.contains("[rejected]") && m.contains("grit/w1 -> grit/w1 (non-fast-forward)") &&
+            m.endsWith(
+              ". No pull request was opened. If the repository rejected the branch, report it " +
+                "in your reply; otherwise call offer_pull_request again."
+            )
           },
           at(repo, repo.origin, "refs/heads/grit/w1"),
           remoteRepository.opens.size
@@ -168,8 +172,7 @@ object LocalBranchTests extends TestSuite {
         ) ==> (
           Left(
             "The pull request from grit/w1 at https://remote.invalid/pull/1 was closed; grit " +
-              "does not open another. Nothing was pushed. Run the task under a new --run name " +
-              "to offer the change again."
+              "does not open another. Report it in your reply."
           ),
           true,
           1

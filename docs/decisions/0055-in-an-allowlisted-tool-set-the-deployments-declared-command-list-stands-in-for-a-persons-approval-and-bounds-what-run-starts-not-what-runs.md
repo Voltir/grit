@@ -1,6 +1,6 @@
 # 0055. In an allowlisted tool set the deployment's declared command list stands in for a person's approval, and bounds what `run` starts, not what runs
 
-Status: accepted (2026-11-02); revised (2026-11-27, 2026-12-07)
+Status: accepted (2026-11-02); revised (2026-11-27, 2026-12-07, 2026-12-10)
 
 Context: ADR 0017 has a person approve each `write`, `edit` and `run` before it runs, and a
 deployment with no one to answer (a run with arguments, `grit serve`) offers only the tools that
@@ -49,13 +49,19 @@ Decision:
 - **Why it is accepted:** it is the grant a Claude Code coder runs under, its allowed commands
   and no prompts, so a bench compares the two harnesses on like terms; and it holds only until an
   OS boundary contains what runs.
-- **Under `grit serve`** the allowlisted set is offered too, but no conversation `serve`
-  answers reaches it: the coding tools are served only by the local edge, which the chat and
-  `grit work` start for their directory and `serve` does not, and only a chat conversation works
-  in a directory. Were a conversation from a served edge to work in a checkout, anyone who can
-  address the deployment there would drive `write`, `edit` and `run` on the operator's machine
-  with no prompt; the bound is to come first, from the principal asking, as its integrity and
-  clearance allow, which this record does not build.
+- **Under `grit serve`** a repository a coding subagent works in is served at its place by an
+  edge of its own on its clone's machine (`LocalEdge.served`), and the allowlisted set runs
+  there with no prompt, in the working copy of each run: a child a turn delegates to, a run the
+  commands edge starts, or a job's run. Who may start one is bounded by the type's `requires`
+  and the repository's label. Those runs push their branches and offer pull requests only when
+  the clone declares `PullRequests.FromEveryRun`; then whoever can start a run causes a push,
+  with no approval first, and the pull request is the person's review. A program a run executes
+  from its copy runs as the user the deployment is served as, and can read the remote's token
+  while another run pushes and the deployment's environment file at any time, so a deployment
+  that turns served pushes on wraps every allowlisted program that runs the copy's code. What
+  bounds what reaches the remote: the daily cap on runs started, each coding type's spend cap,
+  and the sweep, which deletes branches under the clone's prefix there once they are done with;
+  an open pull request nobody reviews stays until a person closes it.
 
 - **Long runs.** A command still going after `run`'s wait outlives the call: its id comes back,
   and `tail` and `stop` take it (`Runs`). It belongs to the edge's process, not the turn's

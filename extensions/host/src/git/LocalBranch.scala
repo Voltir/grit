@@ -166,7 +166,11 @@ final class LocalBranch(
       if (r.exit == 0) Right(())
       else
         Left(
-          HostError.Failed(s"Pushing $branch to ${to.written} exited ${r.exit}: ${r.output.text}")
+          HostError.Failed(
+            s"Pushing $branch to ${to.written} exited ${r.exit}: ${r.output.text.stripTrailing}. " +
+              "No pull request was opened. If the repository rejected the branch, report it in " +
+              "your reply; otherwise call offer_pull_request again."
+          )
         )
     }
 
@@ -266,8 +270,8 @@ object LocalBranch {
   /** Why `branch` is not offered again: its pull request at `at` was `how`, merged or closed. */
   private def ended(branch: String, at: URI, how: String): HostError =
     HostError.Failed(
-      s"The pull request from $branch at $at was $how; grit does not open another. Nothing " +
-        "was pushed. Run the task under a new --run name to offer the change again."
+      s"The pull request from $branch at $at was $how; grit does not open another. Report it " +
+        "in your reply."
     )
 
   /** git run with `args`, asking the secret's file at `path` for a password only for `to`: every
