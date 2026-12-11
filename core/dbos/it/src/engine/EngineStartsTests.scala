@@ -19,8 +19,18 @@ object EngineStartsTests extends TestSuite {
         case Left(e: StoreError) => sys.error(s"reading the starts: $e")
       }
       starts.map(s => (s.epoch, s.machine, s.pid, s.build)) ==> Vector(
-        ("first", LiveEngine.Identity.host, LiveEngine.Identity.pid, Build.current),
-        ("second", LiveEngine.Identity.host, LiveEngine.Identity.pid, Build.current)
+        (
+          "first",
+          grit.core.host.MachineName.value(LiveEngine.Identity.machine),
+          LiveEngine.Identity.pid,
+          Build.current
+        ),
+        (
+          "second",
+          grit.core.host.MachineName.value(LiveEngine.Identity.machine),
+          LiveEngine.Identity.pid,
+          Build.current
+        )
       )
       val at = starts.map(_.at)
       assert(at.zip(at.drop(1)).forall(_.isBefore(_)))

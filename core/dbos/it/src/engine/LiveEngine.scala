@@ -21,7 +21,7 @@ import grit.dbos.sql.{DbConfig, LiveDb}
 object LiveEngine {
 
   /** The process every test engine and edge says it is: fixed, so a test can name it. */
-  val Identity: ProcessIdentity = ProcessIdentity("test-machine", 4242)
+  val Identity: ProcessIdentity = ProcessIdentity(ok(MachineName.of("test-machine")), 4242)
 
   /** No cap, days in UTC: what a test engine takes new messages under unless it says. */
   val Uncapped: Budget = Budget(java.time.ZoneOffset.UTC, None)

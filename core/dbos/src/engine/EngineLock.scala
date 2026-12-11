@@ -10,7 +10,7 @@ import scala.util.Using
 import scala.util.control.NonFatal
 
 import grit.core.edge.Holder
-import grit.core.host.ProcessIdentity
+import grit.core.host.{MachineName, ProcessIdentity}
 import grit.dbos.sql.DbConfig
 
 /** This database's one engine: a session advisory lock held on a connection of its own until
@@ -46,7 +46,7 @@ final class EngineLock private (lock: AdvisoryLock^) extends caps.SharedCapabili
             |  started_at = EXCLUDED.started_at, heartbeat_at = EXCLUDED.heartbeat_at""".stripMargin
         )
       ) { ps =>
-        ps.setString(1, identity.host)
+        ps.setString(1, MachineName.value(identity.machine))
         ps.setLong(2, identity.pid)
         ps.setString(3, epoch)
         build match {
@@ -57,7 +57,7 @@ final class EngineLock private (lock: AdvisoryLock^) extends caps.SharedCapabili
             ps.setNull(4, java.sql.Types.VARCHAR)
             ps.setNull(5, java.sql.Types.BOOLEAN)
         }
-        ps.setString(6, identity.host)
+        ps.setString(6, MachineName.value(identity.machine))
         ps.setLong(7, identity.pid)
         ps.setString(8, epoch)
         ps.executeUpdate()

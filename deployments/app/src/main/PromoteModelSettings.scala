@@ -3,8 +3,9 @@ package grit.app.main
 import grit.core.clock.Clock
 import grit.core.model.{Catalog, CatalogJson}
 import grit.dbos.sql.DbConfig
+import grit.host.machine.LocalMachine
 import grit.kit.deployment.Offered
-import grit.kit.environment.{DotEnv, Exit}
+import grit.kit.environment.{DotEnv, Exit, Secrets}
 import grit.kit.run.Kit
 import grit.models.{KeptCatalog, Seed}
 
@@ -27,6 +28,8 @@ object PromoteModelSettings {
     val exit = Exit.process("[promote]", 2)
     val env = exit(DotEnv.loadDefault(sys.env))
     val config = exit(DbConfig.fromEnv(env).left.map(_.message))
+    // The machine its engine row names, as any grit process on this host names it.
+    val machine = exit(Secrets.machineIn(env, LocalMachine.hostName()).left.map(_.message))
     val seed = exit(Seed.catalog)
     // The reference deployment, serving nothing: its engine opens under the deployment's
     // version, which a database running it made its latest (ADR 0004); any other would leave
@@ -38,7 +41,7 @@ object PromoteModelSettings {
     // A database that ran under compartments the deployment does not declare is refused,
     // naming one, rather than opened as if it had not. It takes no messages, so the
     // deployment's budget caps nothing here.
-    val engine = Kit.open(config, deployment, clock) match {
+    val engine = Kit.open(config, deployment, machine, clock) match {
       case Right(open) => open
       case Left(refused) => exit.refuse(refused.message(clock.now()))
     }
