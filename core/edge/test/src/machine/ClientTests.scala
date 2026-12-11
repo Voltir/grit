@@ -300,13 +300,22 @@ object ClientTests extends TestSuite {
 
     test("refused exits 75 with the reason, naming the escape") {
       inMachine { m =>
-        val l = listening(m, new InMemoryAdmissions(allocatable))
+        val why = NotAdmitted.NoRoom(
+          ResourceRequest(build, got(Amount.of("2Gi", "2"))),
+          Admissions.Within,
+          CapacityStanding(allocatable, Vector.empty, Vector.empty).totals
+        )
+        val refusing = new Admissions {
+          def admit(
+              r: ResourceRequest,
+              h: CapacityHolder,
+              w: FiniteDuration
+          ): Either[NotAdmitted, Admission^] = Left(why)
+          def standing: Either[String, CapacityStanding] = Left("not asked")
+        }
+        val l = listening(m, refusing)
         try {
-          val done = bash(m, "\"$GRIT\" machine admit --as hog -- \"$REPO/mill\"")
-          val why = NotAdmitted.NeverFits(
-            ResourceRequest(got(CapacityName.of("big")), got(Amount.of("64Gi", "8"))),
-            allocatable
-          )
+          val done = bash(m, "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\"")
           (done.exit, done.out, done.err) ==> (
             75,
             Vector.empty,

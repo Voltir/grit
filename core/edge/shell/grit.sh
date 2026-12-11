@@ -8,7 +8,7 @@
 #       .grit/requests in the root of the git checkout holding <command> (else in its directory), holding its share until it ends, and exits with
 #       its status; 75 when it is refused. With no listener answering, or an answer it does not
 #       know, it says why and runs the command unadmitted. The command sees GRIT_ADMITTED=1, and
-#       when admitted GRIT_ADMITTED_CPUS, its cores rounded up. A launcher calls this only when
+#       when admitted GRIT_ADMITTED_CPUS, the cores admitted (its request cut to the machine). A launcher calls this only when
 #       GRIT_ADMITTED is unset, so `GRIT_ADMITTED=1 ./mill …` runs a build without asking.
 #   grit machine capacity
 #       prints the machine's standing.

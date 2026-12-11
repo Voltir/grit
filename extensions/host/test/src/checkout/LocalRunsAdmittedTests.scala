@@ -35,12 +35,13 @@ object LocalRunsAdmittedTests extends TestSuite {
   /** A secret the runs redact, as `GRIT_TEST_TOKEN`. */
   private val secret = "s3cr3t-token-value"
 
-  /** Runs over `root`, whose `sh` takes `request` and `printenv` none, admitted to
+  /** Runs over `root`, whose `sh` takes `request`, `bash` 8Gi and 8 cores (over
+    * `build`'s cap), and `printenv` none, admitted to
     * `admissions`, waiting at most `within`.
     */
   private def over(root: Path, admissions: Admissions^, within: FiniteDuration): LocalRuns^ = {
     Files.createDirectories(root.resolve(".grit"))
-    Files.writeString(root.resolve(".grit/requests"), "build 1Gi 500m sh\nbuild 8Gi 1 cat\n")
+    Files.writeString(root.resolve(".grit/requests"), "build 1Gi 500m sh\nbuild 8Gi 8 bash\n")
     new LocalRuns(
       root,
       sys.env + ("GRIT_TEST_TOKEN" -> secret),
@@ -128,21 +129,15 @@ object LocalRunsAdmittedTests extends TestSuite {
         } finally runs.close()
       }
     }
-    test("NeverFits at start, nothing started") {
+    test("over its cap: run cut to it, GRIT_ADMITTED_CPUS the cut's") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
         val runs = over(root, admissions, 5.seconds)
         try {
-          val got = runs.start(argv("cat", "ran"), 10.seconds, Duration.Zero)
-          (got.map(_ => ()), held(admissions)) ==> (
-            Left(
-              HostError.Unadmitted(
-                NotAdmitted
-                  .NeverFits(ResourceRequest(build, right(Amount.of("8Gi", "1"))), allocatable)
-              )
-            ),
-            Vector()
-          )
+          val got = runs
+            .start(argv("bash", "-c", "echo $GRIT_ADMITTED_CPUS"), 10.seconds, 2.seconds)
+            .map(s => text(s.status))
+          got ==> Right("0 1\n")
         } finally runs.close()
       }
     }

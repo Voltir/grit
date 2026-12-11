@@ -29,8 +29,8 @@ import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Response, Sta
   *     "argv": ["<program>", "<arg>", …]}` (400 for any other `v` or shape), held open and
   *     answered a line at a time: `unrequested` when no line of `dir`'s requests begins `argv`;
   *     `unavailable <why>` when they or the capacity cannot be read; `refused <why>`
-  *     when it is never or not in time admitted to its capacity; else `waiting <totals>` each
-  *     [[Beat]] while it waits, then `admitted <cores, rounded up>`, then `beat` each [[Beat]].
+  *     when it is not admitted to its capacity in time; else `waiting <totals>` each
+  *     [[Beat]] while it waits, then `admitted <cores>` ([[Admission.cores]]), then `beat` each [[Beat]].
   *     Its share is held, for `argv` redacted by `redact` at `dir` on `machine`, until a line
   *     cannot be sent (the client has gone) or the listener closes.
   *   - `GET /command/machine_capacity`: the standing, naming this deployment's holders, every
@@ -189,11 +189,10 @@ object MachineListener {
       }
     }
     try
-      admissions.admitted(request, holder, Admissions.Within) { _ =>
+      admissions.admitted(request, holder, Admissions.Within) { admission =>
         sending.synchronized(in.set(true))
         entered.countDown()
-        val cores = (request.amount.millicores + 999) / 1000
-        var going = lines.send(s"admitted $cores")
+        var going = lines.send(s"admitted ${admission.cores}")
         while (going) {
           going =
             try { clock.sleep(beat); lines.send("beat") }

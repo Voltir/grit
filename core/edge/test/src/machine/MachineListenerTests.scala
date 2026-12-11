@@ -218,17 +218,37 @@ object MachineListenerTests extends TestSuite {
       } finally l.close()
     }
 
-    test("over its cap: refused, naming why") {
+    test("over the machine: admitted cut to it, its cores the cut's") {
       val a = new InMemoryAdmissions(allocatable)
       val l = listening(a)
       try {
         val s = connected(l)
         try {
           admit(s, Vector("hog"))
-          val why = NotAdmitted.NeverFits(
-            ResourceRequest(got(CapacityName.of("big")), got(Amount.of("64Gi", "8"))),
-            allocatable
-          )
+          held(s).until(!_.startsWith("waiting ")) ==> Some("admitted 4")
+        } finally s.close()
+      } finally l.close()
+    }
+
+    test("not admitted in time: refused, naming why") {
+      val why = NotAdmitted.NoRoom(
+        ResourceRequest(build, got(Amount.of("2Gi", "2"))),
+        Admissions.Within,
+        CapacityStanding(allocatable, Vector.empty, Vector.empty).totals
+      )
+      val a = new Admissions {
+        def admit(
+            r: ResourceRequest,
+            h: CapacityHolder,
+            w: FiniteDuration
+        ): Either[NotAdmitted, Admission^] = Left(why)
+        def standing: Either[String, CapacityStanding] = Left("not asked")
+      }
+      val l = listening(a)
+      try {
+        val s = connected(l)
+        try {
+          admit(s, Vector("./mill"))
           held(s).all() ==> Vector(s"refused ${why.message}")
         } finally s.close()
       } finally l.close()

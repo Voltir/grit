@@ -5,6 +5,12 @@ import scala.concurrent.duration.*
 /** A share of a machine's capacities, held until it is closed or its process ends. */
 trait Admission extends caps.SharedCapability {
 
+  /** What is held: the request asked, cut to what the machine allows ([[Allocatable.cut]]). */
+  def request: ResourceRequest
+
+  /** The held CPU in whole cores, rounded up, at least 1: what a held command may use. */
+  final def cores: Long = ((request.amount.millicores + 999) / 1000).max(1)
+
   /** Frees what it holds; closing again does nothing. */
   def close(): Unit
 }
@@ -12,9 +18,9 @@ trait Admission extends caps.SharedCapability {
 /** A machine's capacities, shared by every process on it that opens the same place. */
 trait Admissions extends caps.SharedCapability {
 
-  /** `request` held for `holder` once it fits beside what is held ([[Allocatable.fits]]),
-    * admitted strictly in arrival order across the machine, waiting at most `within`. A request
-    * that never fits is `NeverFits` at once.
+  /** `request`, cut to what the machine allows ([[Allocatable.cut]]), held for `holder` once it
+    * fits beside what is held ([[Allocatable.fits]]), admitted strictly in arrival order across
+    * the machine, waiting at most `within`.
     */
   def admit(
       request: ResourceRequest,
@@ -50,7 +56,13 @@ object Admissions {
         request: ResourceRequest,
         holder: CapacityHolder,
         within: FiniteDuration
-    ): Either[NotAdmitted, Admission^] = Right(new Admission { def close(): Unit = () })
+    ): Either[NotAdmitted, Admission^] = {
+      val asked = request
+      Right(new Admission {
+        val request: ResourceRequest = asked
+        def close(): Unit = ()
+      })
+    }
 
     def standing: Either[String, CapacityStanding] = Left("this machine's capacity is not bounded")
   }

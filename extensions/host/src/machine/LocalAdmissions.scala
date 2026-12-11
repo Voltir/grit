@@ -55,33 +55,37 @@ final class LocalAdmissions private (
   private val shut = new AtomicBoolean(false)
 
   def admit(
-      request: ResourceRequest,
+      asked: ResourceRequest,
       holder: CapacityHolder,
       within: FiniteDuration
-  ): Either[NotAdmitted, Admission^] =
-    if (allocatable.neverFits(request)) Left(NotAdmitted.NeverFits(request, allocatable))
-    else
-      monitor.synchronized {
-        val started = System.nanoTime() // clock-check: a wait within this process, never kept
-        checked(entered(request, holder)) match {
-          case Left(why) => Left(NotAdmitted.Unavailable(why))
-          case Right(waiter) =>
-            awaited(waiter, request, started, within) match {
-              case Waited.Room(name) =>
-                Right(new Admission { def close(): Unit = released(name) })
-              case Waited.Out =>
-                released(waiter)
-                val waited = (System.nanoTime() - started).nanos // clock-check: as `started`
-                checked(locked(standingOf).totals) match {
-                  case Right(totals) => Left(NotAdmitted.NoRoom(request, waited, totals))
-                  case Left(why) => Left(NotAdmitted.Unavailable(why))
-                }
-              case Waited.Failed(why) =>
-                released(waiter)
-                Left(NotAdmitted.Unavailable(why))
-            }
-        }
+  ): Either[NotAdmitted, Admission^] = {
+    val request = allocatable.cut(asked)
+    monitor.synchronized {
+      val started = System.nanoTime() // clock-check: a wait within this process, never kept
+      checked(entered(request, holder)) match {
+        case Left(why) => Left(NotAdmitted.Unavailable(why))
+        case Right(waiter) =>
+          awaited(waiter, request, started, within) match {
+            case Waited.Room(name) =>
+              val held = request
+              Right(new Admission {
+                val request: ResourceRequest = held
+                def close(): Unit = released(name)
+              })
+            case Waited.Out =>
+              released(waiter)
+              val waited = (System.nanoTime() - started).nanos // clock-check: as `started`
+              checked(locked(standingOf).totals) match {
+                case Right(totals) => Left(NotAdmitted.NoRoom(request, waited, totals))
+                case Left(why) => Left(NotAdmitted.Unavailable(why))
+              }
+            case Waited.Failed(why) =>
+              released(waiter)
+              Left(NotAdmitted.Unavailable(why))
+          }
       }
+    }
+  }
 
   def standing: Either[String, CapacityStanding] =
     monitor.synchronized(checked(locked(standingOf)))

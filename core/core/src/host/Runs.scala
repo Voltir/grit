@@ -65,8 +65,8 @@ trait Runs extends caps.SharedCapability {
     * `timeout` or [[Runs.Longest]], the less, or once its output passes
     * [[Workspace.MaxFileBytes]]; its id and how it stands once it ends or `wait` passes,
     * whichever is first; `Waiting` while waiting to be admitted. `Left`: `Busy` when [[Runs.Most]]
-    * are going or waiting, and nothing starts; `Unadmitted` when it never fits or admissions
-    * can't be read; `TooLarge` when its output passed the most, and it is forgotten; `Failed`
+    * are going or waiting, and nothing starts; `Unadmitted` when it is not admitted in time or
+    * admissions can't be read; `TooLarge` when its output passed the most, and it is forgotten; `Failed`
     * when it cannot start.
     */
   def start(

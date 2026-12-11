@@ -36,8 +36,20 @@ final case class Allocatable private (total: Amount, caps: Map[CapacityName, Amo
     withAll.within(total) && caps.get(request.capacity).forall(withOwn.within)
   }
 
-  /** Whether `request` would not fit even with nothing held: over its cap, or over `total`. */
-  def neverFits(request: ResourceRequest): Boolean = !fits(request, Vector.empty)
+  /** `request` with each part, memory and CPU, at most its capacity's cap, or `total` when its
+    * capacity is not declared: what is admitted in its place, so that every request fits once
+    * nothing else is held.
+    */
+  def cut(request: ResourceRequest): ResourceRequest = {
+    val bound = caps.getOrElse(request.capacity, total)
+    val asked = request.amount
+    request.copy(amount =
+      Amount.clamped(
+        asked.mebibytes.min(bound.mebibytes),
+        asked.millicores.min(bound.millicores)
+      )
+    )
+  }
 }
 
 object Allocatable {

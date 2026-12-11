@@ -103,12 +103,17 @@ abstract class AdmissionsContract extends TestSuite {
         Right(())
       )
     }
-    test("NeverFits at once") {
+    test("one larger than the machine is admitted cut to it, its admission carrying the cut") {
       val admissions = make(machine)
-      val started = System.nanoTime()
-      val got = closed(admissions.admit(build("5Gi"), holder, 10.seconds))
-      val took = (System.nanoTime() - started).nanos
-      (got, took < 1.second) ==> (Left(NotAdmitted.NeverFits(build("5Gi"), machine)), true)
+      val asked = ResourceRequest(build("5Gi").capacity, amount("5Gi", "8"))
+      val got = admissions.admit(asked, holder, brief) match {
+        case Right(admission) =>
+          val held = (admission.request, admission.cores)
+          admission.close()
+          Right(held)
+        case Left(refused) => Left(refused)
+      }
+      got ==> Right((ResourceRequest(asked.capacity, amount("4Gi", "4")), 4L))
     }
     test("past within, NoRoom with its totals") {
       val admissions = make(machine)

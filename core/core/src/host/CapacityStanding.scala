@@ -131,19 +131,11 @@ object CapacityStanding {
 }
 
 enum NotAdmitted extends caps.Pure {
-  case NeverFits(request: ResourceRequest, allocatable: Allocatable)
   case NoRoom(request: ResourceRequest, waited: FiniteDuration, totals: CapacityStanding.Totals)
   case Unavailable(why: String)
 
   /** One or two sentences a person or model reads, naming no holder. */
   def message: String = this match {
-    case NeverFits(request, allocatable) =>
-      val bound = allocatable.caps.get(request.capacity) match {
-        case Some(cap) => s"its cap is ${Amount.written(cap)}"
-        case None => s"its total is ${Amount.written(allocatable.total)}"
-      }
-      s"${Amount.written(request.amount)} never fits in " +
-        s"`${CapacityName.value(request.capacity)}` on this machine: $bound."
     case NoRoom(request, waited, totals) =>
       s"${Amount.written(request.amount)} did not fit in " +
         s"`${CapacityName.value(request.capacity)}` within ${CapacityStanding.age(waited)}: " +

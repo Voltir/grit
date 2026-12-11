@@ -38,7 +38,8 @@ import grit.host.checkout.Checkout.attempt
   *
   * Each command first waits at most [[Admissions.Within]] to be admitted for its request
   * ([[LocalResourceRequests.at]]), as `CapacityHolder.of(<argv, redacted>, at)`, and holds it until it
-  * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`, cores rounded up.
+  * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`,
+  * [[Admission.cores]].
   */
 final class LocalRuns private[checkout] (
     root: Path,
@@ -128,8 +129,7 @@ final class LocalRuns private[checkout] (
 
   /** `argv` kept under a fresh id: started at once, its watcher started, with no `request`;
     * else waiting to be admitted on a thread of its own, which starts it once admitted. `Busy` when
-    * [[Runs.Most]] are going or waiting; `Unadmitted` when `request` never fits or the
-    * admissions cannot be read.
+    * [[Runs.Most]] are going or waiting; `Unadmitted` when the admissions cannot be read.
     */
   private def begun(
       argv: Argv,
@@ -139,9 +139,7 @@ final class LocalRuns private[checkout] (
     val room = request.fold(Right(None))(r =>
       admissions.standing match {
         case Left(why) => Left(HostError.Unadmitted(NotAdmitted.Unavailable(why)))
-        case Right(standing) if standing.allocatable.neverFits(r) =>
-          Left(HostError.Unadmitted(NotAdmitted.NeverFits(r, standing.allocatable)))
-        case Right(standing) => Right(Some((r, standing.totals)))
+        case Right(standing) => Right(Some((standing.allocatable.cut(r), standing.totals)))
       }
     )
     room.flatMap { room =>
@@ -163,15 +161,16 @@ final class LocalRuns private[checkout] (
               case Some((r, totals)) =>
                 attempt(Files.writeString(out, "")).map { _ =>
                   val holder = CapacityHolder.of(redaction(argv.written), at)
-                  val cpus = (r.amount.millicores + 999) / 1000
-                  val added = Admitted + ("GRIT_ADMITTED_CPUS" -> cpus.toString)
                   val entry =
                     new Entry(argv, clock.millis(), timeout, out, pid, Stage.Waiting(r, totals))
                   // Its use of `admissions` and this ends as the thread does: when the process
                   // it starts ends, or once it is refused or dropped, which `close` brings about
                   // and waits for.
                   val admitting = Thread.ofVirtual().unstarted { () =>
-                    admissions.admitted(r, holder, within)(_ => admittedRun(entry, added)) match {
+                    admissions.admitted(r, holder, within) { admission =>
+                      val cores = admission.cores.toString
+                      admittedRun(entry, Admitted + ("GRIT_ADMITTED_CPUS" -> cores))
+                    } match {
                       case Left(why) => refused(entry, why)
                       case Right(_) => ()
                     }

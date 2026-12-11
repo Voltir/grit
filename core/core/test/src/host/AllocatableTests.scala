@@ -4,7 +4,7 @@ import grit.std.either.Proven
 
 import utest.*
 
-/** [[Allocatable]]: what fits beside what is held, what never fits, and its file's text. */
+/** [[Allocatable]]: what fits beside what is held, what an ask is cut to, and its file's text. */
 object AllocatableTests extends TestSuite {
 
   private def amount(memory: String, cpu: String): Amount = Proven.right(Amount.of(memory, cpu))
@@ -32,13 +32,19 @@ object AllocatableTests extends TestSuite {
         machine.fits(ask("serve", "9Gi", "1"), oneBuild)
       ) ==> Vector(true, false, true, false, true, false)
     }
-    test("neverFits over its cap, and over total when its capacity is undeclared") {
+    test("cut takes each part to its cap, or to total when its capacity is undeclared") {
+      val twoCores = Proven.right(Allocatable.of(amount("18916Mi", "2"), Map.empty))
       Vector(
-        machine.neverFits(ask("build", "9Gi", "1")),
-        machine.neverFits(ask("build", "8Gi", "4")),
-        machine.neverFits(ask("serve", "12Gi", "8")),
-        machine.neverFits(ask("serve", "1Gi", "9"))
-      ) ==> Vector(true, false, false, true)
+        twoCores.cut(ask("build", "15Gi", "8")),
+        machine.cut(ask("build", "9Gi", "1")),
+        machine.cut(ask("serve", "1Gi", "9")),
+        machine.cut(ask("build", "2Gi", "1"))
+      ) ==> Vector(
+        ask("build", "15Gi", "2"),
+        ask("build", "8Gi", "1"),
+        ask("serve", "1Gi", "8"),
+        ask("build", "2Gi", "1")
+      )
     }
     test("a cap over total is refused") {
       Allocatable.of(amount("12Gi", "8"), Map(name("build") -> amount("16Gi", "4"))) ==>

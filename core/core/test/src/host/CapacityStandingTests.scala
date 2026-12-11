@@ -68,16 +68,11 @@ object CapacityStandingTests extends TestSuite {
       standing.totals.waiting(ask("serve", "1Gi", "1"), Duration.Zero) ==>
         "Waiting 0s for 1Gi 1 of `serve`: 7Gi 4 of the total 12Gi 8 held, 1 waiting."
     }
-    test("NotAdmitted's messages name the request and its bound, never a holder") {
-      val build = ask("build", "9Gi", "1")
+    test("NotAdmitted's messages name the request and its totals, never a holder") {
       Vector(
-        NotAdmitted.NeverFits(build, standing.allocatable),
-        NotAdmitted.NeverFits(ask("serve", "13Gi", "1"), standing.allocatable),
         NotAdmitted.NoRoom(ask("build", "8Gi", "4"), 30.minutes, standing.totals),
         NotAdmitted.Unavailable("`/x` cannot be read")
       ).map(_.message) ==> Vector(
-        "9Gi 1 never fits in `build` on this machine: its cap is 8Gi 4.",
-        "13Gi 1 never fits in `serve` on this machine: its total is 12Gi 8.",
         "8Gi 4 did not fit in `build` within 30m: 6Gi 3 of its cap 8Gi 4 held, " +
           "7Gi 4 of the total 12Gi 8, 1 waiting.",
         "This machine's capacity could not be checked: `/x` cannot be read"

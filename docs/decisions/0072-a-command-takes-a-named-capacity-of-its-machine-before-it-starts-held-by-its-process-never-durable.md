@@ -1,6 +1,6 @@
 # 0072. A command takes a named capacity of its machine before it starts, held by its process, never durable
 
-Status: accepted (2026-12-09)
+Status: accepted (2026-12-09), revised (2026-12-10)
 
 Context: several harnesses build on one machine: grit's coding runs, Claude Code, a person at a
 shell, another deployment. Each sees only its own builds, so their run limits (ADR 0070) add up
@@ -22,8 +22,11 @@ Decision:
 - **A machine's allocatable** is a total of memory and CPU, with named capacities (`build`) as
   caps over that one total: they bound it, they don't partition it. A request fits when it is
   within its capacity's cap, counting that capacity's holds, and within the total, counting
-  every hold; a capacity the machine does not declare is bounded by the total alone. One that
-  never fits is refused at once.
+  every hold; a capacity the machine does not declare is bounded by the total alone. A request
+  larger than the machine is not refused: each part, memory and CPU, is cut to the smaller of
+  its capacity's cap (when declared) and the total, and the cut request waits as any other,
+  which means for the whole capacity. What is admitted is the cut, and a held command is told
+  its cores from it, so a build sized for a larger machine runs on a smaller one.
 - **The request is read from the repository**, its checked-in `.grit/requests`: the first line
   whose words begin the command names its capacity and amount, or `none`. A command no line
   matches runs unadmitted.
