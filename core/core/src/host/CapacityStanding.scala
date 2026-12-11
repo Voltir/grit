@@ -90,7 +90,7 @@ object CapacityStanding {
         s"Total ${Amount.written(total)}: ${Amount.written(totals.all)} held, " +
           s"${Amount.written(free(total, totals.all))} free."
       ) ++ capLines ++ section("Held:", held) ++
-        section("Waiting, in arrival order:", waiting)).mkString("\n")
+        section("Queued, in arrival order:", waiting)).mkString("\n")
     }
   }
 
@@ -105,8 +105,8 @@ object CapacityStanding {
     /** That `request` has waited `waited` to be admitted, and what is held of its capacity and
       * in all.
       */
-    def waiting(request: ResourceRequest, waited: FiniteDuration): String =
-      s"Waiting ${age(waited)} for ${Amount.written(request.amount)} of " +
+    def queued(request: ResourceRequest, waited: FiniteDuration): String =
+      s"Queued ${age(waited)} for ${Amount.written(request.amount)} of " +
         s"`${CapacityName.value(request.capacity)}`: ${beside(request)}."
 
     /** What is held of `request`'s capacity and in all, and how many wait. */
@@ -116,8 +116,8 @@ object CapacityStanding {
       allocatable.caps.get(request.capacity) match {
         case Some(cap) =>
           val within = Amount.written(held.getOrElse(request.capacity, Amount.Zero))
-          s"$within of its cap ${Amount.written(cap)} held, $all $whole, ${this.waiting} waiting"
-        case None => s"$all $whole held, ${this.waiting} waiting"
+          s"$within of its cap ${Amount.written(cap)} held, $all $whole, ${this.waiting} queued"
+        case None => s"$all $whole held, ${this.waiting} queued"
       }
     }
   }

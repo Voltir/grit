@@ -176,8 +176,8 @@ object MachineListener {
         going = !entered.await(beat.toMillis, TimeUnit.MILLISECONDS) && sending.synchronized {
           !in.get && {
             val text = admissions.standing.fold(
-              why => s"to be admitted; the capacity could not be read: $why",
-              _.totals.waiting(request, (clock.millis() - started).millis)
+              why => s"Queued for admission; the capacity could not be read: $why",
+              _.totals.queued(request, (clock.millis() - started).millis)
             )
             // A send that throws counts as a client gone, so the asking thread still stops.
             val sent =

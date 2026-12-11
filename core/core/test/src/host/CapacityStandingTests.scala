@@ -58,15 +58,15 @@ object CapacityStandingTests extends TestSuite {
           |- `build` 4Gi 2 for 3m, by `./mill __.compile`
           |- `build` 2Gi 1 for 10s, by another run
           |- `test` 1Gi 1 for 1h5m, by another run
-          |Waiting, in arrival order:
+          |Queued, in arrival order:
           |- `build` 8Gi 4 for 1m, by another run""".stripMargin
     }
-    test("Totals.waiting names no holder") {
-      val line = standing.totals.waiting(ask("build", "8Gi", "4"), 90.seconds)
-      line ==> "Waiting 1m30s for 8Gi 4 of `build`: 6Gi 3 of its cap 8Gi 4 held, " +
-        "7Gi 4 of the total 12Gi 8, 1 waiting."
-      standing.totals.waiting(ask("serve", "1Gi", "1"), Duration.Zero) ==>
-        "Waiting 0s for 1Gi 1 of `serve`: 7Gi 4 of the total 12Gi 8 held, 1 waiting."
+    test("Totals.queued names no holder") {
+      val line = standing.totals.queued(ask("build", "8Gi", "4"), 90.seconds)
+      line ==> "Queued 1m30s for 8Gi 4 of `build`: 6Gi 3 of its cap 8Gi 4 held, " +
+        "7Gi 4 of the total 12Gi 8, 1 queued."
+      standing.totals.queued(ask("serve", "1Gi", "1"), Duration.Zero) ==>
+        "Queued 0s for 1Gi 1 of `serve`: 7Gi 4 of the total 12Gi 8 held, 1 queued."
     }
     test("NotAdmitted's messages name the request and its totals, never a holder") {
       Vector(
@@ -74,7 +74,7 @@ object CapacityStandingTests extends TestSuite {
         NotAdmitted.Unavailable("`/x` cannot be read")
       ).map(_.message) ==> Vector(
         "8Gi 4 did not fit in `build` within 30m: 6Gi 3 of its cap 8Gi 4 held, " +
-          "7Gi 4 of the total 12Gi 8, 1 waiting.",
+          "7Gi 4 of the total 12Gi 8, 1 queued.",
         "This machine's capacity could not be checked: `/x` cannot be read"
       )
     }

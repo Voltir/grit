@@ -1096,8 +1096,8 @@ object Coding {
       ToolSpec(
         ToolName("machine_capacity"),
         "How much memory and CPU this machine has free for builds, and what is using it or " +
-          "waiting for it. Commands this run started are named; others show only what they " +
-          "hold. A `run` waiting for memory or CPU shows here. Takes no arguments.",
+          "queued for it. Commands this run started are named; others show only what they " +
+          "hold. A `run` queued for memory or CPU shows here. Takes no arguments.",
         Args.of(NamedTuple.Empty).map(_ => ())
       ),
       Gate.Free,
@@ -1150,7 +1150,7 @@ object Coding {
     status match {
       case RunStatus.Queued(request, waited, totals) =>
         (
-          s"${lead}Not started yet, as `${id.written}`. ${totals.waiting(request, waited)}\n\n" +
+          s"${lead}Not started yet, as `${id.written}`. ${totals.queued(request, waited)}\n\n" +
             s"Call `tail` with id `${id.written}` to see how it stands, giving `wait` to wait " +
             "for it, or `stop` to end it.",
           false

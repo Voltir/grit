@@ -186,7 +186,7 @@ object MachineListenerTests extends TestSuite {
           one.close()
           val admitted = lines.until(!_.startsWith("waiting "))
           (
-            waiting.exists(_.startsWith("waiting Waiting ")),
+            waiting.exists(_.startsWith("waiting Queued ")),
             waiting.exists(_.contains("./mill")),
             admitted
           ) ==> (true, false, Some("admitted 2"))

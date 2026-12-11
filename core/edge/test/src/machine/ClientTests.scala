@@ -325,7 +325,7 @@ object ClientTests extends TestSuite {
       }
     }
 
-    test("waiting: says so once, naming the escape, and runs the command once admitted") {
+    test("queued: says so once, naming the escape, and runs the command once admitted") {
       inMachine { m =>
         val l = listening(m, new InMemoryAdmissions(allocatable))
         try {
@@ -342,7 +342,7 @@ object ClientTests extends TestSuite {
           (
             done.out,
             said.size,
-            said.forall(_.startsWith("grit: Waiting ")),
+            said.forall(_.startsWith("grit: Queued ")),
             said.forall(_.endsWith(" (GRIT_ADMITTED=1 before the command runs it now, unadmitted)"))
           ) ==> (Vector("ran 1 2"), 1, true, true)
         } finally l.close()

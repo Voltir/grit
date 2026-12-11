@@ -62,7 +62,7 @@ object ChecksTests extends TestSuite {
         late.clock.millis().millis
       ) ==> (
         Acceptance.Unrun(
-          "4Gi 2 did not fit in `build` within 7m30s: 6Gi 2 of the total 8Gi 4 held, 0 waiting."
+          "4Gi 2 did not fit in `build` within 7m30s: 6Gi 2 of the total 8Gi 4 held, 0 queued."
         ),
         within,
         Acceptance.Failed(WentOn.failed(named, None, "checking\n")),
