@@ -3,6 +3,7 @@ package grit.kit.run
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import grit.core.admin.InMemoryAdministration
+import grit.core.agent.{SubagentFixtures, Subagents}
 import grit.core.clock.{Clock, SetClock}
 import grit.core.document.InMemoryDocuments
 import grit.core.edge.InMemoryJoins
@@ -17,7 +18,6 @@ import grit.core.edge.{
   ServedEdge,
   Variable
 }
-import grit.core.agent.{SubagentFixtures, Subagents}
 import grit.core.edge.{Desk, DeskError, Desks, ToolRequest}
 import grit.core.files.NoIntake
 import grit.core.host.{Admissions, MachineName, RemoteRepository}
@@ -47,10 +47,16 @@ object ServingTests extends TestSuite {
   private def stopped(): Clock^ = new SetClock(java.time.Instant.EPOCH)
 
   // Fresh for each use: a suite object cannot hold a capability as a field.
-  private def stores: EdgeStores^ = advertisingTo(new InMemoryEdges)
+  private def stores: EdgeStores^ = advertisingTo(None)
 
-  /** [[stores]] registering their places through `desks`. */
-  private def advertisingTo(consume desks: Desks^): EdgeStores^ = {
+  /** [[stores]], each place's last advertised tools kept in `seen` when given. */
+  private def advertisingTo(
+      seen: Option[java.util.concurrent.ConcurrentHashMap[Place, ToolSet]]
+  ): EdgeStores^ = {
+    val desks: Desks^ = seen match {
+      case Some(kept) => new Advertising(new InMemoryEdges, kept)
+      case None => new InMemoryEdges
+    }
     val inbox = InMemoryInbox.fresh(Budget(java.time.ZoneOffset.UTC, None))
     EdgeStores(
       inbox,
@@ -453,7 +459,7 @@ object ServingTests extends TestSuite {
         def offered(pullRequests: PullRequests): Option[Boolean] = {
           val seen = new java.util.concurrent.ConcurrentHashMap[Place, ToolSet]()
           servedEdge(repo, pullRequests).open(
-            advertisingTo(new Advertising(new InMemoryEdges, seen)),
+            advertisingTo(Some(seen)),
             Map(TokenVar -> "t0ken"),
             Clock.system(),
             _ => ()
