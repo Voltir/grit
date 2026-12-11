@@ -73,4 +73,4 @@ builds started outside grit: a person's, Claude Code's, another repository's.
   an answer it does not know, the command runs unadmitted, saying so.
 
 What the code cannot say: a hold ends when the client's connection does, but the listener learns
-that only when a line it sends fails, so a closed client's hold is freed within two beats.
+that only when a line it sends fails, so a closed client's hold is freed within two beats (`MachineListener.Beat`).

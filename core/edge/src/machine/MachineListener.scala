@@ -38,8 +38,8 @@ import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Response, Sta
   */
 object MachineListener {
 
-  /** 5 seconds. */
-  val Beat: FiniteDuration = 5.seconds
+  /** 2 seconds: a client gone is learned of, and its hold freed, within two of them. */
+  val Beat: FiniteDuration = 2.seconds
 
   /** Listens at `at`, refused when it is not loopback, or as [[Listener.open]] refuses. */
   def open(

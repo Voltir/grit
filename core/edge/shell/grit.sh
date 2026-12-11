@@ -18,9 +18,10 @@
 set -uo pipefail
 
 here=${BASH_SOURCE[0]%/*}
-# Seconds with no line, before admitted, after which the listener counts as stopped: three of its
-# 5 s beats. GRIT_ADMIT_SILENCE overrides it, for tests.
-silence=${GRIT_ADMIT_SILENCE:-15}
+# Seconds with no line, before admitted, after which the listener counts as stopped: five of its
+# 2 s beats, so a listener slowed by load is not taken for gone. GRIT_ADMIT_SILENCE overrides it,
+# for tests.
+silence=${GRIT_ADMIT_SILENCE:-10}
 
 say() {
   printf 'grit: %s\n' "${1//[[:cntrl:]]/?}" >&2
