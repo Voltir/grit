@@ -108,7 +108,8 @@ object RecoveredSendLiveTests extends TestSuite {
           DbConfig.PasswordVar -> config.password,
           "FAKE_MCP_TOKEN" -> fake.token
         )
-        val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
+        val secrets =
+          Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
         // Enqueued before anything is launched: DBOS starts it at launch, as it starts a turn
         // it recovers.
         val read = ujson.Obj("owner" -> "o", "repo" -> "r", "path" -> "README.md")

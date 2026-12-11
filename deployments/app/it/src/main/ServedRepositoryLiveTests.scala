@@ -195,7 +195,8 @@ object ServedRepositoryLiveTests extends TestSuite {
         DbConfig.UserVar -> config.user,
         DbConfig.PasswordVar -> config.password
       )
-      val secrets = Secrets.of(all, d).fold(r => sys.error(r.message), identity)
+      val secrets =
+        Secrets.of(all, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       val delegate = ujson.Obj("agent" -> "coder", "task" -> task)
       val turn = (for {
         turn <- engine.inbox.ingest(

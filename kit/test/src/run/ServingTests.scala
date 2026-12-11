@@ -156,7 +156,11 @@ object ServingTests extends TestSuite {
       .of(subagents = subagents, repositories = Vector(clone))
       .fold(r => sys.error(r.message), identity)
     val secrets = Secrets
-      .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+      .of(
+        Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+        deployment,
+        Right("test-machine")
+      )
       .fold(r => sys.error(r.toString), identity)
     deployment.hosted.toList match {
       case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
@@ -331,7 +335,11 @@ object ServingTests extends TestSuite {
           .fold(r => sys.error(r.message), identity)
         val hosted = deployment.hosted
         val secrets = grit.kit.environment.Secrets
-          .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+          .of(
+            Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+            deployment,
+            Right("test-machine")
+          )
           .fold(r => sys.error(r.toString), identity)
         val name = s"grit-advert ${GitFixture.repository.place.written}"
         def advertising: Boolean =
@@ -395,7 +403,11 @@ object ServingTests extends TestSuite {
         )
         .fold(r => sys.error(r.message), identity)
       val secrets = grit.kit.environment.Secrets
-        .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+        .of(
+          Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
+          deployment,
+          Right("test-machine")
+        )
         .fold(r => sys.error(r.toString), identity)
       val admissions = Admissions.unbounded
       (
@@ -404,6 +416,59 @@ object ServingTests extends TestSuite {
       ) ==> (Vector.empty, Vector(grit.kit.deployment.Deployment.edgeOf(scratch)))
     }
 
+    test(
+      "serve whose machine is not the declared engine's, where several are declared, is refused before anything opens"
+    ) {
+      import grit.core.either.Got.got
+      val desktop = got(MachineName.of("desktop"))
+      val laptop = got(MachineName.of("laptop"))
+      val scratch = SubagentFixtures.scratch
+      val subagents = SubagentFixtures.ok(
+        Subagents.of(
+          Vector(
+            SubagentFixtures.ok(
+              SubagentFixtures.subagent(
+                SubagentFixtures.coder,
+                SubagentFixtures.coding,
+                Integrity.Member
+              )
+            )
+          )
+        )
+      )
+      val clone = RepositoryClone(
+        scratch,
+        java.nio.file.Path.of("/clones/scratch"),
+        java.nio.file.Path.of("/copies"),
+        None
+      )
+      val deployment = Deployments
+        .of(
+          subagents = subagents,
+          repositories = Vector(clone),
+          machine = desktop,
+          holding = Vector(scratch -> laptop),
+          runs = Map(laptop -> 1)
+        )
+        .fold(r => sys.error(r.message), identity)
+      val admissions = java.nio.file.Files.createTempDirectory("serving").resolve("admissions")
+      val env = Map(
+        "GRIT_DATABASE_URL" -> "jdbc:postgresql://127.0.0.1:1/unreached",
+        "GRIT_ADMISSIONS" -> admissions.toString
+      )
+      val secrets =
+        Secrets.of(env, deployment, Right("laptop")).fold(r => sys.error(r.toString), identity)
+      (
+        Kit.serving(
+          deployment,
+          secrets,
+          env,
+          Clock.system(),
+          new java.util.concurrent.CountDownLatch(1)
+        ),
+        java.nio.file.Files.exists(admissions)
+      ) ==> (Left(KitFailure.NotEngineMachine(laptop, desktop)), false)
+    }
     test("serve opens a machine listener that LocalListening names") {
       val dir = java.nio.file.Files.createTempDirectory("serving").resolve("admissions")
       val env = Map(
@@ -411,7 +476,7 @@ object ServingTests extends TestSuite {
         "GRIT_ADMISSIONS" -> dir.toString
       )
       val secrets = grit.kit.environment.Secrets
-        .of(env, grit.kit.deployment.Deployments.accepted())
+        .of(env, grit.kit.deployment.Deployments.accepted(), Right("test-machine"))
         .fold(r => sys.error(r.toString), identity)
       val answered = Launch.serving(
         secrets,

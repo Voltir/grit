@@ -9,7 +9,6 @@ import grit.chat.settings.Prefs
 import grit.core.admin.PlaceNames
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Reply, ServedEdge, Variable}
-import grit.core.host.MachineName
 import grit.core.id.{SourceId, TurnRef}
 import grit.core.identity.Account
 import grit.core.inbox.InboxError
@@ -167,12 +166,12 @@ import Backfills.*
   *     the working directory under `GRIT_SESSION` ([[Kit.find]]); refused when no chat was held
   *     there. It only reads, beside a running grit or none, never starts the engine, and never
   *     creates the conversation.
-  *   - **`machine <name>`: `grit machine`**, the workflows of the machine `<name>` on the
-  *     database another process is the engine of ([[Kit.serveMachine]]; ADR 0070): the runs of
-  *     each repository the deployment declares on that machine, each served by an edge of its
-  *     own, until stopped, reopening after a lost lock or the engine's restart. Refused when
-  *     `<name>` is no machine's name, when the deployment hosts nothing there or it is the
-  *     engine's, and when the engine last started under another build, version or compartments.
+  *   - **`machine`: `grit machine`**, the workflows of this machine (its host's name, or
+  *     `GRIT_MACHINE`) on the database another process is the engine of ([[Kit.serveMachine]];
+  *     ADR 0070): the runs of each repository the deployment declares on that machine, each
+  *     served by an edge of its own, until stopped, reopening after a lost lock or the engine's
+  *     restart. Refused when the deployment hosts nothing there or it is the engine's, and when
+  *     the engine last started under another build, version or compartments.
   *   - **`work [--in <repository> [--run <name>]] [--check '<command>'] <file>` or `work --dry <file>`: `grit work`**, the file's text said once to grit
   *     in the directory grit runs in, under `GRIT_SESSION`, through the kit's `work`
   *     ([[Work.run]]), with that directory's edge served as the chat serves it: the tools `GRIT_TOOLS` names, as in a run
@@ -243,14 +242,9 @@ object Main {
         Some(exitOnLeft(backfillTopics(args.drop(2).toVector)))
       else None
     val reported = cacheReported(args.toVector)
-    // `grit machine <name>`: that machine's workflows, beside the engine another process runs.
-    val machine: Option[MachineName] =
-      if (args.headOption.contains("machine"))
-        Some(exitOnLeft(args.toVector match {
-          case Vector(_, name) => MachineName.of(name)
-          case _ => Left("usage: grit machine <name>")
-        }))
-      else None
+    // `grit machine`: this machine's workflows, beside the engine another process runs.
+    val machine = args.headOption.contains("machine")
+    if (machine && args.length > 1) exitOnLeft.refuse("usage: grit machine")
     // `grit work <file>` or `grit work --dry <file>`: one text said in this directory, or with
     // `--in`, in a run of work in a declared repository's working copy.
     val working: Option[Work.Asked] =
@@ -339,7 +333,8 @@ object Main {
           repositories
         )
       )
-    val secrets = exitOnLeft(Secrets.of(env, deployment).left.map(_.message))
+    val secrets =
+      exitOnLeft(Secrets.of(env, deployment, LocalMachine.hostName()).left.map(_.message))
     val config = secrets.database
     val budget = deployment.assembly match {
       case Assembly.Retrieval(window, _) => window
@@ -369,7 +364,7 @@ object Main {
     val run = Launch.Run(announced = !tui, stubDelay)
 
     // This process, as the engine's row and this edge's registration name it.
-    val identity = LocalMachine.identity()
+    val identity = LocalMachine.identity(secrets.machine)
     // The process's own time and fresh values, read here at its root and passed down.
     val clock: Clock^ = Clock.system() // clock-check: the reference deployment's composition root
     val fresh: Fresh^ = Fresh.random()
@@ -385,8 +380,8 @@ object Main {
         if (env.contains(Variable.value(OpenRouterConfig.KeyVar)))
           uncleared(deployment.policy).foreach(line => System.err.println(exitOnLeft.line(line)))
         Kit.serve(deployment, env).left.map(_.message).swap.toOption
-      } else if (machine.nonEmpty)
-        machine.flatMap(m => Kit.serveMachine(deployment, m, env).left.map(_.message).swap.toOption)
+      } else if (machine)
+        Kit.serveMachine(deployment, env).left.map(_.message).swap.toOption
       else if (topicsBackfill.nonEmpty)
         topicsBackfill.flatMap(b =>
           topicsBackfilled(
@@ -513,7 +508,7 @@ object Main {
         )
         None
       } else
-        Kit.open(config, deployment, clock) match {
+        Kit.open(config, deployment, secrets.machine, clock) match {
           case Left(Unopened.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed)) =>
             // Another grit runs the engine: its turns are sent to it, as a TUI's are.
             val link =

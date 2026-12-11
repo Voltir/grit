@@ -6,9 +6,10 @@ import utest.*
 object LocalMachineTests extends TestSuite {
 
   val tests = Tests {
-    test("the identity names this process's pid and this machine's host name") {
-      LocalMachine.identity() ==> grit.core.host.ProcessIdentity(
-        java.net.InetAddress.getLocalHost.getHostName,
+    test("the identity names the machine it is given and this pid") {
+      val desktop = grit.core.host.MachineName.of("desktop").fold(sys.error, identity)
+      LocalMachine.identity(desktop) ==> grit.core.host.ProcessIdentity(
+        desktop,
         ProcessHandle.current().pid()
       )
     }

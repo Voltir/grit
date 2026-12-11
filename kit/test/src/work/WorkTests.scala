@@ -789,7 +789,11 @@ object WorkTests extends TestSuite {
       deployment,
       // A database no run reaches: each refusal comes before the console opens.
       Secrets
-        .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://127.0.0.1:1/unreached"), deployment)
+        .of(
+          Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://127.0.0.1:1/unreached"),
+          deployment,
+          Right("test-machine")
+        )
         .fold(r => sys.error(r.message), identity),
       env,
       Redaction.of(Map.empty),

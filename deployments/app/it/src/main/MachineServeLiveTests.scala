@@ -53,7 +53,8 @@ object MachineServeLiveTests extends TestSuite {
     private val ended = new AtomicReference[Option[Either[KitFailure, Unit]]](None)
     private val thread = {
       val env = ServedDeployment.env(config)
-      val secrets = Secrets.of(env, d).fold(r => sys.error(r.message), identity)
+      val secrets =
+        Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       new Thread(() =>
         ended.set(
           Some(
@@ -205,8 +206,8 @@ object MachineServeLiveTests extends TestSuite {
       val desk = MachineName.of("desk").fold(sys.error, identity)
       val onEngine = ServedRepositoryLiveTests.deployment(clone)
       (
-        Kit.serveMachine(pinned(clone), desk, env),
-        Kit.serveMachine(onEngine, MachineName.Local, env)
+        Kit.serveMachine(pinned(clone), env + ("GRIT_MACHINE" -> "desk")),
+        Kit.serveMachine(onEngine, env + ("GRIT_MACHINE" -> MachineName.value(MachineName.Local)))
       ) ==> (
         (Left(KitFailure.NothingHosted(desk)), Left(KitFailure.NothingHosted(MachineName.Local)))
       )

@@ -70,7 +70,8 @@ object ReachLiveTests extends TestSuite {
           DbConfig.UserVar -> c.user,
           DbConfig.PasswordVar -> c.password
         ),
-        deployment
+        deployment,
+        Right("test-machine")
       )
       .fold(r => sys.error(r.message), identity)
 

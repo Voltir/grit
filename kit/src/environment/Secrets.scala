@@ -2,6 +2,7 @@ package grit.kit.environment
 
 import java.nio.file.Path
 
+import grit.core.host.MachineName
 import grit.core.secret.Secret
 import grit.dbos.sql.DbConfig
 import grit.kit.deployment.{Deployment, Placer}
@@ -22,6 +23,12 @@ enum SecretsRefusal {
   /** The machine's admissions directory is named, but not as an absolute path: `why`. */
   case AdmissionsDir(why: String)
 
+  /** The host's name is no machine's name, and `GRIT_MACHINE` is unset: set it. */
+  case HostUnnamed(why: String)
+
+  /** `GRIT_MACHINE` is set, but not to a machine's name: `why`. */
+  case MachineMalformed(why: String)
+
   /** A model key is set, and the deployment's policy assigns a pair whose gateway's key is
     * not.
     */
@@ -32,6 +39,9 @@ enum SecretsRefusal {
     case Key(refusal) => refusal.message
     case FilesDir(why) => why
     case AdmissionsDir(why) => why
+    case HostUnnamed(why) =>
+      s"this host's name is no machine's name ($why): set ${Secrets.MachineVar}"
+    case MachineMalformed(why) => s"${Secrets.MachineVar}: $why"
     case Unkeyed(unkeyed) => unkeyed.message
   }
 }
@@ -43,23 +53,31 @@ enum SecretsRefusal {
   * bytes in (`GRIT_FILES_DIR`; `None`: one of the machine's temporary directory, by the
   * database, [[grit.kit.run.Launch.area]]), and the directory this machine keeps its admissions in
   * (`GRIT_ADMISSIONS`, else `$XDG_STATE_HOME/grit/admissions`, else
-  * `$HOME/.local/state/grit/admissions`; `None` when none of them is set).
+  * `$HOME/.local/state/grit/admissions`; `None` when none of them is set), and the machine
+  * this process runs on: `GRIT_MACHINE`, else its host's name.
   */
 final case class Secrets private (
     database: DbConfig,
     keys: Option[Keys],
     jev: Option[JevConfig],
     files: Option[Path],
-    admissions: Option[Path]
+    admissions: Option[Path],
+    machine: MachineName
 )
 
 object Secrets {
 
   /** `env`'s secrets for `deployment`: the first variable missing or malformed that it needs
     * refuses it, as does, when a model key is set, the first pair its policy assigns whose
-    * gateway's key is not ([[Keys.missing]]).
+    * gateway's key is not ([[Keys.missing]]), and, with no `GRIT_MACHINE`, a `host` that names
+    * no machine ([[SecretsRefusal.HostUnnamed]]). `host` is the name this machine's host gives
+    * itself, or why it cannot be read ([[grit.host.machine.LocalMachine.hostName]]).
     */
-  def of(env: Map[String, String], deployment: Deployment): Either[SecretsRefusal, Secrets] =
+  def of(
+      env: Map[String, String],
+      deployment: Deployment,
+      host: Either[String, String]
+  ): Either[SecretsRefusal, Secrets] =
     for {
       database <- DbConfig.fromEnv(env).left.map(SecretsRefusal.Database(_))
       keys <- Keys.of(env).left.map(SecretsRefusal.Key(_))
@@ -79,7 +97,18 @@ object Secrets {
             .toRight(SecretsRefusal.FilesDir(s"$FilesDirVar must be an absolute path"))
       }
       admissions <- admissionsIn(env)
-    } yield Secrets(database, keys, jev, files, admissions)
+      machine <- machineIn(env, host)
+    } yield Secrets(database, keys, jev, files, admissions, machine)
+
+  /** The machine this process runs on, as [[Secrets.of]] reads it from `env` and `host`. */
+  def machineIn(
+      env: Map[String, String],
+      host: Either[String, String]
+  ): Either[SecretsRefusal, MachineName] =
+    env.get(MachineVar) match {
+      case Some(raw) => MachineName.of(raw.trim).left.map(SecretsRefusal.MachineMalformed(_))
+      case None => host.flatMap(MachineName.ofHost).left.map(SecretsRefusal.HostUnnamed(_))
+    }
 
   /** The machine's admissions directory, as [[Secrets]] says, each an absolute path. */
   private def admissionsIn(env: Map[String, String]): Either[SecretsRefusal, Option[Path]] = {
@@ -100,6 +129,9 @@ object Secrets {
 
   /** The machine's admissions directory, when set: `GRIT_ADMISSIONS`. */
   val AdmissionsVar: String = "GRIT_ADMISSIONS"
+
+  /** The machine this process runs on, when not its host's name: `GRIT_MACHINE`. */
+  val MachineVar: String = "GRIT_MACHINE"
 
   /** The file area's directory, when set: `GRIT_FILES_DIR`. */
   val FilesDirVar: String = "GRIT_FILES_DIR"

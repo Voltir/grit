@@ -85,6 +85,11 @@ enum KitFailure {
     */
   case NothingHosted(machine: MachineName)
 
+  /** [[Kit.serve]] runs the engine, and this process is on another machine of a deployment
+    * declaring several.
+    */
+  case NotEngineMachine(machine: MachineName, engine: MachineName)
+
   /** A machine's executor would not open ([[Kit.serveMachine]]). */
   case Refused(why: ExecutorRefused)
 
@@ -100,6 +105,9 @@ enum KitFailure {
     case NothingHosted(machine) =>
       s"the deployment hosts no repository on the machine ${MachineName.value(machine)}, " +
         "or it is the engine's own: nothing would run there"
+    case NotEngineMachine(machine, engine) =>
+      s"this is the machine ${MachineName.value(machine)}; the deployment's engine runs on " +
+        s"${MachineName.value(engine)}: serve there, or run grit machine here"
     case Refused(why) => why.message
     case Capacities(why) => s"this machine's admissions could not be opened: $why"
   }
@@ -139,8 +147,9 @@ object Kit {
     * blocking the calling thread until the process is stopped. It installs a shutdown hook
     * that stops serving, closes each edge, then the engine (which waits up to 30 s for running
     * turns), holding the process open [[ClosedWithin]] for them. Refused before the engine
-    * opens when a secret or an edge's variable is missing; an edge refusing to open closes
-    * those already opened. Each repository it hosts on the engine's machine
+    * opens when a secret or an edge's variable is missing, or when this process is not on the
+    * engine's machine of a deployment declaring several ([[KitFailure.NotEngineMachine]]); an
+    * edge refusing to open closes those already opened. Each repository it hosts on the engine's machine
     * ([[Deployment.hostedOn]]) is served at its place by an edge of its own, a coding child's run in its own working copy, pushing as its clone's pull requests say
     * ([[grit.kit.deployment.PullRequests]]). Once the engine opens, and before any edge does, what the deployment's
     * identities no longer trust is ended ([[Engine.untrust]]); its edges open before any of its
@@ -167,28 +176,26 @@ object Kit {
         untilShutdown((clock, stopped) => serving(deployment, secrets, env, clock, stopped))
     }
 
-  /** Runs `deployment`'s workflows for `machine` on the database `env` names, blocking until
-    * the process is stopped: its [[Executor]], each repository it hosts on `machine` served by
+  /** Runs `deployment`'s workflows for this process's machine ([[Secrets.machine]]) on the
+    * database `env` names, blocking until the process is stopped: its [[Executor]], each
+    * repository it hosts on that machine served by
     * an edge of its own, then all its workflow bodies launched, unswept ([[opened]]); no other
     * edge, sweep or delivery; this machine's capacity admitted to builds started outside grit as
     * [[serve]] serves it. Stopped by its lock's loss or a new engine start, it closes and
     * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
-    * anything runs: [[KitFailure.NothingHosted]] when the deployment hosts nothing on
-    * `machine`, or `machine` is its engine's; or as [[Executor.open]] refuses.
+    * anything runs: as [[serve]] is by a secret; [[KitFailure.NothingHosted]] when the
+    * deployment hosts nothing on this machine, or it is its engine's; or as [[Executor.open]]
+    * refuses.
     */
-  def serveMachine(
-      deployment: Deployment,
-      machine: MachineName,
-      env: Map[String, String]
-  ): Either[KitFailure, Unit] =
+  def serveMachine(deployment: Deployment, env: Map[String, String]): Either[KitFailure, Unit] =
     // A hosted repository's edge declares no variable: the token its served runs push with is
     // read at its open, which refuses it unset, since `needs` names an edge's own variables
     // and the token is its clone's.
-    hosting(deployment, machine)
-      .flatMap(_ => preflight(deployment, env, Nil))
+    preflight(deployment, env, Nil)
+      .flatMap(secrets => hosting(deployment, secrets.machine).map(_ => secrets))
       .flatMap(secrets =>
         untilShutdown((clock, stopped) =>
-          servingMachine(deployment, secrets, machine, env, clock, stopped)
+          servingMachine(deployment, secrets, secrets.machine, env, clock, stopped)
         )
       )
 
@@ -234,30 +241,34 @@ object Kit {
   ): Either[KitFailure, Unit] = {
     val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
-    Launch.serving(secrets, deployment.machines.engine, env, clock, log) { admissions =>
-      reopened(
-        stopped,
-        log,
-        _ == StoppedBy.LockLost,
-        _ => "engine lock lost: edges and engine closed; taking the lock again"
-      ) { again =>
-        life(deployment, secrets, env, clock, stopped, again, log, turns, admissions) match {
-          case Left(u: Unopened) =>
-            Left(
-              Refusal(
-                failed(u, clock),
-                u match {
-                  case Unopened.Lock(why) => Some(why.logged(clock.now()))
-                  case _ => None
-                }
+    val engine = deployment.machines.engine
+    if (deployment.machines.all.size > 1 && secrets.machine != engine)
+      Left(KitFailure.NotEngineMachine(secrets.machine, engine))
+    else
+      Launch.serving(secrets, engine, env, clock, log) { admissions =>
+        reopened(
+          stopped,
+          log,
+          _ == StoppedBy.LockLost,
+          _ => "engine lock lost: edges and engine closed; taking the lock again"
+        ) { again =>
+          life(deployment, secrets, env, clock, stopped, again, log, turns, admissions) match {
+            case Left(u: Unopened) =>
+              Left(
+                Refusal(
+                  failed(u, clock),
+                  u match {
+                    case Unopened.Lock(why) => Some(why.logged(clock.now()))
+                    case _ => None
+                  }
+                )
               )
-            )
-          case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
-          case Left(f: KitFailure) => Left(Refusal(f, None))
-          case Right(by) => Right(by)
+            case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
+            case Left(f: KitFailure) => Left(Refusal(f, None))
+            case Right(by) => Right(by)
+          }
         }
       }
-    }
   }
 
   /** [[serveMachine]] after its checks and without its shutdown hook, over `secrets`, until
@@ -483,7 +494,7 @@ object Kit {
       secrets.database,
       machine,
       deployment.runsUnder,
-      LocalMachine.identity(),
+      LocalMachine.identity(secrets.machine),
       deployment.budget,
       deployment.visibility,
       deployment.machines,
@@ -891,7 +902,7 @@ object Kit {
       announced: Boolean = false
   ): Either[KitFailure, Console.Opener^] = {
     val database = secrets.database
-    val identity = LocalMachine.identity()
+    val identity = LocalMachine.identity(secrets.machine)
     EngineLock.take(database) match {
       case Right(lock) =>
         Right(new Console.Opener {
@@ -1065,7 +1076,7 @@ object Kit {
           Link.attach(
             secrets.database,
             deployment.runsUnder,
-            LocalMachine.identity(),
+            LocalMachine.identity(secrets.machine),
             deployment.budget,
             deployment.visibility,
             deployment.machines,
@@ -1095,12 +1106,16 @@ object Kit {
             case None => unset(rest)
           }
       }
-    Secrets.of(env, deployment).left.map(KitFailure.Unconfigured(_)).flatMap { secrets =>
-      unset(needs).toLeft(secrets)
-    }
+    Secrets
+      .of(env, deployment, LocalMachine.hostName())
+      .left
+      .map(KitFailure.Unconfigured(_))
+      .flatMap { secrets =>
+        unset(needs).toLeft(secrets)
+      }
   }
 
-  /** `deployment`'s engine over `database`, held by this machine's process and opened with
+  /** `deployment`'s engine over `database`, held by this process on `machine` and opened with
     * `clock`, under the deployment's version, budget and visibility; it ends nothing. Refused
     * as [[Engine.open]] refuses: [[grit.dbos.engine.Unopened.Lock]] while another process holds
     * the database's engine.
@@ -1108,12 +1123,13 @@ object Kit {
   private[grit] def open(
       database: DbConfig,
       deployment: Deployment,
+      machine: MachineName,
       clock: Clock^
   ): Either[Unopened, Engine^] =
     Engine.open(
       database,
       deployment.runsUnder,
-      LocalMachine.identity(),
+      LocalMachine.identity(machine),
       deployment.budget,
       deployment.visibility,
       deployment.machines,
@@ -1128,7 +1144,7 @@ object Kit {
       secrets: Secrets,
       clock: Clock^
   ): Either[Unopened | KitFailure, Engine^] =
-    open(secrets.database, deployment, clock) match {
+    open(secrets.database, deployment, secrets.machine, clock) match {
       case Left(refused) => Left(refused)
       case Right(engine) =>
         trusting(engine, deployment) match {
