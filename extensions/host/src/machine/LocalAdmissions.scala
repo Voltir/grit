@@ -72,7 +72,7 @@ final class LocalAdmissions private (
                 val request: ResourceRequest = held
                 def close(): Unit = released(name)
               })
-            case Waited.Out =>
+            case Waited.ResourceLimit =>
               released(waiter)
               val waited = (System.nanoTime() - started).nanos // clock-check: as `started`
               checked(locked(standingOf).totals) match {
@@ -153,7 +153,7 @@ final class LocalAdmissions private (
             case Right(None) =>
               // clock-check: a wait within this process, never kept
               val left = within.toMillis - (System.nanoTime() - started) / 1000000
-              if (left <= 0) Some(Waited.Out)
+              if (left <= 0) Some(Waited.ResourceLimit)
               else
                 try {
                   monitor.wait(left.min(Poll.toMillis))
@@ -165,7 +165,7 @@ final class LocalAdmissions private (
                 }
           }
     }
-    got.getOrElse(Waited.Out)
+    got.getOrElse(Waited.ResourceLimit)
   }
 
   /** The hold's name when `waiter` is the first waiter and `request` fits beside every hold:
@@ -361,7 +361,7 @@ object LocalAdmissions {
 
   private enum Waited {
     case Held(name: String)
-    case Out
+    case ResourceLimit
     case Failed(why: String)
   }
 }
