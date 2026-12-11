@@ -49,8 +49,8 @@ abstract class AdmissionsContract extends TestSuite {
     case Left(refused) => Left(refused)
   }
 
-  private def noRoom(n: NotAdmitted): Boolean = n match {
-    case _: NotAdmitted.NoRoom => true
+  private def noFit(n: NotAdmitted): Boolean = n match {
+    case _: NotAdmitted.NoFit => true
     case _ => false
   }
 
@@ -80,7 +80,7 @@ abstract class AdmissionsContract extends TestSuite {
       val small = closed(admissions.admit(build("1Gi"), holder, brief))
       closed(first)
       thread.join(2000)
-      (waiting, small.left.map(noRoom), large.get) ==>
+      (waiting, small.left.map(noFit), large.get) ==>
         (1, Left(true), Some(Right(())))
     }
     test("an interrupted waiter is Unavailable, keeps its interrupt and leaves the queue") {
@@ -115,13 +115,13 @@ abstract class AdmissionsContract extends TestSuite {
       }
       got ==> Right((ResourceRequest(asked.capacity, amount("4Gi", "4")), 4L))
     }
-    test("past within, NoRoom with its totals") {
+    test("past within, NoFit with its totals") {
       val admissions = make(machine)
       val first = admissions.admit(build("3Gi"), holder, brief)
       val got = closed(admissions.admit(build("2Gi"), holder, brief))
       closed(first)
       got match {
-        case Left(NotAdmitted.NoRoom(request, waited, totals)) =>
+        case Left(NotAdmitted.NoFit(request, waited, totals)) =>
           (request, waited >= brief, totals.held, totals.all, totals.waiting) ==>
             (
               build("2Gi"),
@@ -130,7 +130,7 @@ abstract class AdmissionsContract extends TestSuite {
               amount("3Gi", "1"),
               0
             )
-        case other => other ==> Left("NoRoom")
+        case other => other ==> Left("NoFit")
       }
     }
     test("admitted closes when its body throws") {
@@ -147,7 +147,7 @@ abstract class AdmissionsContract extends TestSuite {
       closed(first)
       val third = closed(admissions.admit(build("3Gi"), holder, brief))
       closed(second)
-      (first.isRight, second.isRight, third.left.map(noRoom)) ==>
+      (first.isRight, second.isRight, third.left.map(noFit)) ==>
         (true, true, Left(true))
     }
   }

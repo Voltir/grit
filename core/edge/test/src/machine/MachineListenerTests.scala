@@ -231,7 +231,7 @@ object MachineListenerTests extends TestSuite {
     }
 
     test("not admitted in time: refused, naming why") {
-      val why = NotAdmitted.NoRoom(
+      val why = NotAdmitted.NoFit(
         ResourceRequest(build, got(Amount.of("2Gi", "2"))),
         Admissions.Within,
         CapacityStanding(allocatable, Vector.empty, Vector.empty).totals

@@ -755,7 +755,7 @@ object Coding {
                     argv,
                     CommitCheck.unchecked(
                       s"`${c.written}`",
-                      HostError.Unadmitted(NotAdmitted.NoRoom(request, waited, totals))
+                      HostError.Unadmitted(NotAdmitted.NoFit(request, waited, totals))
                     )
                   )
                 case RunStatus.Stopped(after, _) =>

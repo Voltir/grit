@@ -89,7 +89,7 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
 
   /** When `run` is admitted and starts; `None` when never within [[Admissions.Within]]. */
   private def begins(run: Run): Option[FiniteDuration] =
-    run.script.room.fold(Some(run.from))(r =>
+    run.script.queued.fold(Some(run.from))(r =>
       r.after.filter(_ < Admissions.Within).map(run.from + _)
     )
 
@@ -111,17 +111,19 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
         kept = kept.filterNot(_._1 == id)
         Left(HostError.TooLarge(RelPath.Root, Workspace.MaxFileBytes + 1, Workspace.MaxFileBytes))
       } else
-        (run.stopped, run.script.room) match {
+        (run.stopped, run.script.queued) match {
           case (Some(at), _) =>
             Right(
               RunStatus.Stopped(begins(run).filter(_ <= at).fold(Duration.Zero)(at - _), output)
             )
-          case (None, Some(room)) if !started(run) && going(run) =>
-            Right(RunStatus.Waiting(room.request, now - run.from, room.totals))
-          case (None, Some(room)) if !started(run) =>
+          case (None, Some(queued)) if !started(run) && going(run) =>
+            Right(RunStatus.Waiting(queued.request, now - run.from, queued.totals))
+          case (None, Some(queued)) if !started(run) =>
             kept = kept.filterNot(_._1 == id)
             Left(
-              HostError.Unadmitted(NotAdmitted.NoRoom(room.request, Admissions.Within, room.totals))
+              HostError.Unadmitted(
+                NotAdmitted.NoFit(queued.request, Admissions.Within, queued.totals)
+              )
             )
           case (None, _) if going(run) =>
             Right(RunStatus.Going(now - begins(run).getOrElse(run.from), run.timeout, output))
@@ -159,7 +161,7 @@ object ScriptedRuns {
 
   /** What a command does: writes `early` at once, and `late` as it ends, `lasts` after it
     * starts (never, when `None`), with `exit`; `flood` writes past [[Workspace.MaxFileBytes]];
-    * with `room`, it starts only once admitted.
+    * with `queued`, it starts only once admitted.
     */
   final case class Script(
       early: String,
@@ -167,14 +169,14 @@ object ScriptedRuns {
       lasts: Option[FiniteDuration],
       exit: Int,
       flood: Boolean = false,
-      room: Option[Room] = None
+      queued: Option[Queued] = None
   )
 
   /** A command waiting to be admitted for `request` beside `totals`, admitted `after` it is started
     * (never, when `None`); one not admitted within [[Admissions.Within]] is `Unadmitted` and
     * forgotten.
     */
-  final case class Room(
+  final case class Queued(
       request: ResourceRequest,
       totals: CapacityStanding.Totals,
       after: Option[FiniteDuration]

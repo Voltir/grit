@@ -687,7 +687,7 @@ object AllowlistedCodingTests extends TestSuite {
             "",
             Some(Duration.Zero),
             0,
-            room = Some(ScriptedRuns.Room(buildRequest, crowded, Some(1.minute)))
+            queued = Some(ScriptedRuns.Queued(buildRequest, crowded, Some(1.minute)))
           ))
         ),
         allowlist(10.minutes)
@@ -1705,7 +1705,7 @@ object AllowlistedCodingTests extends TestSuite {
             "",
             Some(Duration.Zero),
             0,
-            room = Some(ScriptedRuns.Room(buildRequest, crowded, None))
+            queued = Some(ScriptedRuns.Queued(buildRequest, crowded, None))
           ),
           committing -> instant
         )

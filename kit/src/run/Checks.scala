@@ -40,7 +40,7 @@ object Checks {
 
   /** The run `id` of `runs`, standing as `status`, waited for until it ends or `left` is none:
     * its exit, `None` when it was killed or stopped, and its output; still waiting to be
-    * admitted then, stopped, and `NoRoom`.
+    * admitted then, stopped, and `NoFit`.
     */
   @tailrec private def ended(
       runs: Runs^,
@@ -50,7 +50,7 @@ object Checks {
   ): Either[HostError, Either[NotAdmitted, (Option[Int], String)]] = status match {
     case RunStatus.Waiting(request, waited, totals) if left() <= Duration.Zero =>
       val _ = runs.stop(id)
-      Right(Left(NotAdmitted.NoRoom(request, waited, totals)))
+      Right(Left(NotAdmitted.NoFit(request, waited, totals)))
     case RunStatus.Going(_, _, _) if left() <= Duration.Zero =>
       runs.stop(id) match {
         case Right((_, next)) => ended(runs, id, next, left)

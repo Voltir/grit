@@ -136,13 +136,13 @@ final class LocalRuns private[checkout] (
       timeout: FiniteDuration,
       request: Option[ResourceRequest]
   ): Either[HostError, (RunId, Entry)] = {
-    val room = request.fold(Right(None))(r =>
+    val queued = request.fold(Right(None))(r =>
       admissions.standing match {
         case Left(why) => Left(HostError.Unadmitted(NotAdmitted.Unavailable(why)))
         case Right(standing) => Right(Some((standing.allocatable.cut(r), standing.totals)))
       }
     )
-    room.flatMap { room =>
+    queued.flatMap { queued =>
       synchronized {
         opened().flatMap { _ =>
           if (kept.values.asScala.count(_.live) >= Runs.Most) Left(HostError.Busy(Runs.Most))
@@ -150,7 +150,7 @@ final class LocalRuns private[checkout] (
             val id = unused()
             val out = own.resolve(s"${id.written}.out")
             val pid = own.resolve(s"${id.written}.pid")
-            room match {
+            queued match {
               case None =>
                 launched(argv, out, pid, Admitted).map { started =>
                   val entry = new Entry(argv, clock.millis(), timeout, out, pid, started)

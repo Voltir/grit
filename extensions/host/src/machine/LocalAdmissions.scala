@@ -66,7 +66,7 @@ final class LocalAdmissions private (
         case Left(why) => Left(NotAdmitted.Unavailable(why))
         case Right(waiter) =>
           awaited(waiter, request, started, within) match {
-            case Waited.Room(name) =>
+            case Waited.Held(name) =>
               val held = request
               Right(new Admission {
                 val request: ResourceRequest = held
@@ -76,7 +76,7 @@ final class LocalAdmissions private (
               released(waiter)
               val waited = (System.nanoTime() - started).nanos // clock-check: as `started`
               checked(locked(standingOf).totals) match {
-                case Right(totals) => Left(NotAdmitted.NoRoom(request, waited, totals))
+                case Right(totals) => Left(NotAdmitted.NoFit(request, waited, totals))
                 case Left(why) => Left(NotAdmitted.Unavailable(why))
               }
             case Waited.Failed(why) =>
@@ -149,7 +149,7 @@ final class LocalAdmissions private (
         else
           checked(admitted(waiter, request)) match {
             case Left(why) => Some(Waited.Failed(why))
-            case Right(Some(name)) => Some(Waited.Room(name))
+            case Right(Some(name)) => Some(Waited.Held(name))
             case Right(None) =>
               // clock-check: a wait within this process, never kept
               val left = within.toMillis - (System.nanoTime() - started) / 1000000
@@ -360,7 +360,7 @@ object LocalAdmissions {
   private final case class Own(entry: Entry, channel: FileChannel)
 
   private enum Waited {
-    case Room(name: String)
+    case Held(name: String)
     case Out
     case Failed(why: String)
   }

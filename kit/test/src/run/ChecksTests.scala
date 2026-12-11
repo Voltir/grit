@@ -43,7 +43,7 @@ object ChecksTests extends TestSuite {
           "passed\n",
           Some(lasts),
           0,
-          room = Some(ScriptedRuns.Room(request, crowded, after))
+          queued = Some(ScriptedRuns.Queued(request, crowded, after))
         )
       )
     )
