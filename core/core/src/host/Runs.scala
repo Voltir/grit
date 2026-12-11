@@ -40,7 +40,7 @@ final case class RunOutput(text: String, file: RelPath) extends caps.Pure
 enum RunStatus {
 
   /** Not yet started: waited `waited` to be admitted for `request`. */
-  case Waiting(request: ResourceRequest, waited: FiniteDuration, totals: CapacityStanding.Totals)
+  case Queued(request: ResourceRequest, waited: FiniteDuration, totals: CapacityStanding.Totals)
 
   /** Still running after `elapsed`; it is killed at `timeout`. */
   case Going(elapsed: FiniteDuration, timeout: FiniteDuration, output: RunOutput)
@@ -64,7 +64,7 @@ trait Runs extends caps.SharedCapability {
   /** `argv` started with nothing on its input, and killed with everything it started at
     * `timeout` or [[Runs.Longest]], the less, or once its output passes
     * [[Workspace.MaxFileBytes]]; its id and how it stands once it ends or `wait` passes,
-    * whichever is first; `Waiting` while waiting to be admitted. `Left`: `Busy` when [[Runs.Most]]
+    * whichever is first; `Queued` while waiting to be admitted. `Left`: `Busy` when [[Runs.Most]]
     * are going or waiting, and nothing starts; `Unadmitted` when it is not admitted in time or
     * admissions can't be read; `TooLarge` when its output passed the most, and it is forgotten; `Failed`
     * when it cannot start.

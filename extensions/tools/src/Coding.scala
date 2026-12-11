@@ -749,7 +749,7 @@ object Coding {
                   )
                 // Past its wait, still not admitted: stopped, as a run still going is, so the
                 // whole call stays within its bound.
-                case RunStatus.Waiting(request, waited, totals) =>
+                case RunStatus.Queued(request, waited, totals) =>
                   val _ = runs.stop(s.id)
                   stopped(
                     argv,
@@ -1148,7 +1148,7 @@ object Coding {
       limit: Int
   ): (text: String, failed: Boolean) =
     status match {
-      case RunStatus.Waiting(request, waited, totals) =>
+      case RunStatus.Queued(request, waited, totals) =>
         (
           s"${lead}Not started yet, as `${id.written}`. ${totals.waiting(request, waited)}\n\n" +
             s"Call `tail` with id `${id.written}` to see how it stands, giving `wait` to wait " +

@@ -48,7 +48,7 @@ object Checks {
       status: RunStatus,
       left: () => FiniteDuration
   ): Either[HostError, Either[NotAdmitted, (Option[Int], String)]] = status match {
-    case RunStatus.Waiting(request, waited, totals) if left() <= Duration.Zero =>
+    case RunStatus.Queued(request, waited, totals) if left() <= Duration.Zero =>
       val _ = runs.stop(id)
       Right(Left(NotAdmitted.ResourceLimit(request, waited, totals)))
     case RunStatus.Going(_, _, _) if left() <= Duration.Zero =>
@@ -56,7 +56,7 @@ object Checks {
         case Right((_, next)) => ended(runs, id, next, left)
         case Left(refused) => Left(refused)
       }
-    case RunStatus.Going(_, _, _) | RunStatus.Waiting(_, _, _) =>
+    case RunStatus.Going(_, _, _) | RunStatus.Queued(_, _, _) =>
       runs.tail(id, left().min(Runs.Wait)) match {
         case Right((_, next)) => ended(runs, id, next, left)
         case Left(refused) => Left(refused)

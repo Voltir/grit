@@ -117,7 +117,7 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
               RunStatus.Stopped(begins(run).filter(_ <= at).fold(Duration.Zero)(at - _), output)
             )
           case (None, Some(queued)) if !started(run) && going(run) =>
-            Right(RunStatus.Waiting(queued.request, now - run.from, queued.totals))
+            Right(RunStatus.Queued(queued.request, now - run.from, queued.totals))
           case (None, Some(queued)) if !started(run) =>
             kept = kept.filterNot(_._1 == id)
             Left(

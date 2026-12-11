@@ -70,7 +70,7 @@ object LocalRunsAdmittedTests extends TestSuite {
   }
 
   val tests = Tests {
-    test("past what is free it waits with an id, and starts when the hold before it ends") {
+    test("past what is free it is queued with an id, and starts when the hold before it ends") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
         val runs = over(root, admissions, 5.seconds)
@@ -81,7 +81,7 @@ object LocalRunsAdmittedTests extends TestSuite {
           val after = waiting.flatMap(w => runs.tail(w.id, 2.seconds)).map(t => text(t.status))
           (
             waiting.map(_.status match {
-              case RunStatus.Waiting(r, _, totals) => (r, totals.all)
+              case RunStatus.Queued(r, _, totals) => (r, totals.all)
               case other => other
             }),
             after

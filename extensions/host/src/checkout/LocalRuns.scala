@@ -162,7 +162,7 @@ final class LocalRuns private[checkout] (
                 attempt(Files.writeString(out, "")).map { _ =>
                   val holder = CapacityHolder.of(redaction(argv.written), at)
                   val entry =
-                    new Entry(argv, clock.millis(), timeout, out, pid, Stage.Waiting(r, totals))
+                    new Entry(argv, clock.millis(), timeout, out, pid, Stage.Queued(r, totals))
                   // Its use of `admissions` and this ends as the thread does: when the process
                   // it starts ends, or once it is refused or dropped, which `close` brings about
                   // and waits for.
@@ -192,7 +192,7 @@ final class LocalRuns private[checkout] (
   private def admittedRun(entry: Entry, added: Map[String, String]): Unit = {
     val started = synchronized {
       entry.stage.get match {
-        case Stage.Waiting(_, _) =>
+        case Stage.Queued(_, _) =>
           launched(entry.argv, entry.out, entry.pid, added) match {
             case Right(s) =>
               entry.stage.set(s)
@@ -210,7 +210,7 @@ final class LocalRuns private[checkout] (
   /** `entry`, still waiting, refused admission as `why`. */
   private def refused(entry: Entry, why: NotAdmitted): Unit = synchronized {
     entry.stage.get match {
-      case Stage.Waiting(_, _) => entry.stage.set(Stage.Refused(HostError.Unadmitted(why)))
+      case Stage.Queued(_, _) => entry.stage.set(Stage.Refused(HostError.Unadmitted(why)))
       case _ => ()
     }
   }
@@ -221,7 +221,7 @@ final class LocalRuns private[checkout] (
   private def ended(entry: Entry): Unit = {
     val going = synchronized {
       entry.stage.get match {
-        case Stage.Waiting(_, _) =>
+        case Stage.Queued(_, _) =>
           entry.stage.set(Stage.Dropped)
           entry.admitting.get.foreach(_.interrupt())
           None
@@ -302,9 +302,9 @@ final class LocalRuns private[checkout] (
     */
   private def statusOf(id: RunId, entry: Entry): Either[HostError, RunStatus] =
     entry.stage.get match {
-      case Stage.Waiting(request, totals) =>
+      case Stage.Queued(request, totals) =>
         val now = admissions.standing.map(_.totals).getOrElse(totals)
-        Right(RunStatus.Waiting(request, (clock.millis() - entry.requested).millis, now))
+        Right(RunStatus.Queued(request, (clock.millis() - entry.requested).millis, now))
       case Stage.Refused(error) =>
         forget(id, entry)
         Left(error)
@@ -396,7 +396,7 @@ object LocalRuns {
 
     /** Whether it waits to be admitted or its process runs: what counts towards [[Runs.Most]]. */
     def live: Boolean = stage.get match {
-      case Stage.Waiting(_, _) => true
+      case Stage.Queued(_, _) => true
       case Stage.Started(process, _) => process.isAlive
       case _ => false
     }
@@ -406,7 +406,7 @@ object LocalRuns {
     * started, or dropped while it waited.
     */
   private enum Stage {
-    case Waiting(request: ResourceRequest, totals: CapacityStanding.Totals)
+    case Queued(request: ResourceRequest, totals: CapacityStanding.Totals)
     case Started(process: Process, from: Long)
     case Refused(error: HostError)
     case Dropped
