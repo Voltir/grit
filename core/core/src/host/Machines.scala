@@ -16,8 +16,8 @@ final case class Machines private (
   def of(room: Place): MachineName =
     room.repository.flatMap(holding.get).getOrElse(engine)
 
-  /** Every machine named: the engine's and each holding a repository. */
-  def all: Set[MachineName] = holding.values.toSet + engine
+  /** Every machine named: the engine's, each holding a repository and each with a run limit. */
+  def all: Set[MachineName] = holding.values.toSet ++ runs.keySet + engine
 }
 
 object Machines {
@@ -26,8 +26,12 @@ object Machines {
   def on(engine: MachineName): Machines = Machines(engine, Map.empty, Map.empty)
 
   /** These, or why not: a repository held on two machines; a machine other than `engine` holding
-    * a repository with no run limit, or a limit below 1; a limit for `engine`, or for a machine
-    * holding nothing.
+    * a repository with no run limit, or a limit below 1; a limit for `engine`.
+    *
+    * @param runs
+    *   how many runs each machine other than the engine's takes at once; naming one declares it,
+    *   holding a repository or not. A machine with no executor running gets a queue registered
+    *   that nothing listens to.
     */
   def of(
       engine: MachineName,
@@ -53,8 +57,6 @@ object Machines {
         .collectFirst {
           case (m, _) if m == engine =>
             s"the engine's machine ${named(m)} takes no run limit: its queue has none"
-          case (m, _) if !elsewhere.contains(m) =>
-            s"the machine ${named(m)} has a run limit and holds no repository"
           case (m, n) if n < 1 => s"the machine ${named(m)}'s run limit, $n, is below 1"
         }
         .toLeft(())

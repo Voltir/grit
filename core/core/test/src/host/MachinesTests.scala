@@ -57,18 +57,17 @@ object MachinesTests extends TestSuite {
         Left("the machine laptop's run limit, 0, is below 1")
     }
 
-    test("a run limit for a machine holding nothing, or for the engine's, is refused") {
-      Vector(
-        Machines.of(
-          desktop,
-          Vector(scratch -> laptop),
-          Map(laptop -> 1, ok(MachineName.of("gone")) -> 1)
-        ),
-        Machines.of(desktop, Vector(scratch -> desktop), Map(desktop -> 1))
-      ) ==> Vector(
-        Left("the machine gone has a run limit and holds no repository"),
+    test("a run limit for the engine's machine is refused") {
+      Machines.of(desktop, Vector(scratch -> desktop), Map(desktop -> 1)) ==>
         Left("the engine's machine desktop takes no run limit: its queue has none")
-      )
+    }
+
+    test("a machine with a run limit and no repository is declared, and among every machine") {
+      val server = ok(MachineName.of("server"))
+      Machines
+        .of(desktop, Vector(scratch -> laptop), Map(laptop -> 1, server -> 2))
+        .map(m => (m.all, m.of(scratch.place), m.of(other.place))) ==>
+        Right((Set(desktop, laptop, server), laptop, desktop))
     }
 
     test("a repository held on the engine's machine needs no run limit") {
