@@ -250,6 +250,57 @@ object ToolboxTests extends TestSuite {
       }
     }
 
+    test(
+      "a believing tool's call is believed as its arguments say, bound for an edge or run here"
+    ) {
+      val described = new Hosted(echo.spec, Gate.Free, (t: String) => t, Believed.Default)
+        .believing(t => Believed.At(if (t == "page") Integrity.Untrusted else Integrity.Member))
+      val engine = Toolbox
+        .of(described)
+        .fold(d => throw new java.lang.AssertionError(d.toString), identity)
+      val here = Toolbox
+        .of(described.over(t => Outcome.Done(t)))
+        .fold(d => throw new java.lang.AssertionError(d.toString), identity)
+      def believed(box: Toolbox[{}], text: String): Option[Believed] =
+        box.bind(call("echo", ujson.Obj("text" -> text)), Repairs.All).toOption.collect {
+          case h: Bound.Hosted => h.output
+          case f: Bound.Free => f.output
+        }
+      (
+        believed(engine, "page"),
+        believed(engine, "code"),
+        believed(here, "page"),
+        believed(here, "code")
+      ) ==> (
+        Some(Believed.At(Integrity.Untrusted)),
+        Some(Believed.At(Integrity.Member)),
+        Some(Believed.At(Integrity.Untrusted)),
+        Some(Believed.At(Integrity.Member))
+      )
+    }
+
+    test("believing holds through requiring, logging and changing, made before or after them") {
+      val plain = new Hosted(echo.spec, Gate.Free, (t: String) => t, Believed.Own)
+      val reads: String -> Believed =
+        t => Believed.At(if (t == "page") Integrity.Untrusted else Integrity.Member)
+      def rest(h: Hosted[String]): Hosted[String] =
+        h.requiring(Integrity.Member).logging((_, _, _) => None).changing
+      val made = Vector(
+        rest(plain.believing(reads)),
+        plain.requiring(Integrity.Member).believing(reads).logging((_, _, _) => None).changing,
+        plain.requiring(Integrity.Member).logging((_, _, _) => None).believing(reads).changing,
+        rest(plain).believing(reads)
+      )
+      made.map { h =>
+        Toolbox
+          .of(h)
+          .fold(d => throw new java.lang.AssertionError(d.toString), identity)
+          .bind(call("echo", ujson.Obj("text" -> "page")), Repairs.All)
+          .toOption
+          .collect { case b: Bound.Hosted => (b.output, b.changes) }
+      } ==> Vector.fill(4)(Some((Believed.At(Integrity.Untrusted), true)))
+    }
+
     test("a free call binds with nothing to ask, and runs") {
       box.bind(call("echo", ujson.Obj("text" -> "hi")), Repairs.All) match {
         case Right(b: Bound.Free) =>

@@ -336,6 +336,30 @@ object TurnHostedTests extends TestSuite {
     }
 
     test(
+      "a hosted call at a directory of a tool believing each call is believed as that call's arguments say"
+    ) {
+      def kept(path: String): Option[Integrity] = {
+        val entries = new InMemoryEntryStore
+        val turn = say(entries, "fetch")
+        val durable = new InMemoryDurable
+        val believing = fetchBelieved(Believed.At(Integrity.Member)).believing(p =>
+          Believed.At(if (p.endsWith(".html")) Integrity.Untrusted else Integrity.Member)
+        )
+        val edge = new Served(new InMemoryEdges, durable, _ => Serve.Now(Outcome.Done("read")))
+        edge.advertise(Vector(believing))
+        durable.run(turn.workflowId)(
+          hostedBody(entries, model(("t1", "fetch", path)), edge, hosted = Vector(believing))
+        ) ==> Done
+        entries
+          .get(TurnTools.Slot(TestCallSlots.at(turn)).resultId)(using grit.dbos.sql.TestTx.fake)
+          .toOption
+          .flatten
+          .map(_.integrity)
+      }
+      (kept("page.html"), kept("a.txt")) ==> (Some(Integrity.Untrusted), Some(Integrity.Member))
+    }
+
+    test(
       "a changing tool the engine does not describe, advertised at a run's repository, is requested with that repository as its destination"
     ) {
       val entries = new InMemoryEntryStore

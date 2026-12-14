@@ -24,7 +24,8 @@ final class Tool[A] private[tool] (
     run: Tool.Run[A]^,
     aim: Tool.Aim,
     requires: Integrity,
-    val output: Believed
+    val output: Believed,
+    believes: A -> Believed
 ) extends Tool.Offered {
 
   def name: ToolName = spec.name
@@ -117,24 +118,25 @@ final class Tool[A] private[tool] (
           case Gate.Free => None
           case Gate.Ask(describe, within) => Some((describe(args), within))
         }
+        val believed = believes(args)
         Right(run match {
           case plain: Tool.Plain[A] =>
-            ask.fold(new Bound.Free(spec.name, line, output, at => plain(args, at))) {
+            ask.fold(new Bound.Free(spec.name, line, believed, at => plain(args, at))) {
               (shown, within) =>
                 new Bound.Gated(
                   spec.name,
                   line,
                   shown,
                   within,
-                  output,
+                  believed,
                   at => plain(args, at)
                 )
             }
           case reading: Tool.Reading[A] =>
             val run = (at: CallSlot, reads: Reads^) => reading(args, at, reads)
-            new Bound.Reading(spec.name, line, ask, output, run)
+            new Bound.Reading(spec.name, line, ask, believed, run)
           case keeping: Tool.Keeping[A] =>
-            new Bound.Keeping(spec.name, line, output, at => keeping(args, at, stamped))
+            new Bound.Keeping(spec.name, line, believed, at => keeping(args, at, stamped))
           case delegating: Tool.Delegating[A] =>
             new Bound.Delegating(spec.name, line, delegating(args))
         })
@@ -180,7 +182,8 @@ object Tool {
         (_, _, _) => None,
         entry.requires,
         Believed.Default,
-        entry.changes
+        entry.changes,
+        _ => Believed.Default
       )
         .over(_ => goneOutcome)
     )(writes =>
@@ -273,14 +276,15 @@ final class Hosted[A] private[tool] (
     logs: (A, Place, String) -> Option[Unrecorded],
     requires: Integrity,
     val output: Believed,
-    changes: Boolean
+    changes: Boolean,
+    believes: A -> Believed
 ) extends Tool.Offered {
 
   /** A tool described by `spec`, `gate` and `shown`, its results believed at `output` when a
     * call does not say.
     */
   def this(spec: ToolSpec[A], gate: Gate[A], shown: A -> String, output: Believed) =
-    this(spec, gate, shown, (_, _, _) => None, Integrity.Untrusted, output, false)
+    this(spec, gate, shown, (_, _, _) => None, Integrity.Untrusted, output, false, _ => output)
 
   def name: ToolName = spec.name
 
@@ -303,7 +307,7 @@ final class Hosted[A] private[tool] (
 
   /** This hosted tool, its calls bound only when stamped at `integrity` or above. */
   def requiring(integrity: Integrity): Hosted[A] =
-    new Hosted(spec, gate, shown, logs, integrity, output, changes)
+    new Hosted(spec, gate, shown, logs, integrity, output, changes, believes)
 
   /** This hosted tool, each call of it that an edge runs to `Done` logged in its turn's session
     * as `logs` reads its arguments, the place the call ran at, and the `Done` text as shown,
@@ -311,13 +315,19 @@ final class Hosted[A] private[tool] (
     * every call of the [[Tool]] [[over]] makes, which runs at no place.
     */
   def logging(logs: (A, Place, String) -> Option[Unrecorded]): Hosted[A] =
-    new Hosted(spec, gate, shown, logs, requires, output, changes)
+    new Hosted(spec, gate, shown, logs, requires, output, changes, believes)
 
   /** This tool, each call of it a write to the workspace it runs at
     * ([[Bound.Hosted.changes]]): the [[Tool]] made of it runs only a request whose destination
     * is that workspace ([[Toolbox.requested]]), and binds no call ([[Toolbox.bind]]).
     */
-  def changing: Hosted[A] = new Hosted(spec, gate, shown, logs, requires, output, true)
+  def changing: Hosted[A] = new Hosted(spec, gate, shown, logs, requires, output, true, believes)
+
+  /** This hosted tool, each call's results believed, at no service, as `output` reads its
+    * arguments, in place of [[output]]; so is every call of the [[Tool]] [[over]] makes.
+    */
+  def believing(output: A -> Believed): Hosted[A] =
+    new Hosted(spec, gate, shown, logs, requires, this.output, changes, output)
 
   /** This tool, run by `run`. */
   def over(run: A => Outcome): Tool[A]^{run} =
@@ -325,13 +335,13 @@ final class Hosted[A] private[tool] (
 
   /** This tool, run by `run`, which is told the call it runs. */
   def calling(run: (A, CallSlot) => Outcome): Tool[A]^{run} =
-    new Tool(spec, gate, shown, new Tool.Plain(run), aim, requires, output)
+    new Tool(spec, gate, shown, new Tool.Plain(run), aim, requires, output, believes)
 
   /** This tool, run by `run`, which is told the call it runs and handed, at each call, reads
     * for that call's turn as the turn hands them ([[Bound.Reading]]). An edge does not run it.
     */
   def reading(run: (A, CallSlot, Reads^) => Outcome): Tool[A]^{run} =
-    new Tool(spec, gate, shown, new Tool.Reading(run), aim, requires, output)
+    new Tool(spec, gate, shown, new Tool.Reading(run), aim, requires, output, believes)
 
   private def aim: Tool.Aim = if (changes) Tool.Aim.Workspace else Tool.Aim.Nowhere
 
@@ -340,7 +350,7 @@ final class Hosted[A] private[tool] (
       repairs: Set[ArgRepair],
       stamped: Integrity
   ): Either[CallError, Bound^{this}] =
-    Hosted.bound(spec, gate, shown, logs, output, call.arguments, repairs, None, changes)
+    Hosted.bound(spec, gate, shown, logs, believes, call.arguments, repairs, None, changes)
 
   private[tool] def told(
       call: AssistantBlock.ToolCall,
@@ -376,7 +386,8 @@ object Hosted {
           (_, _, _) => None,
           entry.requires,
           Believed.Default,
-          entry.changes
+          entry.changes,
+          _ => Believed.Default
         )
       )(writes => new Writing(spec, Gate.Free, shown, writes, entry.requires, Believed.Default))
     }
@@ -395,7 +406,16 @@ object Hosted {
   def keeping[A](spec: ToolSpec[A], shown: A -> String, requires: Integrity, output: Believed)(
       run: (A, CallSlot, Integrity) => (Tx^) ?=> Either[StoreError, Outcome]
   ): Tool[A]^{run} =
-    new Tool(spec, Gate.Free, shown, new Tool.Keeping(run), Tool.Aim.Nowhere, requires, output)
+    new Tool(
+      spec,
+      Gate.Free,
+      shown,
+      new Tool.Keeping(run),
+      Tool.Aim.Nowhere,
+      requires,
+      output,
+      _ => output
+    )
 
   /** A tool that asks something of a run its turn starts, described by `spec` and `shown`, each
     * call read as what it asks by `as` ([[Bound.Delegating]]); it requires nothing
@@ -410,7 +430,8 @@ object Hosted {
       new Tool.Delegating(as),
       Tool.Aim.Nowhere,
       Integrity.Untrusted,
-      Believed.Own
+      Believed.Own,
+      _ => Believed.Own
     )
 
   /** A tool an edge runs that writes outside grit to one of `writes`' destinations, described
@@ -438,7 +459,7 @@ object Hosted {
         )
       )
 
-  /** A call of the tool `spec`, `gate`, `shown` and `output` describe, its `arguments` read
+  /** A call of the tool `spec`, `gate`, `shown` and `believes` describe, its `arguments` read
     * under `repairs`, bound for an edge to run, writing to `destination`, or to the workspace
     * its request goes to when it `changes` ([[Hosted.changing]]).
     */
@@ -447,7 +468,7 @@ object Hosted {
       gate: Gate[A],
       shown: A -> String,
       logs: (A, Place, String) -> Option[Unrecorded],
-      output: Believed,
+      believes: A -> Believed,
       arguments: ujson.Value,
       repairs: Set[ArgRepair],
       destination: Option[Place],
@@ -472,7 +493,7 @@ object Hosted {
             repairs,
             spec.retry,
             destination,
-            output,
+            believes(args),
             changes
           )
         )
@@ -528,7 +549,7 @@ final class Writing[A, D <: caps.Pure] private[tool] (
           gate,
           shown,
           (_, _, _) => None,
-          output,
+          _ => output,
           call.arguments,
           repairs,
           None,
@@ -544,7 +565,7 @@ final class Writing[A, D <: caps.Pure] private[tool] (
                 gate,
                 shown,
                 (_, _, _) => None,
-                output,
+                _ => output,
                 rest,
                 repairs,
                 Some(writes.place(to)),
@@ -578,7 +599,8 @@ final class Writing[A, D <: caps.Pure] private[tool] (
       new Tool.Plain((sent, _) => run(sent._1, sent._2)),
       Tool.Aim.Places(spec.args.schema(false), writes.placed),
       requires,
-      output
+      output,
+      _ => output
     )
   }
 }

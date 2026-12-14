@@ -95,7 +95,7 @@ In dependency order, each with the core packages it imports:
 - **`host`**: what a tool may do to the machine, and the bytes kept on it by their digest
   (`Blobs`), as capabilities `grit.host` implements, and the pure rules they share; a machine's
   name, and which machine runs a conversation's workflows (`Machines`, ADR 0070). ← `id`,
-  `place`, `secret`
+  `place`, `visibility`, `secret`
 - **`agent`**: the kinds of agent a deployment declares that a turn may start for one task
   (subagents): each one's persona, tools, pins, spend cap and the integrity its brief must carry.
   Only `act` imports it. ← `id`, `place`, `model`, `visibility`, `persona`, `message`, `host`
