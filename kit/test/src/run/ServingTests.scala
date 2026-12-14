@@ -20,7 +20,7 @@ import grit.core.edge.{
 }
 import grit.core.edge.{Desk, DeskError, Desks, ToolRequest}
 import grit.core.files.NoIntake
-import grit.core.host.{Admissions, MachineName, RemoteRepository}
+import grit.core.host.{Admissions, Allowlist, Argv, MachineName, RemoteRepository}
 import grit.core.id.{CallSlot, EdgeName, PrincipalId}
 import grit.core.inbox.InMemoryInbox
 import grit.core.place.{Namespace, Place}
@@ -149,11 +149,16 @@ object ServingTests extends TestSuite {
     }
   }
 
-  /** A deployment hosting `repo`'s clone for a coding type over it, its runs pushing as
-    * `pullRequests` says.
+  /** A deployment hosting `repo`'s clone for a coding type over it under `allowlist`, its runs
+    * pushing as `pullRequests` says.
     */
-  private def served(repo: GitFixture.Repo^, pullRequests: PullRequests): Deployment = {
-    val coding = SubagentFixtures.coding.copy(repository = GitFixture.repository)
+  private def served(
+      repo: GitFixture.Repo^,
+      pullRequests: PullRequests,
+      allowlist: Allowlist = SubagentFixtures.coding.allowlist
+  ): Deployment = {
+    val coding =
+      SubagentFixtures.coding.copy(repository = GitFixture.repository, allowlist = allowlist)
     val subagents = SubagentFixtures.ok(
       Subagents.of(
         Vector(
@@ -582,6 +587,47 @@ object ServingTests extends TestSuite {
           believed(PullRequests.FromEveryRun(remoteOf(repo))),
           believed(PullRequests.FromWorkCommand(remoteOf(repo)))
         ) ==> (Some(Integrity.Member), None)
+      }
+    }
+
+    test(
+      "a coding child, as a job's run is, believes a run under its type's outside rule untrusted, and one under no outside rule member"
+    ) {
+      GitFixture.inRepository { repo =>
+        def rule(words: String*) = Allowlist.Rule.Exactly(
+          Argv.of(words.head, words.tail*).fold(e => sys.error(e), identity)
+        )
+        val (status, probe) = (rule("git", "status"), rule("rates", "probe"))
+        val list = Allowlist
+          .of(Vector(status, probe), 1.minute, outside = Vector(probe))
+          .fold(e => sys.error(e), identity)
+        val box = grit.core.tool.Toolbox
+          .of(
+            Launch
+              .spawnable(served(repo, PullRequests.Off, list), hosts = true)(
+                SubagentFixtures.coder
+              )
+              .fold(Vector.empty)(_.hosted)*
+          )
+          .fold(d => sys.error(d.toString), identity)
+        def believed(program: String, arg: String): Option[grit.core.tool.Believed] =
+          box
+            .bind(
+              grit.core.flow.TestTainted.authority(
+                grit.core.message.AssistantBlock.ToolCall(
+                  grit.core.id.ToolCallId("c1"),
+                  "run",
+                  ujson.Obj("program" -> program, "args" -> ujson.Arr(arg))
+                )
+              ),
+              grit.core.tool.Repairs.All
+            )
+            .toOption
+            .collect { case h: grit.core.tool.Bound.Hosted => h.output }
+        (believed("rates", "probe"), believed("git", "status")) ==> (
+          Some(grit.core.tool.Believed.At(Integrity.Untrusted)),
+          Some(grit.core.tool.Believed.At(Integrity.Member))
+        )
       }
     }
 

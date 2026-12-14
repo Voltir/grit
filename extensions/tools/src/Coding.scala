@@ -645,6 +645,14 @@ object Coding {
       a => a.commands.all.map(_.written).mkString(" then "),
       Believed.At(Integrity.Member)
     ).requiring(Integrity.Member)
+      // What the commands print is believed at the least of what each one's rule declares.
+      .believing(a =>
+        Believed.At(
+          a.commands.rest.foldLeft(allowlist.believed(a.commands.first))((at, c) =>
+            at.meet(allowlist.believed(c))
+          )
+        )
+      )
       // A command is content, never a shape; a commit's sha and subject are its own.
       .logging((a, at, shown) =>
         Some(
