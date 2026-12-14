@@ -19,7 +19,8 @@ import grit.mcp.client.{Authorizer, Credential, McpServer}
   * [[GitHubRepository.Timeout]], a redirect never followed. A failure to reach GitHub, or an
   * answer its methods do not name, is `Failed` with GitHub's status and its message (at most
   * [[GitHubRepository.MessageMost]] characters, control characters dropped), never the token;
-  * an answer past [[GitHubRepository.BodyMost]] bytes is `Failed` too.
+  * an answer past [[GitHubRepository.BodyMost]] bytes is `Failed` too, and so is a pull request
+  * named at other than this repository's `https://github.com/{owner}/{name}/pull/{n}`.
   */
 final class GitHubRepository private (
     api: URI,
@@ -107,14 +108,16 @@ final class GitHubRepository private (
       }
     } yield pull
 
+  /** `item`'s address, only as `https://github.com/{owner}/{name}/pull/{n}` names a pull request
+    * of this repository, its owner and name in any case: no query, fragment, user or port.
+    */
   private def address(item: ujson.Value): Either[HostError, URI] =
-    text(item, "html_url").flatMap(u =>
-      scala.util
-        .Try(URI.create(u))
-        .toEither
-        .left
-        .map(_ => HostError.Failed("GitHub named a pull request at no address"))
-    )
+    text(item, "html_url").flatMap {
+      case u @ GitHubRepository.PullAddress(o, n, _)
+          if o.equalsIgnoreCase(owner) && n.equalsIgnoreCase(name) =>
+        scala.util.Try(URI.create(u)).toEither.left.map(_ => GitHubRepository.Elsewhere)
+      case _ => Left(GitHubRepository.Elsewhere)
+    }
 
   private def text(v: ujson.Value, field: String): Either[HostError, String] =
     v.objOpt
@@ -253,6 +256,14 @@ object GitHubRepository {
     }
 
   private val Segment = "[A-Za-z0-9._-]+".r
+
+  /** A pull request's address on GitHub: its owner, name and number. */
+  private val PullAddress =
+    "https://github\\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)".r
+
+  /** Why an answer naming a pull request is not read: its address is not this repository's. */
+  private val Elsewhere: HostError =
+    HostError.Failed("GitHub named a pull request at an address not this repository's")
 
   private[github] def parsed(answer: String): Either[HostError, ujson.Value] =
     scala.util

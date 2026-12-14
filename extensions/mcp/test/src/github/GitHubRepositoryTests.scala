@@ -65,6 +65,50 @@ object GitHubRepositoryTests extends TestSuite {
         fake.repository().pullRequest("grit/w1") ==> Right(None)
       }
     }
+    test(
+      "a pull request GitHub names at other than this repository's pull/{n} address is Failed; its owner and name are read in any case"
+    ) {
+      over { fake =>
+        def named(at: String): Either[HostError, Option[RemoteRepository.PullRequest]] = {
+          val p = ujson.read(FakeGitHubServer.fixture("pull.json"))
+          p("number") = 7
+          p("state") = "open"
+          p("html_url") = at
+          p("head")("ref") = "grit/w1"
+          p("head")("repo")("full_name") = "acme/app"
+          fake.answering("repos/acme/app/pulls", 200, ujson.write(ujson.Arr(p)))
+          fake.repository().pullRequest("grit/w1")
+        }
+        val refused = Left(
+          HostError.Failed("GitHub named a pull request at an address not this repository's")
+        )
+        Vector(
+          "https://github.com/acme/app/pull/7",
+          "https://github.com/Acme/App/pull/7",
+          "https://github.com/other/app/pull/7",
+          "http://github.com/acme/app/pull/7",
+          "https://github.com/acme/app/pull/7?x=1",
+          "https://github.com/acme/app/pull/7#top",
+          "https://u@github.com/acme/app/pull/7",
+          "https://github.com:8443/acme/app/pull/7",
+          "https://github.com/acme/app/pull/x",
+          "https://github.com/acme/app/issues/7",
+          "https://github.com/acme/app/pull/7/files"
+        ).map(named) ==> Vector(
+          Right(
+            Some(
+              RemoteRepository.PullRequest.Open(URI.create("https://github.com/acme/app/pull/7"))
+            )
+          ),
+          Right(
+            Some(
+              RemoteRepository.PullRequest.Open(URI.create("https://github.com/Acme/App/pull/7"))
+            )
+          )
+        ) ++ Vector.fill(9)(refused)
+      }
+    }
+
     test("an open pull request is the branch's over a newer closed one") {
       over { fake =>
         // GitHub lists newest first: the closed pull request #2 ahead of the open #1.
