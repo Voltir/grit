@@ -62,6 +62,12 @@ object LocalBranchTests extends TestSuite {
   private def at(repo: Repo^, in: Path, ref: String): String =
     git(repo, in, "rev-parse", ref).output.text.trim
 
+  /** The address an offer that opened a pull request, or found one open, answers. */
+  private def opened(e: Either[HostError, Branch.OfferAnswer]): URI = e match {
+    case Right(Branch.OfferAnswer.Open(at)) => at
+    case other => throw new java.lang.AssertionError(s"not open: $other")
+  }
+
   private def right[A](e: Either[HostError, A]): A =
     e.fold(why => throw new java.lang.AssertionError(why.message), identity)
 
@@ -80,7 +86,7 @@ object LocalBranchTests extends TestSuite {
           at(repo, repo.origin, "refs/heads/grit/w1") == at(repo, repo.source, "grit/w1"),
           remoteRepository.opens.asScala.toVector
         ) ==> (
-          Right(URI.create("https://remote.invalid/pull/1")),
+          Right(Branch.OfferAnswer.Open(URI.create("https://remote.invalid/pull/1"))),
           Vector("refs/heads/grit/w1", "refs/heads/main"),
           true,
           Vector(("grit/w1", "Fix it", "Fixed."))
@@ -100,12 +106,7 @@ object LocalBranchTests extends TestSuite {
           remoteRepository.opens.asScala.toVector,
           remoteRepository.asked.asScala.toVector
         ) ==> (
-          Left(
-            HostError.Failed(
-              "grit/w1 holds nothing origin's default branch lacks, so nothing was pushed and " +
-                "no pull request was opened. Commit your change first."
-            )
-          ),
+          Right(Branch.OfferAnswer.NothingAhead),
           Vector("refs/heads/main"),
           Vector.empty,
           Vector.empty
@@ -154,7 +155,7 @@ object LocalBranchTests extends TestSuite {
         ) ==> (true, true, 1)
       }
     }
-    test("offered after its pull request closed, it is refused, pushes nothing and opens none") {
+    test("offered after its pull request closed, it answers so, pushes nothing and opens none") {
       inRepository { repo =>
         onBranch(repo, "first")
         val remoteRepository = new FakeRemoteRepository(repo.origin.toString)
@@ -166,14 +167,11 @@ object LocalBranchTests extends TestSuite {
         val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "more"))*)
         val again = b.offer("Fix it again", "Again.")
         (
-          again.left.map(_.message),
+          again,
           at(repo, repo.origin, "refs/heads/grit/w1") == pushed,
           remoteRepository.opens.size
         ) ==> (
-          Left(
-            "The pull request from grit/w1 at https://remote.invalid/pull/1 was closed; grit " +
-              "does not open another. Report it in your reply."
-          ),
+          Right(Branch.OfferAnswer.Closed(URI.create("https://remote.invalid/pull/1"))),
           true,
           1
         )
@@ -189,7 +187,7 @@ object LocalBranchTests extends TestSuite {
         val before = b.stands
         val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/w1")
         val pushed = b.stands
-        val offered = right(b.offer("Fix it", "Fixed."))
+        val offered = opened(b.offer("Fix it", "Fixed."))
         val open = b.stands
         val head = at(repo, repo.origin, "refs/heads/grit/w1")
         val _ = git(repo, repo.source, "checkout", "--quiet", "grit/w1")
@@ -200,7 +198,7 @@ object LocalBranchTests extends TestSuite {
         val closed = b.stands
         val merging = new FakeRemoteRepository(repo.origin.toString)
         val m = branch(repo, merging)
-        val merged = right(m.offer("Fix it", "Fixed."))
+        val merged = opened(m.offer("Fix it", "Fixed."))
         merging.merge("grit/w1", at(repo, repo.origin, "refs/heads/grit/w1"))
         (before, pushed, open, unpushed, closed, m.stands) ==> (
           Right(Branch.Stands.Unpushed),

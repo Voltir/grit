@@ -337,6 +337,49 @@ object LocalToolsTests extends TestSuite {
   private val offer =
     ujson.Obj("title" -> "Fix it", "body" -> "Fixed.", "to" -> "acme/app")
 
+  /** `branch` of `repo`'s clone made one commit past main, as a run that committed leaves it. */
+  private def ahead(repo: GitFixture.Repo^, branch: String): Unit = {
+    val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", branch)
+    val _ = GitFixture.git(
+      repo,
+      repo.source,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "fix"
+    )
+    val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
+  }
+
+  /** What the run `work` of the fixture's repository is answered when it calls
+    * `offer_pull_request`, its runs pushed to `repo`'s origin on `remoteRepository`.
+    */
+  private def offered(
+      repo: GitFixture.Repo^,
+      remoteRepository: GitFixture.FakeRemoteRepository,
+      work: WorkName
+  ): Either[String, Outcome] =
+    pushingIn(repo, remoteRepository) { (tools, copies) =>
+      copies
+        .held(work) { _ =>
+          inRun(
+            tools,
+            GitFixture.repository,
+            GitFixture.repository,
+            work,
+            "offer_pull_request",
+            offer,
+            _ => Some(remotePlace)
+          )
+        }
+        .left
+        .map(_.message)
+    }
+
   private def originHead(repo: GitFixture.Repo^): Option[String] = {
     val ran = GitFixture.git(
       repo,
@@ -398,6 +441,44 @@ object LocalToolsTests extends TestSuite {
         )
       }
     }
+    test(
+      "a run's offer_pull_request answers a branch with nothing to offer, and a pull request merged or closed, as done in grit's words"
+    ) {
+      GitFixture.inRepository { repo =>
+        val remoteRepository = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+        // grit/w1 holds nothing main lacks; grit/w2's pull request was merged, grit/w3's closed.
+        val _ = GitFixture.git(repo, repo.source, "branch", "grit/w1", "main")
+        Vector("grit/w2", "grit/w3").foreach { b =>
+          ahead(repo, b)
+          val tip = GitFixture.git(repo, repo.source, "rev-parse", b).output.text.trim
+          val _ = remoteRepository.open(b, "Fix", "Fixed.")
+          if (b == "grit/w2") remoteRepository.merge(b, tip) else remoteRepository.close(b, tip)
+        }
+        Vector("w1", "w2", "w3").map(w =>
+          offered(repo, remoteRepository, GitFixture.work(w))
+        ) ==> Vector(
+          Right(
+            Outcome.Done(
+              "Nothing was pushed and no pull request was opened: this run's branch holds " +
+                "nothing origin's default branch lacks. Commit your change first."
+            )
+          ),
+          Right(
+            Outcome.Done(
+              "Nothing was pushed: this run's pull request at https://remote.invalid/pull/1 " +
+                "was merged, and grit does not open another. Report it in your reply."
+            )
+          ),
+          Right(
+            Outcome.Done(
+              "Nothing was pushed: this run's pull request at https://remote.invalid/pull/2 " +
+                "was closed, and grit does not open another. Report it in your reply."
+            )
+          )
+        )
+      }
+    }
+
     test(
       "offer_pull_request told no destination, or its workspace, is misdirected and pushes nothing"
     ) {

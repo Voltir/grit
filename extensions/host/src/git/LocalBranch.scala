@@ -1,7 +1,5 @@
 package grit.host.git
 
-import java.net.URI
-
 import grit.core.host.{
   Argv,
   Branch,
@@ -94,27 +92,23 @@ final class LocalBranch(
   private val branch = BranchPrefix.branch(branchPrefix, work)
   private val ref = s"refs/heads/$branch"
 
-  def offer(title: String, body: String): Either[HostError, URI] =
-    ahead()
-      .flatMap { a =>
-        if (a) Right(())
-        else
-          Left(
-            HostError.Failed(
-              s"$branch holds nothing origin's default branch lacks, so nothing was pushed and " +
-                "no pull request was opened. Commit your change first."
-            )
-          )
-      }
-      .flatMap(_ => remoteRepository.pullRequest(branch))
-      .flatMap {
-        case Some(RemoteRepository.PullRequest.Merged(at, _)) =>
-          Left(LocalBranch.ended(branch, at, "merged"))
-        case Some(RemoteRepository.PullRequest.Closed(at, _)) =>
-          Left(LocalBranch.ended(branch, at, "closed"))
-        case Some(RemoteRepository.PullRequest.Open(at)) => pushed().map(_ => at)
-        case None => pushed().flatMap(_ => remoteRepository.open(branch, title, body))
-      }
+  def offer(title: String, body: String): Either[HostError, Branch.OfferAnswer] =
+    ahead().flatMap { a =>
+      if (!a) Right(Branch.OfferAnswer.NothingAhead)
+      else
+        remoteRepository.pullRequest(branch).flatMap {
+          case Some(RemoteRepository.PullRequest.Merged(at, _)) =>
+            Right(Branch.OfferAnswer.Merged(at))
+          case Some(RemoteRepository.PullRequest.Closed(at, _)) =>
+            Right(Branch.OfferAnswer.Closed(at))
+          case Some(RemoteRepository.PullRequest.Open(at)) =>
+            pushed().map(_ => Branch.OfferAnswer.Open(at))
+          case None =>
+            pushed()
+              .flatMap(_ => remoteRepository.open(branch, title, body))
+              .map(Branch.OfferAnswer.Open(_))
+        }
+    }
 
   def stands: Either[HostError, Branch.Stands] =
     for {
@@ -266,13 +260,6 @@ object LocalBranch {
       */
     case Refused(why: String)
   }
-
-  /** Why `branch` is not offered again: its pull request at `at` was `how`, merged or closed. */
-  private def ended(branch: String, at: URI, how: String): HostError =
-    HostError.Failed(
-      s"The pull request from $branch at $at was $how; grit does not open another. Report it " +
-        "in your reply."
-    )
 
   /** git run with `args`, asking the secret's file at `path` for a password only for `to`: every
     * credential helper the clone and its user declare cleared, one reading the file declared for

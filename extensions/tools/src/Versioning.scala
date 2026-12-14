@@ -1,5 +1,7 @@
 package grit.tools
 
+import java.net.URI
+
 import scala.collection.immutable.VectorMap
 
 import grit.core.host.Branch
@@ -71,15 +73,31 @@ object Versioning {
       )
     } yield tool
 
-  /** `described` run over `branch`: its answer the pull request's address. */
+  /** `described` run over `branch`: its answer the pull request's address, or why nothing was
+    * pushed, in grit's words; a failure, which may quote the remote, when the push or the
+    * remote refused.
+    */
   def offered(
       branch: Branch^,
       described: Writing[OfferArgs, Place]
   ): Either[SetRefusal, Toolbox[caps.CapSet^{branch}]] =
     Toolbox.of(described.over { (a, _) =>
       branch.offer(a.title, a.body) match {
-        case Right(at) => Outcome.Done(s"The branch is pushed; its pull request is open at $at.")
+        case Right(Branch.OfferAnswer.Open(at)) =>
+          Outcome.Done(s"The branch is pushed; its pull request is open at $at.")
+        case Right(Branch.OfferAnswer.Merged(at)) => Outcome.Done(ended(at, "merged"))
+        case Right(Branch.OfferAnswer.Closed(at)) => Outcome.Done(ended(at, "closed"))
+        case Right(Branch.OfferAnswer.NothingAhead) =>
+          Outcome.Done(
+            "Nothing was pushed and no pull request was opened: this run's branch holds " +
+              "nothing origin's default branch lacks. Commit your change first."
+          )
         case Left(e) => Outcome.Failed(s"${e.message} No pull request was offered.")
       }
     })
+
+  /** Why nothing was pushed: this run's pull request at `at` was `how`, merged or closed. */
+  private def ended(at: URI, how: String): String =
+    s"Nothing was pushed: this run's pull request at $at was $how, and grit does not open " +
+      "another. Report it in your reply."
 }
