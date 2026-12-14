@@ -1111,6 +1111,9 @@ object AllowlistedCodingTests extends TestSuite {
         }
       does(outsideMill) ==> does(allowlist(10.minutes)).map(
         _.replace(
+          "a command still running then keeps running, and",
+          "a command still running then keeps running, unless it is (outside), and"
+        ).replace(
           " The commands it runs,",
           " An (outside) command prints text from outside the repository. Its output is kept in " +
             "no file, and it is stopped when `wait` runs out. The commands it runs,"
@@ -1822,51 +1825,30 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
-    test(
-      "a compile under an outside rule gates a commit as any compile does: passing, it commits"
-    ) {
-      def noted(exit: Int) = new Noting(
-        Map(
-          build -> ScriptedRuns.Script("[error] Foo.scala:3\n", "", Some(1.second), exit),
-          committing -> instant
-        )
-      )
+    test("a compile under an outside rule, given anyway, refuses the commit, committing nothing") {
+      val noted = new Noting(Map(build -> instant, committing -> instant))
       val outside = listing(2.minutes, Vector(Allowlist.Rule.Leading(argv("./mill"))))
-      val (fails, passes) = (noted(1), noted(0))
       (
         compiling(
-          Allowlisted.over(fails, outside),
+          Allowlisted.over(noted, outside),
           Leaving.Nothing,
           Some(build),
           "commit",
           "-m",
           "x"
         ),
-        fails.log.map(_._1),
-        compiling(
-          Allowlisted.over(passes, outside),
-          Leaving.Nothing,
-          Some(build),
-          "commit",
-          "-m",
-          "x"
-        )
-          .map(_._2.isInstanceOf[Outcome.Done]),
-        passes.log.map(_._1)
+        noted.log.map(_._1)
       ) ==> (
         Right(
           (
             false,
             Outcome.Failed(
-              "The commit was refused, and nothing was committed: `./mill __.compile` failed on " +
-                "the working tree (exit 1). Fix what it reports, then commit again. Output:\n" +
-                "[error] Foo.scala:3\n"
+              "The commit was refused, and nothing was committed: `./mill __.compile` could not " +
+                "be checked. It is an (outside) command, so no commit can rest on its output."
             )
           )
         ),
-        Vector(build),
-        Right(true),
-        Vector(build, committing)
+        Vector(build)
       )
     }
 

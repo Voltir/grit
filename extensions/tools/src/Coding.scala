@@ -559,6 +559,7 @@ object Coding {
       else
         " An (outside) command prints text from outside the repository. Its output is kept in no " +
           "file, and it is stopped when `wait` runs out."
+    val unlessOutside = if (allowlist.outside.isEmpty) "" else ", unless it is (outside)"
     new Hosted(
       ToolSpec(
         ToolName("run"),
@@ -584,7 +585,8 @@ object Coding {
           "it runs that first and is refused when it fails. Either refusal lists what to fix. " +
           "Waits up " +
           s"to `wait` seconds (${Runs.Wait.toSeconds} when not given): a command still running " +
-          "then keeps running, and the answer gives its id and its output so far; follow it " +
+          s"then keeps running$unlessOutside, and the answer gives its id and its output so far; " +
+          "follow it " +
           s"with `tail`, or end it with `stop`. At most ${Runs.Most} commands run at once in a " +
           "checkout. Fails, running nothing, when the command is not on the list or " +
           s"${Runs.Most} are already running, and when it cannot start; a refusal says what " +
@@ -753,31 +755,10 @@ object Coding {
           .fold(
             e => stopped(argv, CommitCheck.unchecked(s"`${c.written}`", e)),
             {
-              case Allowlisted.Started.Once(ran) =>
-                ran match {
-                  case RanOnce.Ended(0, _) => started(argv)
-                  case RanOnce.Ended(exit, text) =>
-                    stopped(
-                      argv,
-                      s"${CommitCheck.failed(c, exit)} " +
-                        RunAnswer.unfiled("Output", text, failed = true, share)
-                    )
-                  case RanOnce.TimedOut(after, text) =>
-                    stopped(
-                      argv,
-                      s"${CommitCheck.timedOut(c, after)} " +
-                        RunAnswer.unfiled("Its output until then", text, failed = true, share)
-                    )
-                  // Past its wait, which outlasts its timeout: stopped, as if it timed out.
-                  case RanOnce.Stopped(text) =>
-                    stopped(
-                      argv,
-                      s"${CommitCheck.timedOut(c, limit)} " +
-                        RunAnswer.unfiled("Its output until then", text, failed = true, share)
-                    )
-                  case RanOnce.Unstarted =>
-                    stopped(argv, CommitCheck.unchecked(s"`${c.written}`", HostError.Failed(Busy)))
-                }
+              // A deployment refuses a compile under an outside rule (CompileOutside), whose
+              // output no commit may rest on; failing closed should one be given anyway.
+              case Allowlisted.Started.Once(_) =>
+                stopped(argv, CommitCheck.unchecked(s"`${c.written}`", HostError.Failed(Outside)))
               case s: Allowlisted.Started.Kept =>
                 s.status match {
                   case RunStatus.Ended(0, _) => started(argv)
@@ -1280,6 +1261,9 @@ object Coding {
   private val StoppedAtWait: String =
     "Stopped when `wait` ran out: an (outside) command is never left running. Run it again " +
       s"with a longer `wait` (at most ${Shell.Longest.toSeconds} seconds)."
+
+  /** Why a declared compile under an outside rule gates no commit. */
+  private val Outside: String = "It is an (outside) command, so no commit can rest on its output."
 
   /** Why a run made once never started. */
   private val Busy: String = "It was not started: the machine was busy."
