@@ -14,6 +14,7 @@ import grit.core.host.{
   Lines,
   NotAdmitted,
   Ran,
+  RanOnce,
   RelPath,
   Replace,
   RunId,
@@ -552,6 +553,12 @@ object Coding {
           "secrets file (.env or .env.*)."
       case _ => ""
     }
+    // How a command under an outside rule runs (Allowlisted.start), said only where one is.
+    val outside =
+      if (allowlist.outside.isEmpty) ""
+      else
+        " An (outside) command prints text from outside the repository. Its output is kept in no " +
+          "file, and it is stopped when `wait` runs out."
     new Hosted(
       ToolSpec(
         ToolName("run"),
@@ -589,9 +596,11 @@ object Coding {
           s"machine.$reads A command is killed " +
           "with everything it started when it runs past `timeout` (at most " +
           s"${longest.toSeconds} seconds, and that when not given) or its output passes " +
-          s"${mb(Workspace.MaxFileBytes)}. The commands it runs, where `…` stands for any " +
-          "further arguments:\n" +
-          allowlist.rules.map(r => s"- ${r.listed}").mkString("\n"),
+          s"${mb(Workspace.MaxFileBytes)}.$outside The commands it runs, where `…` stands for " +
+          "any further arguments:\n" +
+          allowlist.rules
+            .map(r => s"- ${r.listed}${if (allowlist.outside.contains(r)) " (outside)" else ""}")
+            .mkString("\n"),
         Args
           .of(
             (
@@ -713,16 +722,27 @@ object Coding {
           .start(argv, a.timeout, left)
           .fold(
             e => stopped(argv, e.message),
-            s => {
-              val (answer, failed) = standing(s.id, s.status, line(argv), share)
-              went(argv)(
-                answer,
-                next = s.status match {
-                  case RunStatus.Ended(0, _) => true
-                  case _ => false
-                },
-                failed
-              )
+            {
+              case Allowlisted.Started.Kept(id, status) =>
+                val (answer, failed) = standing(id, status, line(argv), share)
+                went(argv)(
+                  answer,
+                  next = status match {
+                    case RunStatus.Ended(0, _) => true
+                    case _ => false
+                  },
+                  failed
+                )
+              case Allowlisted.Started.Once(ran) =>
+                val (answer, failed) = ranOnce(ran, line(argv), share)
+                went(argv)(
+                  answer,
+                  next = ran match {
+                    case RanOnce.Ended(0, _) => true
+                    case _ => false
+                  },
+                  failed
+                )
             }
           )
       // The declared compile, the guard not asked: the deployment chose it.
@@ -732,49 +752,76 @@ object Coding {
           .start(c, limit, limit + CommitCheck.Grace)
           .fold(
             e => stopped(argv, CommitCheck.unchecked(s"`${c.written}`", e)),
-            s =>
-              s.status match {
-                case RunStatus.Ended(0, _) => started(argv)
-                case RunStatus.Ended(exit, output) =>
-                  stopped(
-                    argv,
-                    s"${CommitCheck.failed(c, exit)} " +
-                      RunAnswer.of("Output", output, failed = true, share)
-                  )
-                case RunStatus.TimedOut(after, output) =>
-                  stopped(
-                    argv,
-                    s"${CommitCheck.timedOut(c, after)} " +
-                      RunAnswer.of("Its output until then", output, failed = true, share)
-                  )
-                // Past its wait, which outlasts its timeout: stopped, as if it timed out.
-                case RunStatus.Going(_, _, output) =>
-                  val _ = runs.stop(s.id)
-                  stopped(
-                    argv,
-                    s"${CommitCheck.timedOut(c, limit)} " +
-                      RunAnswer.of("Its output until then", output, failed = true, share)
-                  )
-                // Past its wait, still not admitted: stopped, as a run still going is, so the
-                // whole call stays within its bound.
-                case RunStatus.Queued(request, waited, totals) =>
-                  val _ = runs.stop(s.id)
-                  stopped(
-                    argv,
-                    CommitCheck.unchecked(
-                      s"`${c.written}`",
-                      HostError.Unadmitted(NotAdmitted.ResourceLimit(request, waited, totals))
+            {
+              case Allowlisted.Started.Once(ran) =>
+                ran match {
+                  case RanOnce.Ended(0, _) => started(argv)
+                  case RanOnce.Ended(exit, text) =>
+                    stopped(
+                      argv,
+                      s"${CommitCheck.failed(c, exit)} " +
+                        RunAnswer.unfiled("Output", text, failed = true, share)
                     )
-                  )
-                case RunStatus.Stopped(after, _) =>
-                  stopped(
-                    argv,
-                    CommitCheck.unchecked(
-                      s"`${c.written}`",
-                      HostError.Failed(s"It was stopped after ${after.toSeconds} seconds.")
+                  case RanOnce.TimedOut(after, text) =>
+                    stopped(
+                      argv,
+                      s"${CommitCheck.timedOut(c, after)} " +
+                        RunAnswer.unfiled("Its output until then", text, failed = true, share)
                     )
-                  )
-              }
+                  // Past its wait, which outlasts its timeout: stopped, as if it timed out.
+                  case RanOnce.Stopped(text) =>
+                    stopped(
+                      argv,
+                      s"${CommitCheck.timedOut(c, limit)} " +
+                        RunAnswer.unfiled("Its output until then", text, failed = true, share)
+                    )
+                  case RanOnce.Unstarted =>
+                    stopped(argv, CommitCheck.unchecked(s"`${c.written}`", HostError.Failed(Busy)))
+                }
+              case s: Allowlisted.Started.Kept =>
+                s.status match {
+                  case RunStatus.Ended(0, _) => started(argv)
+                  case RunStatus.Ended(exit, output) =>
+                    stopped(
+                      argv,
+                      s"${CommitCheck.failed(c, exit)} " +
+                        RunAnswer.of("Output", output, failed = true, share)
+                    )
+                  case RunStatus.TimedOut(after, output) =>
+                    stopped(
+                      argv,
+                      s"${CommitCheck.timedOut(c, after)} " +
+                        RunAnswer.of("Its output until then", output, failed = true, share)
+                    )
+                  // Past its wait, which outlasts its timeout: stopped, as if it timed out.
+                  case RunStatus.Going(_, _, output) =>
+                    val _ = runs.stop(s.id)
+                    stopped(
+                      argv,
+                      s"${CommitCheck.timedOut(c, limit)} " +
+                        RunAnswer.of("Its output until then", output, failed = true, share)
+                    )
+                  // Past its wait, still not admitted: stopped, as a run still going is, so the
+                  // whole call stays within its bound.
+                  case RunStatus.Queued(request, waited, totals) =>
+                    val _ = runs.stop(s.id)
+                    stopped(
+                      argv,
+                      CommitCheck.unchecked(
+                        s"`${c.written}`",
+                        HostError.Unadmitted(NotAdmitted.ResourceLimit(request, waited, totals))
+                      )
+                    )
+                  case RunStatus.Stopped(after, _) =>
+                    stopped(
+                      argv,
+                      CommitCheck.unchecked(
+                        s"`${c.written}`",
+                        HostError.Failed(s"It was stopped after ${after.toSeconds} seconds.")
+                      )
+                    )
+                }
+            }
           )
       }
       // A commit is started only when it would leave out no file, and its compile passes.
@@ -1197,6 +1244,45 @@ object Coding {
           false
         )
     }
+
+  /** How a run made once came out, as the model reads it, after `lead`: its text, and whether the
+    * call fails with it, as it does for a run killed at its timeout or stopped at its wait. Its
+    * output is shown whole up to `limit` bytes, and past it as no file holds it.
+    */
+  private def ranOnce(ran: RanOnce, lead: String, limit: Int): (text: String, failed: Boolean) =
+    ran match {
+      case RanOnce.Ended(exit, text) =>
+        (
+          lead + (
+            if (text.isEmpty) s"$ExitLead$exit; no output."
+            else s"$ExitLead$exit. " + RunAnswer.unfiled("Output", text, failed = exit != 0, limit)
+          ),
+          false
+        )
+      case RanOnce.TimedOut(after, text) =>
+        (
+          s"$lead$KilledLead${after.toSeconds} seconds. " +
+            RunAnswer.unfiled("Its output until then", text, failed = true, limit),
+          true
+        )
+      case RanOnce.Stopped(text) =>
+        (
+          s"$lead$StoppedAtWait " + (
+            if (text.isEmpty) "No output."
+            else RunAnswer.unfiled("Its output until then", text, failed = false, limit)
+          ),
+          true
+        )
+      case RanOnce.Unstarted => (s"$lead$StoppedAtWait $Busy", true)
+    }
+
+  /** What a run made once that was still going or waiting when `wait` ran out is answered with. */
+  private val StoppedAtWait: String =
+    "Stopped when `wait` ran out: an (outside) command is never left running. Run it again " +
+      s"with a longer `wait` (at most ${Shell.Longest.toSeconds} seconds)."
+
+  /** Why a run made once never started. */
+  private val Busy: String = "It was not started: the machine was busy."
 
   /** [[standing]] after a first line naming the command `argv`, as `tail` and `stop` answer. */
   private def named(id: RunId, argv: Argv, status: RunStatus): Outcome = {

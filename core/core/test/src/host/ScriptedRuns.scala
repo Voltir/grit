@@ -31,6 +31,40 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
       timeout: FiniteDuration,
       wait: FiniteDuration
   ): Either[HostError, (id: RunId, status: RunStatus)] = synchronized {
+    begun(argv, timeout, wait).flatMap { id =>
+      val status = statusOf(id)
+      kept = forgetting(kept)
+      status.map(st => (id = id, status = st))
+    }
+  }
+
+  def once(
+      argv: Argv,
+      timeout: FiniteDuration,
+      wait: FiniteDuration
+  ): Either[HostError, RanOnce] = synchronized {
+    begun(argv, timeout, wait).flatMap { id =>
+      val ran = statusOf(id).map {
+        case RunStatus.Queued(_, _, _) => RanOnce.Unstarted
+        case RunStatus.Going(_, _, out) => RanOnce.Stopped(out.text)
+        case RunStatus.Stopped(_, out) => RanOnce.Stopped(out.text)
+        case RunStatus.Ended(exit, out) => RanOnce.Ended(exit, out.text)
+        case RunStatus.TimedOut(after, out) => RanOnce.TimedOut(after, out.text)
+      }
+      kept = kept.filterNot(_._1 == id)
+      ran.left.map {
+        case HostError.TooLarge(_, _, _) => Runs.Overflowed
+        case other => other
+      }
+    }
+  }
+
+  /** `argv` kept under the next id, its clock moved on by `wait` or to when it ends. */
+  private def begun(
+      argv: Argv,
+      timeout: FiniteDuration,
+      wait: FiniteDuration
+  ): Either[HostError, RunId] =
     scripts.get(argv) match {
       case None => Left(HostError.Failed(s"${argv.program}: not found"))
       case Some(_) if kept.count((_, r) => going(r)) >= Runs.Most => Left(HostError.Busy(Runs.Most))
@@ -40,11 +74,8 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
         val run = Run(argv, s, now, timeout.min(Runs.Longest), None)
         kept = kept :+ (id -> run)
         waited(run, wait)
-        val status = statusOf(id)
-        kept = forgetting(kept)
-        status.map(st => (id = id, status = st))
+        Right(id)
     }
-  }
 
   def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)] =
     synchronized {

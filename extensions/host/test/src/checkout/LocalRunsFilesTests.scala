@@ -8,7 +8,7 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.host.{Admissions, Argv, Clipped, RelPath, RunStatus}
+import grit.core.host.{Admissions, Argv, Clipped, RanOnce, RelPath, RunStatus}
 import grit.core.place.Place
 
 import utest.*
@@ -64,6 +64,41 @@ object LocalRunsFilesTests extends TestSuite {
   private val quick = sh("echo hi")
 
   val tests: Tests = Tests {
+    test(
+      "a run made once writes its output outside the checkout, and leaves nothing of it there or in scratch"
+    ) {
+      inCheckout { root =>
+        inCheckout { scratch =>
+          val runs = new LocalRuns(
+            root,
+            sys.env,
+            Redaction.of(Map.empty),
+            Clock.system(),
+            Fresh.random(),
+            Admissions.unbounded,
+            Place.Everywhere,
+            Admissions.Within,
+            scratch
+          )
+          // The command lists every output file in the checkout as it runs: its own would be one.
+          val ran = runs.once(sh("echo marker; find . -name '*.out'"), 10.seconds, 5.seconds)
+          val ws = new LocalWorkspace(root, Redaction.of(Map.empty))
+          val found = for {
+            dir <- RelPath.of(LocalRuns.Dir).left.map(_.message)
+            listing <- ws.list(dir, 5).left.map(_.message)
+            searched <- ws.search("marker", dir).left.map(_.message)
+          } yield (Clipped.lines(listing.text).filter(_.endsWith(".out")), searched.text)
+          val left = (listed(root) ++ listed(scratch)).filter(_.endsWith(".out"))
+          runs.close()
+          (ran, found, left) ==> (
+            Right(RanOnce.Ended(0, "marker\n")),
+            Right((Vector.empty, "No matches.")),
+            Vector.empty
+          )
+        }
+      }
+    }
+
     test("a run's output is kept under .grit/runs, which git ignores, and close removes it") {
       inCheckout { root =>
         val runs = over(root)

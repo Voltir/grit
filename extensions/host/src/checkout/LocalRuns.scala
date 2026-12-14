@@ -2,6 +2,7 @@ package grit.host.checkout
 
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
+import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path, StandardOpenOption}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicLong, AtomicReference}
 import java.util.concurrent.{CountDownLatch, TimeUnit}
@@ -19,6 +20,7 @@ import grit.core.host.{
   CapacityStanding,
   HostError,
   NotAdmitted,
+  RanOnce,
   RelPath,
   ResourceRequest,
   RunId,
@@ -33,8 +35,9 @@ import grit.host.checkout.Checkout.attempt
 /** [[Runs]] under `root` on this machine, each command started as [[LocalProcesses]] starts one
   * (the passed environment, `redaction` over what it shows), its output and errors in a file
   * under `.grit/runs` in the checkout, which git ignores, removed when the run is forgotten or
-  * this is closed. Its first start in the checkout kills, with what it started, each run a
-  * process that ended without [[close]] left going, and removes its files.
+  * this is closed. A run [[once]] makes writes its output under `scratch` instead, outside the
+  * checkout, removed before `once` returns. Its first start in the checkout kills, with what it
+  * started, each run a process that ended without [[close]] left going, and removes its files.
   *
   * Each command first waits at most [[Admissions.Within]] to be admitted for its request
   * ([[LocalResourceRequests.at]]), as `CapacityHolder.of(<argv, redacted>, at)`, and holds it until it
@@ -49,7 +52,8 @@ final class LocalRuns private[checkout] (
     fresh: Fresh^,
     admissions: Admissions^,
     at: Place,
-    within: FiniteDuration
+    within: FiniteDuration,
+    scratch: Path
 ) extends Runs
     with AutoCloseable {
   import LocalRuns.*
@@ -62,7 +66,17 @@ final class LocalRuns private[checkout] (
       fresh: Fresh^,
       admissions: Admissions^,
       at: Place
-  ) = this(root, environment, redaction, clock, fresh, admissions, at, Admissions.Within)
+  ) = this(
+    root,
+    environment,
+    redaction,
+    clock,
+    fresh,
+    admissions,
+    at,
+    Admissions.Within,
+    LocalRuns.Scratch
+  )
 
   private val processes = new LocalProcesses(root, environment, redaction)
   private val runs = root.resolve(Dir)
@@ -73,6 +87,7 @@ final class LocalRuns private[checkout] (
   private val stem = s"${LocalTree.ownPrefix}${RunId.of(fresh.nonce()).written}"
   private val own = runs.resolve(stem)
   private val lock = runs.resolve(s"$stem.lock")
+  private val away = awayOf(scratch, stem)
 
   /** Its runs by id, the one started first first. Only ever read or changed under this
     * object's lock.
@@ -89,12 +104,26 @@ final class LocalRuns private[checkout] (
   ): Either[HostError, (id: RunId, status: RunStatus)] =
     LocalResourceRequests
       .at(root)
-      .flatMap(requests => begun(argv, timeout.min(Runs.Longest), requests.requestOf(argv)))
+      .flatMap(requests => begun(argv, timeout.min(Runs.Longest), requests.requestOf(argv), own))
       .flatMap { (id, entry) =>
         val _ = waited(entry, wait)
         val status = statusOf(id, entry)
         forgetting()
         status.map(s => (id = id, status = s))
+      }
+
+  def once(argv: Argv, timeout: FiniteDuration, wait: FiniteDuration): Either[HostError, RanOnce] =
+    LocalResourceRequests
+      .at(root)
+      .flatMap(requests => begun(argv, timeout.min(Runs.Longest), requests.requestOf(argv), away))
+      .flatMap { (id, entry) =>
+        if (!waited(entry, wait)) {
+          ended(entry)
+          val _ = waited(entry, Closing)
+        }
+        val ran = ranOnce(entry)
+        forget(id, entry)
+        ran
       }
 
   def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)] =
@@ -122,19 +151,22 @@ final class LocalRuns private[checkout] (
     entries.foreach(e => { val _ = e.done.await(Closing.toMillis, TimeUnit.MILLISECONDS) })
     held.getAndSet(None).foreach { channel =>
       val _ = LocalTree.removed(own)
+      val _ = LocalTree.removed(away)
       channel.close()
       val _ = attempt(Files.deleteIfExists(lock))
     }
   }
 
-  /** `argv` kept under a fresh id: started at once, its watcher started, with no `request`;
-    * else waiting to be admitted on a thread of its own, which starts it once admitted. `Busy` when
-    * [[Runs.Most]] are going or waiting; `Unadmitted` when the admissions cannot be read.
+  /** `argv` kept under a fresh id, its output written in `dir`: started at once, its watcher
+    * started, with no `request`; else waiting to be admitted on a thread of its own, which starts
+    * it once admitted. `Busy` when [[Runs.Most]] are going or waiting; `Unadmitted` when the
+    * admissions cannot be read.
     */
   private def begun(
       argv: Argv,
       timeout: FiniteDuration,
-      request: Option[ResourceRequest]
+      request: Option[ResourceRequest],
+      dir: Path
   ): Either[HostError, (RunId, Entry)] = {
     val queued = request.fold(Right(None))(r =>
       admissions.standing match {
@@ -144,11 +176,11 @@ final class LocalRuns private[checkout] (
     )
     queued.flatMap { queued =>
       synchronized {
-        opened().flatMap { _ =>
+        opened(dir).flatMap { _ =>
           if (kept.values.asScala.count(_.live) >= Runs.Most) Left(HostError.Busy(Runs.Most))
           else {
             val id = unused()
-            val out = own.resolve(s"${id.written}.out")
+            val out = dir.resolve(s"${id.written}.out")
             val pid = own.resolve(s"${id.written}.pid")
             queued match {
               case None =>
@@ -251,9 +283,23 @@ final class LocalRuns private[checkout] (
     }
 
   /** The lock taken, when this has none yet: `.grit/runs` made, with a `.gitignore` of `*`,
-    * what earlier processes left swept, and this one's directory made.
+    * what earlier processes left swept, and this one's directory made; and `dir`, where a run's
+    * output goes, made, readable by this user alone, when it is not this one's directory.
     */
-  private def opened(): Either[HostError, Unit] =
+  private def opened(dir: Path): Either[HostError, Unit] =
+    locked().flatMap(_ =>
+      if (dir == own || Files.isDirectory(dir)) Right(())
+      else
+        attempt {
+          val _ = Files.createDirectories(
+            dir,
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
+          )
+        }
+    )
+
+  /** The lock taken, when this has none yet, as [[opened]] says. */
+  private def locked(): Either[HostError, Unit] =
     if (held.get.nonEmpty) Right(())
     else
       attempt {
@@ -283,14 +329,18 @@ final class LocalRuns private[checkout] (
       finally listing.close()
     }
     val others = entries.filterNot(_.getFileName.toString.startsWith(mine))
+    // A process's runs made once may have left their output under `scratch` as it ended.
+    def gone(dir: Path): Unit = {
+      val _ = LocalTree.removed(awayOf(scratch, dir.getFileName.toString))
+    }
     others
       .filter(_.getFileName.toString.endsWith(".lock"))
-      .foreach(l => { val _ = LocalTree.free(l)(killedRecorded) })
+      .foreach(l => { val _ = LocalTree.free(l)(d => { killedRecorded(d); gone(d) }) })
     others
       .filter(d =>
         Files.isDirectory(d) && !Files.exists(d.resolveSibling(s"${d.getFileName}.lock"))
       )
-      .foreach(d => { val _ = LocalTree.removed(d) })
+      .foreach(d => { val _ = LocalTree.removed(d); gone(d) })
   }
 
   /** The run `id`, or `Gone`. */
@@ -334,6 +384,24 @@ final class LocalRuns private[checkout] (
       attempt(LocalProcesses.tail(entry.out)).map(text => RunOutput(redaction(text), at))
     )
 
+  /** How `entry`, made [[once]] and no longer going or waiting, came out. */
+  private def ranOnce(entry: Entry): Either[HostError, RanOnce] =
+    entry.stage.get match {
+      case Stage.Queued(_, _) | Stage.Dropped => Right(RanOnce.Unstarted)
+      case Stage.Refused(error) => Left(error)
+      case Stage.Started(process, _) =>
+        attempt(Files.size(entry.out)).flatMap { bytes =>
+          if (entry.overflowed.get || bytes > Workspace.MaxFileBytes) Left(Runs.Overflowed)
+          else
+            attempt(LocalProcesses.tail(entry.out)).map { raw =>
+              val text = redaction(raw)
+              if (entry.stopped.get >= 0) RanOnce.Stopped(text)
+              else if (entry.timedOut.get) RanOnce.TimedOut(entry.timeout, text)
+              else RanOnce.Ended(process.exitValue(), text)
+            }
+        }
+    }
+
   /** `file` as a path in the checkout. */
   private def written(file: Path): Either[HostError, RelPath] =
     RelPath.of(root.relativize(file).toString).left.map(e => HostError.Failed(e.message))
@@ -367,6 +435,14 @@ object LocalRuns {
 
   /** `.grit/runs`: where a checkout's runs keep their files. */
   val Dir: String = ".grit/runs"
+
+  /** The system's temporary directory: what [[LocalRuns]] takes as its `scratch`. */
+  private[checkout] def Scratch: Path = Path.of(System.getProperty("java.io.tmpdir"))
+
+  /** Where the runs of the process whose directory under [[Dir]] is `stem` keep, under
+    * `scratch`, the output of a run made once.
+    */
+  private def awayOf(scratch: Path, stem: String): Path = scratch.resolve(s"grit-runs-$stem")
 
   /** 250 ms: how often a run's watcher looks at the size of its output. */
   val Poll: FiniteDuration = 250.millis

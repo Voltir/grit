@@ -26,7 +26,13 @@ object AllowlistedCodingTests extends TestSuite {
   private def argv(words: String*): Argv =
     Argv.of(words.head, words.tail*).fold(e => throw new java.lang.AssertionError(e), identity)
 
-  private def allowlist(longest: FiniteDuration): Allowlist =
+  private def allowlist(longest: FiniteDuration): Allowlist = listing(longest, Vector.empty)
+
+  /** [[allowlist]] over 10 minutes, its `./mill` rule an outside one. */
+  private val outsideMill: Allowlist =
+    listing(10.minutes, Vector(Allowlist.Rule.Leading(argv("./mill"))))
+
+  private def listing(longest: FiniteDuration, outside: Vector[Allowlist.Rule]): Allowlist =
     Allowlist
       .of(
         Vector(
@@ -35,7 +41,8 @@ object AllowlistedCodingTests extends TestSuite {
           Allowlist.Rule.Leading(argv("./mill")),
           Allowlist.Rule.Following(argv("scripts/check"), "the suites or modules to check")
         ),
-        longest
+        longest,
+        outside = outside
       )
       .fold(e => throw new java.lang.AssertionError(e), identity)
 
@@ -179,6 +186,15 @@ object AllowlistedCodingTests extends TestSuite {
     def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)] =
       runs.tail(id, wait)
     def stop(id: RunId): Either[HostError, (argv: Argv, status: RunStatus)] = runs.stop(id)
+    def once(
+        argv: Argv,
+        timeout: FiniteDuration,
+        wait: FiniteDuration
+    ): Either[HostError, RanOnce] = {
+      val ran = runs.once(argv, timeout, wait)
+      clock.sleep(each)
+      ran
+    }
   }
 
   private def tools(
@@ -1003,6 +1019,105 @@ object AllowlistedCodingTests extends TestSuite {
       )
     }
 
+    test("an outside command's long output is answered with its flagged lines and tail alone") {
+      val runs = Allowlisted.over(new Noting(scripts), outsideMill)
+      settle(
+        new CodingTests.Scripted(),
+        runs,
+        "run",
+        ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("test"), "wait" -> 600)
+      ) ==> Right(
+        (
+          false,
+          Outcome.Done(
+            "Exit code 1. Output: 1501 lines, 41 KB. Too long to show whole and kept in no " +
+              "file: only the lines below.\n\nOf lines 1 to 1461, those that look like errors, " +
+              "warnings or failing tests, each after its line number in that output, and the 3 " +
+              "after each:\n" +
+              "   100\tFAIL grit.pool.PoolTests > a lease returned is reused\n" +
+              "   101\t  assertion failed: ==> assertion failed: 1 != 2\n" +
+              "   102\tstep 102 went as it should\n   103\tstep 103 went as it should\n" +
+              "   104\tstep 104 went as it should\n\nIts last lines, 1462 to 1501:\n" +
+              ((1462 to 1500).map(step) :+ "1 FAILED").mkString("\n")
+          )
+        )
+      )
+    }
+
+    test(
+      "an outside command still running at its wait is stopped, kept for no tail, and ends its then chain"
+    ) {
+      val runs = Allowlisted.over(new Noting(scripts), outsideMill)
+      val host = new CodingTests.Scripted()
+      val status = ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"))
+      (
+        settle(
+          host,
+          runs,
+          "run",
+          ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("hang"), "then" -> ujson.Arr(status))
+        ),
+        settle(host, runs, "tail", ujson.Obj("id" -> nth(1)))
+      ) ==> (
+        Right(
+          (
+            false,
+            Outcome.Failed(
+              "`./mill hang`\nStopped when `wait` ran out: an (outside) command is never left " +
+                "running. Run it again with a longer `wait` (at most 600 seconds). Its output " +
+                "until then:\nstarted\n\nNot run: `git status`. Each command starts only when " +
+                "the one before it exits 0."
+            )
+          )
+        ),
+        Right((false, Outcome.Failed(HostError.Gone(RunId.of("scripted-1")).message)))
+      )
+    }
+
+    test("an outside command still waiting to be admitted at its wait is stopped, never started") {
+      val runs = Allowlisted.over(
+        new Noting(
+          scripts + (argv("./mill", "build") -> ScriptedRuns.Script(
+            "built\n",
+            "",
+            Some(Duration.Zero),
+            0,
+            queued = Some(ScriptedRuns.Queued(buildRequest, crowded, Some(1.minute)))
+          ))
+        ),
+        outsideMill
+      )
+      settle(
+        new CodingTests.Scripted(),
+        runs,
+        "run",
+        ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("build"))
+      ) ==> Right(
+        (
+          false,
+          Outcome.Failed(
+            "Stopped when `wait` ran out: an (outside) command is never left running. Run it " +
+              "again with a longer `wait` (at most 600 seconds). It was not started: the machine " +
+              "was busy."
+          )
+        )
+      )
+    }
+
+    test("run's description marks each outside command, saying it is kept in no file nor running") {
+      def does(list: Allowlist): Vector[String] =
+        Coding.allowlistedHosted(list).map(_.entry).collect {
+          case e if ToolName.value(e.name) == "run" => e.does
+        }
+      does(outsideMill) ==> does(allowlist(10.minutes)).map(
+        _.replace(
+          " The commands it runs,",
+          " An (outside) command prints text from outside the repository. Its output is kept in " +
+            "no file, and it is stopped when `wait` runs out. The commands it runs,"
+        ).replace("- `./mill …`", "- `./mill …` (outside)")
+      )
+    }
+
     test(
       "a long failed run's answer, read back, is its flagged lines with the 3 after each, then those its tail flags, numbered as in its file"
     ) {
@@ -1704,6 +1819,54 @@ object AllowlistedCodingTests extends TestSuite {
         Vector((build, 2.minutes), (committing, 2.minutes)),
         Vector((committing, 2.minutes)),
         0
+      )
+    }
+
+    test(
+      "a compile under an outside rule gates a commit as any compile does: passing, it commits"
+    ) {
+      def noted(exit: Int) = new Noting(
+        Map(
+          build -> ScriptedRuns.Script("[error] Foo.scala:3\n", "", Some(1.second), exit),
+          committing -> instant
+        )
+      )
+      val outside = listing(2.minutes, Vector(Allowlist.Rule.Leading(argv("./mill"))))
+      val (fails, passes) = (noted(1), noted(0))
+      (
+        compiling(
+          Allowlisted.over(fails, outside),
+          Leaving.Nothing,
+          Some(build),
+          "commit",
+          "-m",
+          "x"
+        ),
+        fails.log.map(_._1),
+        compiling(
+          Allowlisted.over(passes, outside),
+          Leaving.Nothing,
+          Some(build),
+          "commit",
+          "-m",
+          "x"
+        )
+          .map(_._2.isInstanceOf[Outcome.Done]),
+        passes.log.map(_._1)
+      ) ==> (
+        Right(
+          (
+            false,
+            Outcome.Failed(
+              "The commit was refused, and nothing was committed: `./mill __.compile` failed on " +
+                "the working tree (exit 1). Fix what it reports, then commit again. Output:\n" +
+                "[error] Foo.scala:3\n"
+            )
+          )
+        ),
+        Vector(build),
+        Right(true),
+        Vector(build, committing)
       )
     }
 

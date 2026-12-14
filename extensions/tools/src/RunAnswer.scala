@@ -8,7 +8,7 @@ import grit.core.host.{Clipped, LineNumbers, RelPath, RunOutput, Workspace}
 import grit.prose.words.Words
 
 /** A run's output as `run`, `tail` and `stop` answer with it: whole when it is at most the
-  * answer's limit, [[WholeBytes]] for a call's one command, else its size and file, the lines
+  * answer's limit, [[WholeBytes]] for a call's one command, else its size and any file, the lines
   * above its tail that look like failures, and its tail.
   */
 private[tools] object RunAnswer {
@@ -53,14 +53,34 @@ private[tools] object RunAnswer {
     * nothing flagged, the answer says so, and when the command `failed`, what was looked for.
     */
   def of(heading: String, output: RunOutput, failed: Boolean, limit: Int): String =
-    if (bytes(output.text) <= limit) s"$heading:\n${output.text}"
+    answer(heading, output.text, Some(output.file), failed, limit)
+
+  /** `text`, a run's output kept in no file, as [[of]] answers with a file's, the answer naming
+    * none: past `limit`, its flagged lines and its tail are all there is of it.
+    */
+  def unfiled(heading: String, text: String, failed: Boolean, limit: Int): String =
+    answer(heading, text, None, failed, limit)
+
+  /** [[of]], `text` kept in `file`, or in none. */
+  private def answer(
+      heading: String,
+      text: String,
+      file: Option[RelPath],
+      failed: Boolean,
+      limit: Int
+  ): String =
+    if (bytes(text) <= limit) s"$heading:\n$text"
     else {
-      val shown = Clipped.lines(output.text).map(l => Workspace.cut(Clipped.plain(l)))
+      val shown = Clipped.lines(text).map(l => Workspace.cut(Clipped.plain(l)))
       val total = shown.size
-      val kb = (bytes(output.text) + 1023) / 1024
-      val head =
+      val kb = (bytes(text) + 1023) / 1024
+      val head = file.fold(
+        s"$heading: ${Words.counted(total, "line")}, $kb KB. Too long to show whole and kept in " +
+          "no file: only the lines below."
+      )(f =>
         s"$heading: ${Words.counted(total, "line")}, $kb KB, too long to show whole. All of it " +
-          s"is in `${RelPath.value(output.file)}`, for `read` and `search`."
+          s"is in `${RelPath.value(f)}`, for `read` and `search`."
+      )
       // How many lines from the end fit in the tail: at least one, since each is cut.
       val kept = shown.reverseIterator
         .scanLeft(0)((used, l) => used + bytes(l) + 1)
@@ -74,29 +94,32 @@ private[tools] object RunAnswer {
         (if (kept == 1) s"Its last line, $total:" else s"Its last lines, $from to $total:") +
           "\n" + shown.takeRight(kept).mkString("\n")
       if (from == 1) s"$head\n\n$tail"
-      else s"$head\n\n${flagged(shown.take(from - 1), failed)}\n\n$tail"
+      else s"$head\n\n${flagged(shown.take(from - 1), failed, file.nonEmpty)}\n\n$tail"
     }
 
-  /** The flagged section over `above`, the lines from line 1 above the tail. */
-  private def flagged(above: Vector[String], failed: Boolean): String = {
+  /** The flagged section over `above`, the lines from line 1 above the tail; pointing to the
+    * output's file for `search` when it is `filed`.
+    */
+  private def flagged(above: Vector[String], failed: Boolean, filed: Boolean): String = {
     val last = above.size
     val (chosen, unshown) = picked(above.zipWithIndex.map((l, i) => (i + 1, l)), FlaggedBytes)
+    def searched(what: String): String = if (filed) s"; `search` the file for $what." else "."
     if (chosen.isEmpty && unshown == 0)
       if (failed)
         s"None of lines 1 to $last has a usual mark of a failure (`[error]`, `FAILED`, `error:`, " +
-          "an exception's name); `search` the file for what this command prints on a failure."
+          "an exception's name)" + searched("what this command prints on a failure")
       else s"None of lines 1 to $last looks like an error, a warning or a failing test."
     else if (chosen.isEmpty)
       s"Of lines 1 to $last, those that look like errors, warnings or failing tests are too " +
-        "long to show here; `search` the file for them."
+        "long to show here" + searched("them")
     else {
       val lines = listed(chosen)
       val more =
         if (unshown == 0) ""
-        else
-          s"\nNot shown: ${Words.counted(unshown, "more such line")}; `search` the file for them."
+        else s"\nNot shown: ${Words.counted(unshown, "more such line")}" + searched("them")
       s"Of lines 1 to $last, those that look like errors, warnings or failing tests, each " +
-        s"after its line number in that file, and the $Following after each:\n$lines$more"
+        s"after its line number in that ${if (filed) "file" else "output"}, and the $Following " +
+        s"after each:\n$lines$more"
     }
   }
 

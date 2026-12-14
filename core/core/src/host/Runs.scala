@@ -55,6 +55,22 @@ enum RunStatus {
   case Stopped(after: FiniteDuration, output: RunOutput)
 }
 
+/** How a run [[Runs.once]] made came out, with its output's text, secrets cleared. */
+enum RanOnce extends caps.Pure {
+
+  /** Ended by itself, with `exit`. */
+  case Ended(exit: Int, text: String)
+
+  /** Killed, with everything it started, at its timeout `after`. */
+  case TimedOut(after: FiniteDuration, text: String)
+
+  /** Killed, with everything it started, still going when its wait passed. */
+  case Stopped(text: String)
+
+  /** Still waiting to be admitted when its wait passed, and never started. */
+  case Unstarted
+}
+
 /** Commands started at the checkout's root that outlive the call starting them, each known by
   * its [[RunId]] to the `Runs` that started it, until [[Runs.MostEnded]] newer ones have ended or its
   * process ends.
@@ -86,6 +102,12 @@ trait Runs extends caps.SharedCapability {
     * `Stopped`, or as it ended when it already had. `Left` as [[tail]].
     */
   def stop(id: RunId): Either[HostError, (argv: Argv, status: RunStatus)]
+
+  /** `argv` run as [[start]] runs it, stopped at `wait` when still going or not yet admitted;
+    * nothing of it is kept, in the checkout or after the call. `Left` as [[start]], but
+    * [[Runs.Overflowed]] in place of `TooLarge`.
+    */
+  def once(argv: Argv, timeout: FiniteDuration, wait: FiniteDuration): Either[HostError, RanOnce]
 }
 
 object Runs {
@@ -101,4 +123,10 @@ object Runs {
 
   /** 60 minutes: the longest a run may go before it is killed. */
   val Longest: FiniteDuration = 60.minutes
+
+  /** What [[Runs.once]] answers for a run its output's size killed, which keeps no file to name. */
+  val Overflowed: HostError =
+    HostError.Failed(
+      s"Its output passed ${Workspace.MaxFileBytes / (1024 * 1024)} MB, which killed it."
+    )
 }

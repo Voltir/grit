@@ -40,6 +40,14 @@ abstract class RunsContract extends TestSuite {
 
   private def text(o: RunOutput): String = o.text.trim
 
+  /** `ran` with its output's text trimmed. */
+  private def trimmed(ran: RanOnce): RanOnce = ran match {
+    case RanOnce.Ended(exit, t) => RanOnce.Ended(exit, t.trim)
+    case RanOnce.TimedOut(after, t) => RanOnce.TimedOut(after, t.trim)
+    case RanOnce.Stopped(t) => RanOnce.Stopped(t.trim)
+    case RanOnce.Unstarted => RanOnce.Unstarted
+  }
+
   val tests = Tests {
     test("a run's output is what its file holds, line for line, as it stands and once it ends") {
       reading { (runs, held) =>
@@ -57,6 +65,26 @@ abstract class RunsContract extends TestSuite {
           case other => throw new java.lang.AssertionError(s"not going, then ended: $other")
         }
       }
+    }
+
+    test(
+      "once is Ended within its wait, TimedOut at its timeout, and Stopped still going at its wait, each with its output"
+    ) {
+      fresh { runs =>
+        (
+          runs.once(quick, 10.seconds, ample).map(trimmed),
+          runs.once(slow, 300.millis, ample).map(trimmed),
+          runs.once(slow, 10.seconds, brief).map(trimmed)
+        ) ==> (
+          Right(RanOnce.Ended(3, "hi")),
+          Right(RanOnce.TimedOut(300.millis, "started")),
+          Right(RanOnce.Stopped("started"))
+        )
+      }
+    }
+
+    test("once of a command whose output passes Workspace.MaxFileBytes is Runs.Overflowed") {
+      fresh(runs => runs.once(flood, 10.seconds, ample) ==> Left(Runs.Overflowed))
     }
 
     test("a command that ends within the wait is Ended, with its exit code and output") {
