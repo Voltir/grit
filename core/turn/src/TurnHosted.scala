@@ -130,14 +130,13 @@ object TurnHosted {
           val (settling, at) = (r.settling, r.now())
           val (requests, askers) = (r.hosting.requests, r.hosting.askers)
           // An edge's answer is believed at what the service the call went to declares of its
-          // items; at no service, its tool's ([[Believed.at]]), met at a repository with the
-          // cap there ([[Visibility.believedAt]]); the edge's integrity never. One no edge gave
-          // is grit's own words, believed at the turn's level as a refusal is; but a person's
-          // reason for declining is theirs, and believed as the edge's would be.
-          val output = hosted.output.at(level)
-          val from =
-            h.place.fold(TurnTools.Answered.Grit(output))(TurnTools.Answered.Edge(_, output))
+          // items; at no service, its tool's for that outcome ([[Believed.at]]), met at a
+          // repository with the cap there ([[Visibility.believedAt]]); the edge's integrity
+          // never. One no edge gave is grit's own words, believed at the turn's level as a
+          // refusal is; but a person's reason for declining is theirs, believed as the edge's
+          // other answers are. Only a call with a place is sent, so only one is answered.
           val own = TurnTools.Answered.Grit(level)
+          val from = h.place.fold(own)(TurnTools.Answered.Edge(_, hosted.output, level))
           // An answered or rung call was dispatched, which only a call with a place is.
           val logs: String -> Option[Unrecorded] =
             text => h.place.flatMap(hosted.logs(_, text))

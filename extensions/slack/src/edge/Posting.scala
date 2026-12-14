@@ -14,6 +14,7 @@ import grit.core.speech.Rate
 import grit.core.store.Origin
 import grit.core.tool.{
   Args,
+  Believed,
   Field,
   Gate,
   Hosted,
@@ -227,7 +228,9 @@ private[slack] object Posting {
         ),
         Gate.Free,
         a => a.thread.fold("at the top level")(_ => "in a thread"),
-        writes
+        writes,
+        // Unread: its calls go to a service, whose declared output is read instead.
+        Believed.Default
       )
     } yield hosted
   }

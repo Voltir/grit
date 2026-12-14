@@ -24,7 +24,7 @@ import grit.core.model.{Catalog, ModelSettings, Pinned}
 import grit.core.need.{Needs, Unneeded}
 import grit.core.period.{LifecycleSettings, Probability}
 import grit.core.persona.Persona
-import grit.core.place.Weight
+import grit.core.place.{Repository, Weight}
 import grit.core.plugin.Plugin
 import grit.core.provider.{CallLine, ModelRequest, Models, Provider, ProviderError}
 import grit.core.speech.Unprompted
@@ -59,7 +59,17 @@ import grit.models.{
   StubModels
 }
 import grit.std.either.Proven
-import grit.tools.{About, Administering, Cleared, Coding, FileReading, MessageIds, Probes, Tuning}
+import grit.tools.{
+  About,
+  Administering,
+  Cleared,
+  Coding,
+  FileReading,
+  MessageIds,
+  Probes,
+  Tuning,
+  Versioning
+}
 import grit.turn.{
   Spawnable,
   Turn,
@@ -462,12 +472,7 @@ private[grit] object Launch {
       )
     val needs: Map[PluginName, Needs] =
       d.plugins.map(p => p.name -> Plugin.needsOf(p, runtime.reads)).toMap
-    // Each declared type with the coding tools its allowlist permits, offered at its repository.
-    val subagents = Spawnable.of(
-      d.subagents,
-      Coding.allowlistedHosted,
-      if (hosts) d.hosted.map(_.cloned.repository).toSet else Set.empty
-    )
+    val subagents = spawnable(d, hosts)
     val runs: WorkflowId => Durable^ ?=> String =
       JobRun.body(
         RunEnv(
@@ -894,6 +899,30 @@ private[grit] object Launch {
           }
       }
     }
+
+  /** `d`'s subagents as its turns run them: each coding type offered the coding tools its
+    * allowlist permits at its repository, and `offer_pull_request` as the engine describes it
+    * where that repository's clone has every run push, so its answers are believed as
+    * [[Versioning.hosted]] declares; a coding child served in each of `d`'s hosted repositories
+    * when this process `hosts` them, in none otherwise.
+    */
+  private[kit] def spawnable(d: Deployment, hosts: Boolean): Spawnable =
+    Spawnable.of(
+      d.subagents,
+      (repository, allowlist) => Coding.allowlistedHosted(allowlist) ++ offering(d, repository),
+      if (hosts) d.hosted.map(_.cloned.repository).toSet else Set.empty
+    )
+
+  /** `offer_pull_request` as the engine describes it for the runs `d` serves in `repository`,
+    * when that repository's clone has every run push; none otherwise, nor for a remote named
+    * blank, whose edge refuses to open ([[Pushing.declared]]).
+    */
+  private def offering(d: Deployment, repository: Repository): Vector[Tool.Offered] =
+    d.hosted
+      .find(_.cloned.repository == repository)
+      .flatMap(_.cloned.pullRequests.forServed)
+      .flatMap(remote => Versioning.hosted(remote.place, remote.named).toOption)
+      .toVector
 
   /** The classifier the machine guard of `d`'s coding tools asks ([[grit.tools.MachineGuard]]),
     * at each call's classification under `d`'s clearances: [[classifier]]'s, each request

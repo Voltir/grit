@@ -30,9 +30,9 @@ import grit.core.secret.Secret
 import grit.core.spend.Budget
 import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot}
 import grit.core.tool.{Outcome, ToolSet}
-import grit.core.visibility.Integrity
+import grit.core.visibility.{Cap, Compartments, Integrity, RoomLabels, Visibility}
 import grit.host.git.GitFixture
-import grit.kit.deployment.{Deployments, PullRequests, RepositoryClone}
+import grit.kit.deployment.{Deployment, Deployments, PullRequests, RepositoryClone}
 import grit.kit.environment.Secrets
 import grit.tools.Versioning
 
@@ -135,6 +135,20 @@ object ServingTests extends TestSuite {
     * `pullRequests` says.
     */
   private def servedEdge(repo: GitFixture.Repo^, pullRequests: PullRequests): ServedEdge^ = {
+    val deployment = served(repo, pullRequests)
+    val secrets = Secrets
+      .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
+      .fold(r => sys.error(r.toString), identity)
+    deployment.hosted.toList match {
+      case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
+      case other => sys.error(s"hosted: $other")
+    }
+  }
+
+  /** A deployment hosting `repo`'s clone for a coding type over it, its runs pushing as
+    * `pullRequests` says.
+    */
+  private def served(repo: GitFixture.Repo^, pullRequests: PullRequests): Deployment = {
     val coding = SubagentFixtures.coding.copy(repository = GitFixture.repository)
     val subagents = SubagentFixtures.ok(
       Subagents.of(
@@ -152,16 +166,9 @@ object ServingTests extends TestSuite {
       None,
       pullRequests = pullRequests
     )
-    val deployment = Deployments
+    Deployments
       .of(subagents = subagents, repositories = Vector(clone))
       .fold(r => sys.error(r.message), identity)
-    val secrets = Secrets
-      .of(Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"), deployment)
-      .fold(r => sys.error(r.toString), identity)
-    deployment.hosted.toList match {
-      case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
-      case other => sys.error(s"hosted: $other")
-    }
   }
 
   /** `edges`' desks, the tools each place was last advertised with kept in `seen`. */
@@ -475,6 +482,41 @@ object ServingTests extends TestSuite {
           offered(PullRequests.FromEveryRun(remoteOf(repo))),
           offered(PullRequests.FromWorkCommand(remoteOf(repo)))
         ) ==> (Some(true), Some(false))
+      }
+    }
+
+    test(
+      "a coding child at a repository whose every run pushes reads its pull request at member where the repository is capped at member; one whose grit work alone pushes is offered no offer_pull_request"
+    ) {
+      GitFixture.inRepository { repo =>
+        val capped = Visibility
+          .of(
+            Compartments.Shipped,
+            RoomLabels.Public,
+            Vector.empty,
+            Vector.empty,
+            caps = Vector(Cap(GitFixture.repository.place, Integrity.Member))
+          )
+          .fold(e => sys.error(e.toString), identity)
+        val answer = Outcome.Done(
+          "The branch is pushed; its pull request is open at https://github.com/acme/app/pull/7."
+        )
+        // What a child's turn believes the answer of its offer_pull_request at, as the engine
+        // describes the tool to it.
+        def believed(pullRequests: PullRequests): Option[Integrity] =
+          Launch
+            .spawnable(served(repo, pullRequests), hosts = true)(SubagentFixtures.coder)
+            .flatMap(_.hosted.find(_.name == Versioning.Name))
+            .map(t =>
+              capped.believedAt(
+                GitFixture.repository.place,
+                t.output.at(Integrity.Authority, answer)
+              )
+            )
+        (
+          believed(PullRequests.FromEveryRun(remoteOf(repo))),
+          believed(PullRequests.FromWorkCommand(remoteOf(repo)))
+        ) ==> (Some(Integrity.Member), None)
       }
     }
 

@@ -687,7 +687,8 @@ object TurnOfferTests extends TestSuite {
             (t: String) => t,
             Writes
               .of(to, (p: Place) => p, "Where.")
-              .fold(e => throw new java.lang.AssertionError(e), identity)
+              .fold(e => throw new java.lang.AssertionError(e), identity),
+            Believed.Default
           )
           .fold(e => throw new java.lang.AssertionError(e), identity)
       val tx =
@@ -1237,6 +1238,89 @@ object TurnOfferTests extends TestSuite {
         "hosted github_search {\"q\":\"grit\"}",
         "free Failed(The tool github_issue is gone; nothing ran.)"
       )
+    }
+
+    test(
+      "a coding child is bound the writing tool its type's repository describes, believed as described; a child at another repository is bound its advert's"
+    ) {
+      import grit.core.agent.{SubagentFixtures, Subagents}
+      import grit.core.id.AgentType
+      val remote = Place.of(Directory.of("/remote").fold(sys.error, identity))
+      val offering = Hosted
+        .writing(
+          ToolSpec(named("offer"), "Offers.", Args.of((text = Field.text("What."))).map(_.text)),
+          Gate.Free,
+          (t: String) => t,
+          Writes
+            .of(VectorMap("remote" -> remote), (p: Place) => p, "Where.")
+            .fold(e => throw new java.lang.AssertionError(e), identity),
+          Believed.DoneAt(Integrity.Member)
+        )
+        .fold(e => throw new java.lang.AssertionError(e), identity)
+      val elsewhere = SubagentFixtures.ok(grit.core.place.Repository.of("elsewhere"))
+      val other = SubagentFixtures.ok(AgentType.of("other"))
+      def coding(agent: AgentType, at: grit.core.place.Repository) =
+        SubagentFixtures.ok(
+          SubagentFixtures.subagent(
+            agent,
+            SubagentFixtures.coding.copy(repository = at),
+            Integrity.Member
+          )
+        )
+      val subagents = Spawnable.of(
+        SubagentFixtures.ok(
+          Subagents.of(
+            Vector(
+              coding(SubagentFixtures.coder, SubagentFixtures.scratch),
+              coding(other, elsewhere)
+            )
+          )
+        ),
+        (repository, _) =>
+          if (repository == SubagentFixtures.scratch) Vector(offering) else Vector.empty,
+        Set.empty
+      )
+      val set = ToolSet
+        .of(Vector(offering.entry))
+        .fold(d => throw new java.lang.AssertionError(d.toString), identity)
+      val tooling = TurnTooling[{}](
+        Toolbox.Empty,
+        Toolbox.Empty,
+        Vector.empty,
+        new TestJot,
+        budget(5),
+        subagents = subagents
+      )
+      def output(agent: AgentType): Option[Believed] =
+        TurnOffer
+          .toolbox(
+            tooling,
+            TurnOffer(
+              Some(Place.of(Directory.of("/checkout").fold(sys.error, identity))),
+              set,
+              SystemPrompt.of(Vector.empty),
+              TurnOffer.Root.Spawned(agent),
+              Vector(named("offer")),
+              Map.empty,
+              Width.Deployed,
+              None
+            )
+          )
+          .bind(
+            TestTainted.authority(
+              AssistantBlock.ToolCall(
+                ToolCallId("c1"),
+                "offer",
+                ujson.Obj("text" -> "Fix", "to" -> "remote")
+              )
+            ),
+            Repairs.All
+          ) match {
+          case Right(h: Bound.Hosted) => Some(h.output)
+          case _ => None
+        }
+      Vector(SubagentFixtures.coder, other).map(output) ==>
+        Vector(Some(Believed.DoneAt(Integrity.Member)), Some(Believed.Default))
     }
 
     test(

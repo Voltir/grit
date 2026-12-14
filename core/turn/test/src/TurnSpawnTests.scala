@@ -146,7 +146,7 @@ object TurnSpawnTests extends TestSuite {
         )
       )
       .fold(why => throw new java.lang.AssertionError(why), identity),
-    _ => Vector(hostedProd),
+    (_, _) => Vector(hostedProd),
     Set.empty
   )
 
@@ -164,7 +164,7 @@ object TurnSpawnTests extends TestSuite {
         )
       )
       .fold(why => throw new java.lang.AssertionError(why), identity),
-    _ => Vector(hostedFetch.requiring(Integrity.Member)),
+    (_, _) => Vector(hostedFetch.requiring(Integrity.Member)),
     Set.empty
   )
 

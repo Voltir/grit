@@ -71,7 +71,7 @@ object EdgeSpawnsLiveTests extends TestSuite {
           engine.entries,
           new Replying,
           java.nio.file.Path.of("").toAbsolutePath,
-          subagents = Spawnable.of(coders, _ => Vector.empty, Set(SubagentFixtures.scratch))
+          subagents = Spawnable.of(coders, (_, _) => Vector.empty, Set(SubagentFixtures.scratch))
         )
         val spawns = engine.spawns(coders, Set(SubagentFixtures.scratch), Spawning.delegated)
         val run =

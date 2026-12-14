@@ -276,7 +276,8 @@ object TurnToolsTests extends TestSuite {
           ToolCallId("c"),
           "issue_read",
           Outcome.Done("an issue", Some(Integrity.Authority)),
-          TurnTools.Answered.Edge(github.place, Integrity.Authority),
+          TurnTools.Answered
+            .Edge(github.place, Believed.At(Integrity.Authority), Integrity.Authority),
           Instant.EPOCH
         )
       hosted.map(_ => believed(entries, slot.resultId)) ==> Right(Some(Integrity.Outside))
@@ -329,7 +330,8 @@ object TurnToolsTests extends TestSuite {
               Vector(Provenance(grit, Integrity.Authority), Provenance(docs, Integrity.Member))
             )
           ),
-          TurnTools.Answered.Edge(github.place, Integrity.Authority),
+          TurnTools.Answered
+            .Edge(github.place, Believed.At(Integrity.Authority), Integrity.Authority),
           Instant.EPOCH
         )
         .map(_ => believed(entries, slot.resultId)) ==> Right(Some(Integrity.Outside))

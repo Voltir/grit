@@ -39,7 +39,7 @@ object DelegateLiveTests extends TestSuite {
         )
         .flatMap(s => Subagents.of(Vector(s)))
     ),
-    _ => Vector.empty,
+    (_, _) => Vector.empty,
     Set.empty
   )
 

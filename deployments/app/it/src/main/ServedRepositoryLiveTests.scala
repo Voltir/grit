@@ -4,6 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import scala.util.Using
 
 import grit.core.agent.{Subagent, Subagents}
 import grit.core.clock.Clock
@@ -19,8 +20,9 @@ import grit.core.place.{Namespace, Place}
 import grit.core.secret.{Secret, Variable as SecretVariable}
 import grit.core.speech.Speaking
 import grit.core.spend.Budget
-import grit.core.store.Origin
+import grit.core.store.{Origin, Tx}
 import grit.core.visibility.{
+  Cap,
   Cleared,
   Compartment,
   Compartments,
@@ -34,7 +36,7 @@ import grit.core.visibility.{
   Visibility
 }
 import grit.dbos.engine.LiveEngine
-import grit.dbos.sql.{DbConfig, TestPostgres}
+import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
 import grit.host.git.GitFixture
 import grit.kit.deployment.{
   Assembly,
@@ -185,7 +187,7 @@ object ServedRepositoryLiveTests extends TestSuite {
     * delegating `task` to the coder; `after` once that turn ended, before the deployment closes.
     */
   private def delegated[A](name: String, d: Deployment, env: Map[String, String], task: String)(
-      after: => A
+      after: DbConfig => A
   ): A = {
     val config = TestPostgres.freshDatabase(name)
     val engine = LiveEngine.open(config, Turn.Epoch, visibility = d.visibility)
@@ -222,11 +224,32 @@ object ServedRepositoryLiveTests extends TestSuite {
         case Right(opened) =>
           try {
             val _ = engine.awaitTurn(turn)
-            after
+            after(config)
           } finally opened.close()
       }
     } finally engine.close()
   }
+
+  /** The integrity level of each kept result of an offer that opened a pull request, in the
+    * database `config` names.
+    */
+  private def offerBelieved(config: DbConfig): Vector[Int] =
+    LiveDb.transaction(config) { (tx: Tx^) ?=>
+      val conn: java.sql.Connection^{tx} = Tx.connection(tx)
+      Using.resource(
+        conn.prepareStatement(
+          "SELECT l.level FROM grit.entries e JOIN grit.integrity_labels l ON l.id = " +
+            "e.integrity_id WHERE e.payload #>> '{message,content}' LIKE ? ORDER BY e.seq"
+        )
+      ) { ps =>
+        ps.setString(1, "%The branch is pushed; its pull request is open at%")
+        Using.resource(ps.executeQuery()) { rs =>
+          val out = Vector.newBuilder[Int]
+          while (rs.next()) out += rs.getInt(1)
+          out.result()
+        }
+      }
+    }
 
   /** The task that has the coder offer its branch, and nothing else. */
   private val offering: String = {
@@ -260,11 +283,29 @@ object ServedRepositoryLiveTests extends TestSuite {
           GitFixture.git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/done")
         val _ = remote.open("grit/done", "Done", "Done.")
         remote.merge("grit/done", tip)
-        val d = deployment(pushingClone(repo, remote), permitted = allowing(Vector(Committing)))
-        delegated("served_push", d, Map(TokenVar -> GitFixture.token), offering) {
+        // The repository capped at member, as a deployment's declared repositories are.
+        val capped = Visibility
+          .of(
+            Compartments.Shipped,
+            RoomLabels.Public,
+            Vector.empty,
+            Vector.empty,
+            caps = Vector(Cap(GitFixture.repository.place, Integrity.Member))
+          )
+          .fold(e => throw new java.lang.AssertionError(e.toString), identity)
+        val d = deployment(
+          pushingClone(repo, remote),
+          visibility = capped,
+          permitted = allowing(Vector(Committing))
+        )
+        delegated("served_push", d, Map(TokenVar -> GitFixture.token), offering) { config =>
           val opened = remote.opens.asScala.toVector.map(_._1).filter(_ != "grit/done")
-          (opened.size, opened.forall(_.startsWith("grit/s")), onOrigin(repo) == opened) ==>
-            (1, true, true)
+          (
+            opened.size,
+            opened.forall(_.startsWith("grit/s")),
+            onOrigin(repo) == opened,
+            offerBelieved(config)
+          ) ==> (1, true, true, Vector(Integrity.Level.Member.ordinal))
         }
       }
     }
@@ -303,7 +344,7 @@ object ServedRepositoryLiveTests extends TestSuite {
             visibility = visibility,
             permitted = allowing(Vector(Committing))
           )
-          delegated(name, d, Map(TokenVar -> GitFixture.token), offering) {
+          delegated(name, d, Map(TokenVar -> GitFixture.token), offering) { _ =>
             (
               made(repo.root.resolve(GitFixture.repository.name)).size,
               remote.opens.size,
@@ -324,7 +365,7 @@ object ServedRepositoryLiveTests extends TestSuite {
         val d = deployment(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
         val write = ujson.Obj("path" -> "hello.txt", "content" -> "hello\n")
         val task = s"Write the greeting.\n${StubProvider.calling("write")}${write.render()}\n"
-        delegated("served_repository", d, Map.empty, task) {
+        delegated("served_repository", d, Map.empty, task) { _ =>
           val copies = made(repo.root.resolve(GitFixture.repository.name))
           val seen = copies.map { copy =>
             val name = copy.getFileName.toString

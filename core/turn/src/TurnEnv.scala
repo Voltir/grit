@@ -352,11 +352,11 @@ object Spawnable {
   val empty: Spawnable = Spawnable(Subagents.empty, Map.empty, Set.empty)
 
   /** Each of `subagents`, a coding type offered the hosted tools `coding` describes for its
-    * allowlist, in a process whose edges serve a coding child in `hosts`.
+    * repository and allowlist, in a process whose edges serve a coding child in `hosts`.
     */
   def of(
       subagents: Subagents,
-      coding: Allowlist -> Vector[Tool.Offered],
+      coding: (Repository, Allowlist) -> Vector[Tool.Offered],
       hosts: Set[Repository]
   ): Spawnable =
     Spawnable(
@@ -365,7 +365,7 @@ object Spawnable {
         agent -> Child(
           s,
           s.tools match {
-            case Subagent.Tools.Coding(_, _, allowlist) => coding(allowlist)
+            case Subagent.Tools.Coding(_, repository, allowlist) => coding(repository, allowlist)
             case Subagent.Tools.Services(_) => Vector.empty
           }
         )

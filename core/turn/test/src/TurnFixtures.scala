@@ -1094,7 +1094,7 @@ object TurnFixtures {
       )
       .flatMap(s => grit.core.agent.Subagents.of(Vector(s)))
       .fold(why => throw new java.lang.AssertionError(why), identity)
-    Spawnable.of(scholar, _ => Vector.empty, Set.empty)
+    Spawnable.of(scholar, (_, _) => Vector.empty, Set.empty)
   }
 
   /** A coding type of [[grit.core.agent.SubagentFixtures]], its coding tools `fetch` alone. */
@@ -1112,7 +1112,7 @@ object TurnFixtures {
         )
       )
       .fold(why => throw new java.lang.AssertionError(why), identity),
-    _ => Vector(hostedFetch),
+    (_, _) => Vector(hostedFetch),
     Set.empty
   )
 
@@ -2859,7 +2859,7 @@ object TurnFixtures {
           .flatMap(r => grit.core.agent.Subagents.of(Vector(r)))
           .toOption
       )
-      .fold(scholars)(Spawnable.of(_, _ => Vector.empty, Set.empty))
+      .fold(scholars)(Spawnable.of(_, (_, _) => Vector.empty, Set.empty))
 
   /** A parent's conversation of `origin` in an in-memory inbox under `budget`, begun by a
     * message of `by`'s, run in `durable`, offered `subagents`: each child it spawns, and each

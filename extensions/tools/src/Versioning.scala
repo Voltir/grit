@@ -6,6 +6,7 @@ import grit.core.host.Branch
 import grit.core.place.Place
 import grit.core.tool.{
   Args,
+  Believed,
   Field,
   Gate,
   Hosted,
@@ -18,6 +19,7 @@ import grit.core.tool.{
   Writes,
   Writing
 }
+import grit.core.visibility.Integrity
 
 /** The tool over a run's branch: `offer_pull_request`, the one path to the remote repository, and the
   * only one that holds its credential (a [[Branch]]'s). It writes outside grit to the remote
@@ -34,7 +36,9 @@ object Versioning {
   /** `offer_pull_request` as the engine offers it, writing to `place`, the place of the remote
     * repository the model names `named` (its full name, `{owner}/{name}`): described, never
     * run. Rerun when its edge died before it answered, since offering twice pushes what was
-    * committed and opens no second pull request. Why not: `named` is blank.
+    * committed and opens no second pull request. Its answers are believed at member, met with
+    * the cap at the run's repository; a failure, which may quote the remote, as an undeclared
+    * tool's. Why not: `named` is blank.
     */
   def hosted(place: Place, named: String): Either[String, Writing[OfferArgs, Place]] =
     for {
@@ -62,7 +66,8 @@ object Versioning {
         ),
         Gate.Free,
         a => a.title,
-        writes
+        writes,
+        Believed.DoneAt(Integrity.Member)
       )
     } yield tool
 

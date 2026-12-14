@@ -116,6 +116,50 @@ object TurnHostedTests extends TestSuite {
       worksIn = Vector(WorksIn(Place.Everywhere, github))
     )(id)
 
+  /** What a turn keeps the result of its call of `fetch`, believed at `output`, at, when the edge
+    * at a run's repository answers `answer`, under `visibility`.
+    */
+  private def fromRepository(
+      output: Believed,
+      answer: Outcome,
+      visibility: grit.core.visibility.Visibility
+  ): Option[Integrity] = {
+    val entries = new InMemoryEntryStore
+    val turn = say(entries, "fetch")
+    val durable = new InMemoryDurable
+    val trusted = fetchBelieved(output)
+    val edge = new Served(new InMemoryEdges, durable, _ => Serve.Now(answer), repository.place)
+    edge.advertise(Vector(trusted))
+    val provider = model(("t1", "fetch", "a.txt"))
+    durable.run(turn.workflowId)(
+      hostedBody(
+        entries,
+        provider,
+        edge,
+        hosted = Vector(trusted),
+        from = run,
+        jot = new TestJot(visibility = visibility)
+      )
+    ) ==> Done
+    entries
+      .get(TurnTools.Slot(TestCallSlots.at(turn)).resultId)(using grit.dbos.sql.TestTx.fake)
+      .toOption
+      .flatten
+      .map(_.integrity)
+  }
+
+  /** The shipped visibility, a run's repository capped at `at`. */
+  private def cappedAt(at: Integrity): grit.core.visibility.Visibility =
+    grit.core.visibility.Visibility
+      .of(
+        grit.core.visibility.Compartments.Shipped,
+        grit.core.visibility.RoomLabels.Public,
+        Vector.empty,
+        Vector.empty,
+        caps = Vector(grit.core.visibility.Cap(repository.place, at))
+      )
+      .fold(e => throw new java.lang.AssertionError(e.toString), identity)
+
   private val internal = Label.at(Level.Internal)
   private val restricted = Label.at(Level.Restricted)
 
@@ -323,46 +367,30 @@ object TurnHostedTests extends TestSuite {
     test(
       "a result from a run's repository is believed at its tool's met with the cap there, and at untrusted where none is declared"
     ) {
-      def believed(visibility: grit.core.visibility.Visibility): Option[Integrity] = {
-        val entries = new InMemoryEntryStore
-        val turn = say(entries, "fetch")
-        val durable = new InMemoryDurable
-        val trusted = fetchBelieved(Believed.At(Integrity.Member))
-        val edge = new Served(
-          new InMemoryEdges,
-          durable,
-          _ => Serve.Now(Outcome.Done("read")),
-          repository.place
-        )
-        edge.advertise(Vector(trusted))
-        val provider = model(("t1", "fetch", "a.txt"))
-        durable.run(turn.workflowId)(
-          hostedBody(
-            entries,
-            provider,
-            edge,
-            hosted = Vector(trusted),
-            from = run,
-            jot = new TestJot(visibility = visibility)
-          )
-        ) ==> Done
-        entries
-          .get(TurnTools.Slot(TestCallSlots.at(turn)).resultId)(using grit.dbos.sql.TestTx.fake)
-          .toOption
-          .flatten
-          .map(_.integrity)
-      }
-      val capped = grit.core.visibility.Visibility
-        .of(
-          grit.core.visibility.Compartments.Shipped,
-          grit.core.visibility.RoomLabels.Public,
-          Vector.empty,
-          Vector.empty,
-          caps = Vector(grit.core.visibility.Cap(repository.place, Integrity.Outside))
-        )
-        .fold(e => throw new java.lang.AssertionError(e.toString), identity)
-      (believed(grit.core.visibility.Visibility.Shipped), believed(capped)) ==>
+      def believed(visibility: grit.core.visibility.Visibility): Option[Integrity] =
+        fromRepository(Believed.At(Integrity.Member), Outcome.Done("read"), visibility)
+      (believed(grit.core.visibility.Visibility.Shipped), believed(cappedAt(Integrity.Outside))) ==>
         (Some(Integrity.Untrusted), Some(Integrity.Outside))
+    }
+
+    test(
+      "a result from a run's repository whose tool believes its answers alone is believed at its tool's when done"
+    ) {
+      fromRepository(
+        Believed.DoneAt(Integrity.Member),
+        Outcome.Done("The branch is pushed; its pull request is open at https://x.invalid/pull/7."),
+        cappedAt(Integrity.Member)
+      ) ==> Some(Integrity.Member)
+    }
+
+    test(
+      "a failure from a run's repository is believed at untrusted though its tool believes its answers"
+    ) {
+      fromRepository(
+        Believed.DoneAt(Integrity.Member),
+        Outcome.Failed("Pushing exited 1: remote: rejected. No pull request was offered."),
+        cappedAt(Integrity.Member)
+      ) ==> Some(Integrity.Untrusted)
     }
 
     test(

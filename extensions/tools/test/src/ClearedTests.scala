@@ -92,7 +92,7 @@ object ClearedTests extends TestSuite {
         case other => throw new java.lang.AssertionError(s"not done: $other")
       }
       val output = Cleared.tool(danaAsks).output
-      Vector(Integrity.Member, Integrity.Outside).map(output.at) ==>
+      Vector(Integrity.Member, Integrity.Outside).map(output.at(_, Outcome.Done(""))) ==>
         Vector(Integrity.Member, Integrity.Outside)
     }
 

@@ -35,7 +35,8 @@ object WritingTests extends TestSuite {
         ToolSpec(ToolName("post"), "Posts.", Args.of((text = Field.text("What."))).map(_.text)),
         Gate.Free,
         t => t,
-        writes
+        writes,
+        Believed.Default
       )
       .fold(e => throw new java.lang.AssertionError(e), identity)
 

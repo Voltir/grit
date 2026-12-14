@@ -20,7 +20,7 @@ import grit.core.store.{
   StoreError,
   Tx
 }
-import grit.core.tool.{Bound, Delegate, Outcome, Repairs, ToolName, Toolbox}
+import grit.core.tool.{Believed, Bound, Delegate, Outcome, Repairs, ToolName, Toolbox}
 import grit.core.visibility.{Integrity, Subject, Visibility}
 
 import TurnLoop.{Pending, Round}
@@ -246,7 +246,7 @@ object TurnTools {
         level: Integrity,
         at: Instant
     ): Either[TurnFailure, Settled] =
-      settle(slot, call, free.shown, Belief.Ran(free.output.at(level)), at, _ => None)(() =>
+      settle(slot, call, free.shown, Belief.Ran(free.output, level), at, _ => None)(() =>
         Right(free(slot.call))
       )
 
@@ -265,7 +265,7 @@ object TurnTools {
         level: Integrity,
         at: Instant
     ): Either[TurnFailure, Settled] = {
-      val believed = Belief.Ran(keeping.output.at(level))
+      val believed = Belief.Ran(keeping.output, level)
       def undone(outcome: Outcome) =
         settle(slot, call, keeping.shown, believed, at, _ => None)(() => Right(outcome))
       jot
@@ -307,7 +307,7 @@ object TurnTools {
         level: Integrity,
         at: Instant
     ): Either[TurnFailure, Settled] =
-      settle(slot, call, gated.shown, Belief.Ran(gated.output.at(level)), at, _ => None)(() =>
+      settle(slot, call, gated.shown, Belief.Ran(gated.output, level), at, _ => None)(() =>
         approval match {
           case Approval.Approved =>
             began(slot, Payload.Attempt(call), at).map {
@@ -448,13 +448,14 @@ object TurnTools {
   }
 
   /** Where an answered call's result came from: grit's own words, believed at `integrity`
-    * (`Grit`); or the edge at `workspace`, its tool's results believed at `output` (`Edge`): at a
+    * (`Grit`); or the edge at `workspace`, its tool's results believed at `output`, read at the
+    * turn's `level` ([[Believed.at]]) (`Edge`): at a
     * service, what it declares of the result's items ([[Visibility.believed]]), elsewhere
     * [[Visibility.believedAt]].
     */
   private[turn] enum Answered {
     case Grit(integrity: Integrity)
-    case Edge(workspace: Place, output: Integrity)
+    case Edge(workspace: Place, output: Believed, level: Integrity)
   }
 
   /** How a call's result is believed: as answered (`From`), or as one run here says (`Ran`,
@@ -462,19 +463,19 @@ object TurnTools {
     */
   private enum Belief {
     case From(from: Answered)
-    case Ran(output: Integrity)
+    case Ran(output: Believed, level: Integrity)
 
     /** The integrity `o` is believed at under `visibility`. */
     def of(o: Outcome, visibility: Visibility): Integrity = this match {
       case From(Answered.Grit(integrity)) => integrity
-      case From(Answered.Edge(workspace, output)) =>
-        workspace.service.fold(visibility.believedAt(workspace, output))(
+      case From(Answered.Edge(workspace, output, level)) =>
+        workspace.service.fold(visibility.believedAt(workspace, output.at(level, o)))(
           visibility.believed(_, o.accounted)
         )
-      case Ran(output) =>
+      case Ran(output, level) =>
         o match {
           case Outcome.Done(_, Some(integrity), _, _, _) => integrity
-          case _ => output
+          case _ => output.at(level, o)
         }
     }
   }

@@ -214,7 +214,7 @@ object ToolboxTests extends TestSuite {
         .of[Place](VectorMap("general" -> place("slack:T/C1")), p => p, "The channel.")
         .fold(e => throw new java.lang.AssertionError(e), identity)
       val writing = Hosted
-        .writing(echo.spec, Gate.Free, (t: String) => t, writes)
+        .writing(echo.spec, Gate.Free, (t: String) => t, writes, Believed.Default)
         .fold(e => throw new java.lang.AssertionError(e), identity)
       (
         echo.entry.requires,

@@ -108,7 +108,7 @@ object HostedTests extends TestSuite {
         "Posts.",
         Args.of((to = Field.text("Where."), text = Field.text("What.")))
       )
-      Hosted.writing(own, Gate.Free, _.text, writes).map(_.name) ==>
+      Hosted.writing(own, Gate.Free, _.text, writes, Believed.Default).map(_.name) ==>
         Left("the tool post's parameters declare to, which only its writes may name")
     }
   }

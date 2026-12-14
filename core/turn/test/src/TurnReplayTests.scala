@@ -231,6 +231,81 @@ object TurnReplayTests extends TestSuite {
       )
     }
 
+    test(
+      "a call recorded under a tool its workspace's edge advertised replays under tooling that describes it, its result as recorded"
+    ) {
+      import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+      import grit.core.tool.{Believed, Outcome}
+      val repository =
+        grit.core.place.Repository
+          .of("grit")
+          .fold(e => throw new java.lang.AssertionError(e), id => id)
+      val run = grit.core.store.Origin.Work(
+        repository,
+        grit.core.place.WorkName
+          .of("fix-typo")
+          .fold(e => throw new java.lang.AssertionError(e), w => w)
+      )
+      def model(): Scripted = new Scripted((_, n) =>
+        Right(
+          Message.Assistant(
+            if (n == 0)
+              Vector(
+                AssistantBlock.ToolCall(
+                  grit.core.id.ToolCallId("t1"),
+                  "fetch",
+                  ujson.Obj("path" -> "a.txt")
+                )
+              )
+            else Vector(AssistantBlock.Text("done")),
+            if (n == 0) StopReason.ToolUse else StopReason.EndTurn,
+            Usage(Tokens(10), Tokens(2), Tokens.Zero, Some(BigDecimal("0.001"))),
+            "m"
+          )
+        )
+      )
+      val advertised = fetchBelieved(Believed.Default)
+      def served(durable: InMemoryDurable): Served = {
+        val edge = new Served(
+          new grit.core.edge.InMemoryEdges,
+          durable,
+          _ => Serve.Now(Outcome.Done("read")),
+          repository.place
+        )
+        edge.advertise(Vector(advertised))
+        edge
+      }
+      val entries = new InMemoryEntryStore
+      val turn = say(entries, "fetch")
+      def integrity: Option[grit.core.visibility.Integrity] =
+        entries
+          .get(TurnTools.Slot(grit.core.id.TestCallSlots.at(turn)).resultId)(using
+            grit.dbos.sql.TestTx.fake
+          )
+          .toOption
+          .flatten
+          .map(_.integrity)
+      // Recorded while the engine described no fetch: its call bound to the edge's advert.
+      val recording = new InMemoryDurable
+      val first = recording.run(turn.workflowId)(
+        hostedBody(entries, model(), served(recording), hosted = Vector.empty, from = run)
+      )
+      val kept = integrity
+      // Replayed, as after a restart into a build whose engine describes it.
+      val replaying = new InMemoryDurable
+      val again = model()
+      val replayed = replaying.replay(turn.workflowId, recording.history(turn.workflowId))(
+        hostedBody(
+          entries,
+          again,
+          served(replaying),
+          hosted = Vector(fetchBelieved(Believed.DoneAt(grit.core.visibility.Integrity.Member))),
+          from = run
+        )
+      )
+      (replayed, integrity, again.requests.size) ==> (Right(first), kept, 0)
+    }
+
     test("the current epoch has histories to replay") {
       // Without them the gate below passes vacuously.
       assert(histories.nonEmpty)

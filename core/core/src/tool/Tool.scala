@@ -184,7 +184,8 @@ object Tool {
       )
         .over(_ => goneOutcome)
     )(writes =>
-      new Writing(spec, gate, _ => "", writes, entry.requires).over((_, _) => goneOutcome)
+      new Writing(spec, gate, _ => "", writes, entry.requires, Believed.Default)
+        .over((_, _) => goneOutcome)
     )
   }
 
@@ -377,7 +378,7 @@ object Hosted {
           Believed.Default,
           entry.changes
         )
-      )(writes => new Writing(spec, Gate.Free, shown, writes, entry.requires))
+      )(writes => new Writing(spec, Gate.Free, shown, writes, entry.requires, Believed.Default))
     }
 
   /** The most characters a call of an advertised tool shows of its arguments: 120. */
@@ -413,14 +414,16 @@ object Hosted {
     )
 
   /** A tool an edge runs that writes outside grit to one of `writes`' destinations, described
-    * by `spec`, `gate` and `shown`, requiring what its shape does ([[ToolSet.Entry.byShape]]);
-    * why not, when `spec` declares [[Writes.Field]] itself.
+    * by `spec`, `gate` and `shown`, its results believed at `output` where its call goes to no
+    * service (at a service, at what that service declares), requiring what its shape does
+    * ([[ToolSet.Entry.byShape]]); why not, when `spec` declares [[Writes.Field]] itself.
     */
   def writing[A, D <: caps.Pure](
       spec: ToolSpec[A],
       gate: Gate[A],
       shown: A -> String,
-      writes: Writes[D]
+      writes: Writes[D],
+      output: Believed
   ): Either[String, Writing[A, D]] =
     if (Writes.declared(spec.args.schema(false))) Left(DeclaresField(spec.name).message)
     else
@@ -430,7 +433,8 @@ object Hosted {
           gate,
           shown,
           writes,
-          ToolSet.Entry.byShape(Some(writes.placed), changes = false)
+          ToolSet.Entry.byShape(Some(writes.placed), changes = false),
+          output
         )
       )
 
@@ -485,13 +489,11 @@ final class Writing[A, D <: caps.Pure] private[tool] (
     gate: Gate[A],
     shown: A -> String,
     writes: Writes[D],
-    requires: Integrity
+    requires: Integrity,
+    val output: Believed
 ) extends Tool.Offered {
 
   def name: ToolName = spec.name
-
-  // An edge runs it: its results are believed at its service's declared output.
-  def output: Believed = Believed.Default
 
   def schema(strict: Boolean): ToolSchema = {
     val described = spec.schema(strict)
@@ -576,7 +578,7 @@ final class Writing[A, D <: caps.Pure] private[tool] (
       new Tool.Plain((sent, _) => run(sent._1, sent._2)),
       Tool.Aim.Places(spec.args.schema(false), writes.placed),
       requires,
-      Believed.Default
+      output
     )
   }
 }

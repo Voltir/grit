@@ -2,7 +2,7 @@ package grit.core.tool
 
 import grit.core.visibility.{Cap, Integrity}
 
-/** What a tool's results are believed at when a call's outcome does not say
+/** What a tool's results are believed at, by outcome, when the outcome does not say
   * ([[Outcome.Done.integrity]]). It covers a call at no service: one at a service is believed at
   * that service's declared output instead ([[grit.core.visibility.Visibility.outputOf]]).
   */
@@ -16,10 +16,20 @@ enum Believed derives CanEqual {
     */
   case Own
 
-  /** What it says in a turn at `level`. */
-  def at(level: Integrity): Integrity = this match {
+  /** At `integrity` when its call is [[Outcome.Done]]; any other outcome, whose words may quote
+    * what is outside, at [[Cap.Undeclared]].
+    */
+  case DoneAt(integrity: Integrity)
+
+  /** What `outcome`, a call's, is believed at in a turn at `level`. */
+  def at(level: Integrity, outcome: Outcome): Integrity = this match {
     case At(integrity) => integrity
     case Own => level
+    case DoneAt(integrity) =>
+      outcome match {
+        case _: Outcome.Done => integrity
+        case _ => Cap.Undeclared
+      }
   }
 }
 
