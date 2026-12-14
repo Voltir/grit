@@ -707,24 +707,39 @@ object TurnOfferTests extends TestSuite {
     }
 
     test(
-      "what a gate hides is sealed only for a turn briefed for one task in a workspace: a run of work, or a coding child"
+      "what a gate hides is extracting for a turn briefed for one task in a workspace whose type declares an outside rule, sealed for any other such turn: a run of work, or a coding child"
     ) {
       val at = Some(Place.of(dir))
       def hiding(
           workspace: Option[Place],
           briefing: grit.core.recipe.Briefing,
-          root: TurnOffer.Root
+          root: TurnOffer.Root,
+          outside: Boolean = false
       ) =
         TurnOffer
-          .Recorded(workspace, ToolSet.Empty.id, Vector.empty, root, briefing = briefing)
+          .Recorded(
+            workspace,
+            ToolSet.Empty.id,
+            Vector.empty,
+            root,
+            briefing = briefing,
+            outside = outside
+          )
           .hiding
       val child = TurnOffer.Root.Spawned(grit.core.agent.SubagentFixtures.coder)
       Vector(
+        hiding(at, grit.core.recipe.Briefing.Tasked, child, outside = true),
         hiding(at, grit.core.recipe.Briefing.Tasked, TurnOffer.Root.Addressed),
         hiding(at, grit.core.recipe.Briefing.Tasked, child),
-        hiding(None, grit.core.recipe.Briefing.Tasked, child),
-        hiding(at, grit.core.recipe.Briefing.Conversing, TurnOffer.Root.Addressed)
-      ) ==> Vector(Hiding.Sealed, Hiding.Sealed, Hiding.Readable, Hiding.Readable)
+        hiding(None, grit.core.recipe.Briefing.Tasked, child, outside = true),
+        hiding(at, grit.core.recipe.Briefing.Conversing, TurnOffer.Root.Addressed, outside = true)
+      ) ==> Vector(
+        Hiding.Extracting,
+        Hiding.Sealed,
+        Hiding.Sealed,
+        Hiding.Readable,
+        Hiding.Readable
+      )
     }
 
     test("a TUI conversation is offered its directory's tools at its own room's label") {

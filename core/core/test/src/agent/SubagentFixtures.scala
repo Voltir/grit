@@ -43,6 +43,12 @@ object SubagentFixtures {
     )
   )
 
+  /** [[coding]], its one rule outside: what it permits prints text from outside grit. */
+  val codingOutside: Subagent.Tools.Coding =
+    coding.copy(allowlist =
+      ok(Allowlist.of(coding.allowlist.rules, 1.minute, outside = coding.allowlist.rules))
+    )
+
   val services: Subagent.Tools.Services =
     Subagent.Tools.Services(Vector(ok(Service.of("docs"))))
 

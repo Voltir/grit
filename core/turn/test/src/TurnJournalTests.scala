@@ -577,6 +577,25 @@ object TurnJournalTests extends TestSuite {
     }
 
     test(
+      "an offer whose type declares an outside rule is written so, any other as before; an offer recorded without it reads as declaring none"
+    ) {
+      // Pinned: whether a sealed turn may ask what it cannot read is read back from its offer.
+      val j = summon[Journaled[Either[TurnFailure, TurnOffer.Recorded]]]
+      val tools = grit.core.tool.ToolSet.Empty.id
+      val set = grit.core.tool.ToolSetId.value(tools)
+      def declaring(outside: Boolean): Either[TurnFailure, TurnOffer.Recorded] =
+        Right(
+          TurnOffer.Recorded(None, tools, Vector.empty, TurnOffer.Root.Addressed, outside = outside)
+        )
+      val (declared, none) = (declaring(true), declaring(false))
+      (j.encode(declared), j.encode(none)) ==> (
+        s"""{"ok":{"workspace":null,"tools":"$set","prompt":[],"outside":true}}""",
+        s"""{"ok":{"workspace":null,"tools":"$set","prompt":[]}}"""
+      )
+      (j.decode(j.encode(declared)), j.decode(j.encode(none))) ==> (Right(declared), Right(none))
+    }
+
+    test(
       "an offer placed at its room's top level is written with the room's address, one in its thread as before; an offer recorded without it reads as the thread"
     ) {
       // Pinned: record-speech reads this key to post a draft at its room's top level.

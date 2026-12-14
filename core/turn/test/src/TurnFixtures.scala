@@ -1116,6 +1116,25 @@ object TurnFixtures {
     Set.empty
   )
 
+  /** The coding type of [[coders]] offered `tools`, its coding tool `fetch` requiring a member,
+    * as every coding tool's calls are stamped at least at one: so a gate could hide what such a
+    * child is shown.
+    */
+  def gatedCoders(tools: grit.core.agent.Subagent.Tools.Coding): Spawnable = Spawnable.of(
+    grit.core.agent.Subagents
+      .of(
+        Vector(
+          grit.core.agent.SubagentFixtures.ok(
+            grit.core.agent.SubagentFixtures
+              .subagent(grit.core.agent.SubagentFixtures.coder, tools, Integrity.WritesOut)
+          )
+        )
+      )
+      .fold(why => throw new java.lang.AssertionError(why), identity),
+    (_, _) => Vector(hostedFetch.requiring(Integrity.Member)),
+    Set.empty
+  )
+
   /** A spawned child of `coder` within the room `within`, its parent the first turn of another
     * conversation.
     */

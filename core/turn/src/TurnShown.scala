@@ -72,8 +72,9 @@ private[turn] object TurnShown {
   }
 
   /** What every request of every turn offered `offered` offers of `schemas`, whatever its gates
-    * decide: when [[ToolSet.mayGate]] and `hiding` is [[Hiding.Readable]], read_hidden and
-    * extract first ([[ReadHidden]], [[Extract]], `strict` as `schemas` are); then `schemas`. A
+    * decide: when [[ToolSet.mayGate]], read_hidden when `hiding` [[Hiding.reads]] and extract
+    * when it [[Hiding.asks]], first ([[ReadHidden]], [[Extract]], `strict` as `schemas` are);
+    * then `schemas`. A
     * tool a round's gate withholds, the first's included, stays offered, and a call of it is
     * refused ([[grit.core.tool.CallError.Withheld]]), as that round's note says ([[gateNotes]]).
     */
@@ -83,12 +84,8 @@ private[turn] object TurnShown {
       schemas: Vector[ToolSchema],
       strict: Boolean
   ): Vector[ToolSchema] =
-    Vector(unread.schema(strict), unasked.schema(strict))
-      .filter(_ => readsHidden(offered, hiding)) ++ schemas
-
-  /** Whether a turn offered `offered` binds and offers read_hidden and extract. */
-  private[turn] def readsHidden(offered: ToolSet, hiding: Hiding): Boolean =
-    offered.mayGate && hiding == Hiding.Readable
+    Vector(unread.schema(strict)).filter(_ => offered.mayGate && hiding.reads) ++
+      Vector(unasked.schema(strict)).filter(_ => offered.mayGate && hiding.asks) ++ schemas
 
   /** The note each round up to `round` adds, oldest first, as `gates`, each round's gate by
     * its index, made them: [[TurnGate.guidance]] for `hiding` on the first round whose gate hid an item,

@@ -49,12 +49,14 @@ object PlainWordsTests extends TestSuite {
     HiddenName.read("h1").fold(e => throw new java.lang.AssertionError(e), identity)
 
   /** Each word or name of `text` the model should not repeat to a person, once each. Removed
-    * first: an instruction to call read_hidden or extract with a name, and the fallback for a
-    * tool with no action, "use file_note".
+    * first: an instruction to call read_hidden or extract with a name, or to ask with extract,
+    * and the fallback for a tool with no action, "use file_note".
     */
   private def unplain(text: String): Vector[String] = {
     val said = text
       .replaceAll("call (read_hidden|extract) with name h[0-9]+", "")
+      .replaceAll("with extract \\(name h[0-9]+\\)", "")
+      .replace("extract can ask", "")
       .replace("use file_note", "")
       .toLowerCase
     val terms = Vector(
@@ -110,15 +112,18 @@ object PlainWordsTests extends TestSuite {
     }
 
     test(
-      "the guidance and a sealed stub say nothing a person would not follow, and words to avoid only quoted"
+      "the guidance and a sealed or extracting stub say nothing a person would not follow, and words to avoid only quoted"
     ) {
-      val guidance = Vector(TurnGate.Guidance, TurnGate.SealedGuidance)
-      val sealedStubs = Vector(issue, cards, guest).map(
-        TurnGate.stub(_, Fate.Hidden(h1, Vector(ToolName("slack_post"))), offered, Hiding.Sealed)
+      val guidance =
+        Vector(TurnGate.Guidance, TurnGate.SealedGuidance, TurnGate.ExtractingGuidance)
+      val stubs = Vector(Hiding.Sealed, Hiding.Extracting).flatMap(hiding =>
+        Vector(issue, cards, guest).map(
+          TurnGate.stub(_, Fate.Hidden(h1, Vector(ToolName("slack_post"))), offered, hiding)
+        )
       )
       // The words to avoid are named in quotes: only here is a quoted span not read.
-      (guidance.map(_.replaceAll("\"[^\"]*\"", "")) ++ sealedStubs).map(unplain) ==>
-        Vector.fill(5)(Vector.empty[String])
+      (guidance.map(_.replaceAll("\"[^\"]*\"", "")) ++ stubs).map(unplain) ==>
+        Vector.fill(9)(Vector.empty[String])
       assert(
         guidance.forall(
           _.endsWith(

@@ -53,7 +53,14 @@ Decision:
   source, its level and the tools reading it would withdraw. A stub, once shown, is the same in
   every later request of the turn: the model reads it through `read_hidden`, whose answer is
   what it hides and lowers the level whatever it withdraws. The step records each item's fate,
-  so a replay reads no row.
+  so a replay reads no row. A turn briefed for one task in a workspace (a run of `grit work`, or a
+  spawned coding child) is sealed: it is offered neither `read_hidden` nor `extract`, and what it
+  hides stays unread, since its tools write to a checkout and offer its work. A spawned child
+  whose type's allowlist declares an outside rule (ADR 0055) is offered `extract` alone: it may
+  ask what is hidden a question, never read it. Whether its type declares one is recorded in its
+  offer, so a resumed turn keeps the hiding it started with. Many asks add up to many bits: what
+  bounds the total a sealed turn takes from what it cannot read is its type's call limit, not
+  the shape of one answer.
 - **A job carries taint per value.** A move's inputs and results are `Tainted` at their own
   integrity: `call` checks its arguments against the tool's requirement, `ask` answers at the
   integrity of what it posed, a run's inputs arrive at its schedule's integrity, and `keep`

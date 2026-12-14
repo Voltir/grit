@@ -705,7 +705,8 @@ private[turn] object TurnJournal {
     * `person` absent when not known, none reading as dated in UTC; `"briefing": "tasked"`
     * for a turn briefed for one task, none reading as conversing; and `"room": address` for a
     * draft placed at its room's top level ([[grit.core.speech.Venue.Room]]), none reading as
-    * its thread.
+    * its thread; and `"outside": true` when its type declares an outside rule, none reading as
+    * declaring none.
     */
   given recordedOffer: Journaled[Either[TurnFailure, TurnOffer.Recorded]] =
     outcome(writeRecorded, readRecorded)
@@ -756,6 +757,8 @@ private[turn] object TurnJournal {
       case Venue.Room(to) => o("room") = to
       case Venue.Thread => ()
     }
+    // Written only when its type declares an outside rule, so every other offer keeps its form.
+    if (r.outside) o("outside") = true
     o
   }
 
@@ -865,6 +868,11 @@ private[turn] object TurnJournal {
         case Some(ujson.Str(to)) => Right(Venue.Room(to))
         case Some(other) => Left(s"offer: room is not an address: ${other.render()}")
       }
+      outside <- o.get("outside") match {
+        case None => Right(false)
+        case Some(ujson.Bool(b)) => Right(b)
+        case Some(other) => Left(s"offer: outside is not a boolean: ${other.render()}")
+      }
     } yield TurnOffer.Recorded(
       workspace,
       tools,
@@ -875,7 +883,8 @@ private[turn] object TurnJournal {
       shaped,
       zoned,
       briefing,
-      venue
+      venue,
+      outside
     )
 
   /** `{"width", "whole": set id, "services": [...]}`: the width `"deployed"` or `{"budget",

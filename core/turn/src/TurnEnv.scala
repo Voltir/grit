@@ -342,6 +342,14 @@ object Spawnable {
       case Subagent.Tools.Services(_) => None
     }
 
+    /** Whether its type's allowlist declares an outside rule: false for a type that codes
+      * nowhere.
+      */
+    def outside: Boolean = subagent.tools match {
+      case Subagent.Tools.Coding(_, _, allowlist) => allowlist.outside.nonEmpty
+      case Subagent.Tools.Services(_) => false
+    }
+
     /** The services it reaches besides its workspace. */
     def services: Vector[Service] = subagent.tools match {
       case Subagent.Tools.Coding(services, _, _) => services

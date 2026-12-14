@@ -20,7 +20,7 @@ import grit.core.visibility.{Integrity, Subject}
 
 import TurnLoop.{Pending, Round}
 import TurnBasis.Why
-import TurnShown.{gateNotes, gatedOffer, loopShape, readsHidden, shown, stubsAt}
+import TurnShown.{gateNotes, gatedOffer, loopShape, shown, stubsAt}
 
 /** What a turn's rounds act through ([[TurnRound.Env]]), over `env` and `tooling`: its model
   * told through `heard`, offered the tools its offer chose of `tooling`'s, their results kept
@@ -312,13 +312,18 @@ private[turn] final class Rounding[C^](
       Outcome,
       (Bound.Runs | Bound.Hosted | Bound.Keeping | Bound.Delegating)^{C, env, tooling, reads, X}
     ] = {
+      // Read from the offer as recorded, never from the type as declared now.
+      val hiding = at.looping.offer.hiding
       val box: Toolbox[caps.CapSet^{C, env, X}] =
-        if (!readsHidden(tools.set, at.looping.offer.hiding)) tools
+        if (!tools.set.mayGate || !hiding.asks) tools
         else {
           val g = at.gates.get(at.round.index)
           val text = Rounding.itemText(env, at.looping.turn, at.looping.seen)(using pins)
-          Toolbox
-            .of[caps.CapSet^{env, X}](ReadHidden.tool(g, text), Extract.tool(g, answer))
+          val hidden =
+            if (hiding.reads)
+              Toolbox.of[caps.CapSet^{env, X}](ReadHidden.tool(g, text), Extract.tool(g, answer))
+            else Toolbox.of[caps.CapSet^{env, X}](Extract.tool(g, answer))
+          hidden
             .flatMap(hidden => Toolbox.joined[caps.CapSet^{C, env, X}](hidden, tools))
             .getOrElse(tools)
         }

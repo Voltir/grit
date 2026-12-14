@@ -67,7 +67,9 @@ object TurnOffer {
     * decides whether its calls offer [[TaskStatus]] ([[TurnLoop.offered]]); `Conversing` for an
     * offer recorded before it. `venue`, where a heard-rooted turn's draft is posted, as its
     * decision placed it ([[grit.core.speech.SpeechStore.venue]]); the thread for any other turn,
-    * and for an offer recorded before placement.
+    * and for an offer recorded before placement. `outside`, whether its type's allowlist declares
+    * an outside rule, as this step read the type ([[Spawnable.Child.outside]]); false for an
+    * offer recorded before it.
     */
   final case class Recorded(
       workspace: Option[Place],
@@ -79,7 +81,8 @@ object TurnOffer {
       shaped: Option[TurnShape] = None,
       zoned: Option[Zoned] = None,
       briefing: Briefing = Briefing.Conversing,
-      venue: Venue = Venue.Thread
+      venue: Venue = Venue.Thread,
+      outside: Boolean = false
   ) {
 
     /** The width the turn's window is drawn at: its shape's, else the deployed width. */
@@ -88,12 +91,13 @@ object TurnOffer {
     /** How its turn's calls offer [[TaskStatus]], from its `briefing` and `root`. */
     def handoff: TaskStatus.Handoff = TaskStatus.Handoff.of(briefing, root)
 
-    /** Whether its turn may read what its gate hides: [[Hiding.Sealed]] for a turn briefed for
-      * one task in a workspace (a run of `grit work`, or a spawned coding child), whose tools
-      * work in a checkout; [[Hiding.Readable]] for any other.
+    /** Whether its turn may read what its gate hides, for a turn briefed for one task in a
+      * workspace (a run of `grit work`, or a spawned coding child), whose tools work in a
+      * checkout: [[Hiding.Extracting]] when it is `outside`, else [[Hiding.Sealed]];
+      * [[Hiding.Readable]] for any other.
       */
     def hiding: Hiding = (briefing, workspace) match {
-      case (Briefing.Tasked, Some(_)) => Hiding.Sealed
+      case (Briefing.Tasked, Some(_)) => if (outside) Hiding.Extracting else Hiding.Sealed
       case _ => Hiding.Readable
     }
   }
@@ -338,7 +342,11 @@ object TurnOffer {
       Some(TurnShape(shaping.width, whole.id, took)),
       Some(Zoned(person, deployment)),
       own.recipe.briefing,
-      placed
+      placed,
+      root match {
+        case Root.Spawned(agent) => tooling.subagents(agent).exists(_.outside)
+        case _ => false
+      }
     )).left.map(TurnFailure.ofStore)
 
   /** Each service a turn takes tools from, in order, as `offering` decides it by the sources
