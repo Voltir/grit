@@ -1563,6 +1563,74 @@ object WorkingCopiesTests extends TestSuite {
     }
 
     test(
+      "with branches, a branch checked out in a worktree of the clone, or in the clone itself, is never swept, here or on its remote repository, and nothing is said of it"
+    ) {
+      inRepository { repo =>
+        val remote = new FakeRemoteRepository(repo.origin.toString)
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        for (b <- Vector("held", "mine", "own")) {
+          val _ = git(repo, repo.source, "branch", s"grit/$b", "main")
+        }
+        val _ = git(
+          repo,
+          repo.source,
+          "push",
+          "--quiet",
+          repo.origin.toString,
+          "grit/held",
+          "grit/mine",
+          "grit/own"
+        )
+        val person = repo.source.resolveSibling("person")
+        val _ = git(repo, repo.source, "worktree", "add", "--quiet", person.toString, "grit/mine")
+        val _ = git(repo, repo.source, "checkout", "--quiet", "grit/own")
+        val _ = made(swept(repo, remote, new SetClock(start), noted += _), "fresh")
+        (
+          Vector("held", "mine", "own").filter(b => hasBranch(repo, repo.source, s"grit/$b")),
+          Vector("held", "mine", "own").filter(b => hasBranch(repo, repo.origin, s"grit/$b")),
+          noted.toVector
+        ) ==> (
+          Vector("mine", "own"),
+          Vector("mine", "own"),
+          Vector(
+            "[main] deleting grit/held here and on its remote repository: origin's default branch holds all of it"
+          )
+        )
+      }
+    }
+
+    test(
+      "with no remote target, a branch checked out in a worktree of the clone is never swept, and nothing is said of it"
+    ) {
+      inRepository { repo =>
+        val noted = scala.collection.mutable.ArrayBuffer.empty[String]
+        val _ = git(repo, repo.source, "branch", "grit/held", "main")
+        val _ = git(repo, repo.source, "branch", "grit/mine", "main")
+        val person = repo.source.resolveSibling("person")
+        val _ = git(repo, repo.source, "worktree", "add", "--quiet", person.toString, "grit/mine")
+        val copies = new WorkingCopies(
+          repository,
+          repo.source,
+          repo.root,
+          BranchPrefix.Grit,
+          repo.processes,
+          repo.inCopies,
+          new SetClock(start),
+          None,
+          noted += _
+        )
+        val _ = made(copies, "fresh")
+        (
+          Vector("held", "mine").filter(b => hasBranch(repo, repo.source, s"grit/$b")),
+          noted.toVector
+        ) ==> (
+          Vector("mine"),
+          Vector("[main] deleting grit/held here: origin's default branch holds all of it")
+        )
+      }
+    }
+
+    test(
       "with leftovers committed, a copy holding changes unused past Abandoned is committed to its branch and removed, said first; one used since stays"
     ) {
       inRepository { repo =>

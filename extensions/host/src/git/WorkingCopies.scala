@@ -51,13 +51,14 @@ import grit.host.checkout.LocalTree
   * `branches`, its pull request was merged or closed with its tip its head; a branch nothing was
   * committed to is never done with. Its branch, with no copy left, the sweep then deletes.
   *
-  * With no `branches`, it deletes here each `{branchPrefix}/{work}` branch with no copy that origin's
-  * default branch, as last fetched, holds all of, or whose tip was committed past [[Unpublished]]
-  * ago, said through `note` first. With `branches`, a new branch is cut only when the clone's
-  * origin is their target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both, no
-  * copy or branch made, and the sweep also deletes each `{branchPrefix}/{work}` branch with no copy that is
-  * done with: on the remote first, then here once it is gone there, at most [[SweepAsks]] calls
-  * to the remote a sweep.
+  * With no `branches`, it deletes here each `{branchPrefix}/{work}` branch with no copy, checked
+  * out in no worktree of the clone (none, when the clone's worktrees cannot be listed), that
+  * origin's default branch, as last fetched, holds all of, or whose tip was committed past
+  * [[Unpublished]] ago, said through `note` first. With `branches`, a new branch is cut only when
+  * the clone's origin is their target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming
+  * both, no copy or branch made, and the sweep also deletes each `{branchPrefix}/{work}` branch
+  * with no copy, checked out in no worktree of the clone, that is done with: on the remote first,
+  * then here once it is gone there, at most [[SweepAsks]] calls to the remote a sweep.
   */
 final class WorkingCopies(
     val repository: Repository,
@@ -703,11 +704,34 @@ final class WorkingCopies(
         }
       }
 
-  /** `branches` without those a copy is there for. */
-  private def withoutCopies(branches: Vector[BranchAt]): Vector[BranchAt] = {
-    val held = names().getOrElse(Set.empty)
-    branches.filterNot(swept => held.contains(WorkName.value(swept.work)))
-  }
+  /** `branches` without those a copy is there for or a worktree of the clone has checked out;
+    * none when either cannot be read.
+    */
+  private def unclaimed(branches: Vector[BranchAt]): Vector[BranchAt] =
+    (names(), checkedOut()) match {
+      case (Right(held), Right(out)) =>
+        branches.filterNot(swept =>
+          held.contains(WorkName.value(swept.work)) || out.contains(swept.branch)
+        )
+      case _ => Vector.empty
+    }
+
+  /** The branches the clone's worktrees have checked out, its own among them; a worktree whose
+    * directory is gone (`prunable`) holds none.
+    */
+  private def checkedOut(): Either[HostError, Set[String]] =
+    git(home, "worktree", "list", "--porcelain").map { ran =>
+      ran.output.text
+        .split("\n\n")
+        .toVector
+        .map(_.linesIterator.toVector)
+        .filterNot(_.exists(_.startsWith("prunable")))
+        .flatMap(_.collect {
+          case line if line.startsWith("branch refs/heads/") =>
+            line.stripPrefix("branch refs/heads/")
+        })
+        .toSet
+    }
 
   /** `branch` deleted here, whatever it holds. */
   private def deleted(branch: String): Unit = {
@@ -752,7 +776,7 @@ final class WorkingCopies(
   private def branchesSweptHere(): Unit = defaultBranch() match {
     case Right(Some(_)) =>
       val cutoff = clock.now().getEpochSecond - Unpublished.toSeconds
-      withoutCopies(local()).foreach { swept =>
+      unclaimed(local()).foreach { swept =>
         val BranchAt(branch, _, tip, at) = swept
         val line = doneWith(None, branch, tip, 0) match {
           case Done.Contained(_) =>
@@ -840,7 +864,7 @@ final class WorkingCopies(
       // One list, so one cursor turns it round: the clone's branches with no copy, then those
       // only origin has, whose commit time is read from there as the sweep reaches each.
       val visit: Vector[Visit] =
-        withoutCopies(all).map(Visit.Here.apply) ++ elsewhere(all.map(_.branch).toSet)
+        unclaimed(all).map(Visit.Here.apply) ++ elsewhere(all.map(_.branch).toSet)
       def handled(branch: String): Unit = { val _ = attempt(Files.writeString(cursor, branch)) }
       def named(entry: Visit): String = entry match {
         case Visit.Here(swept) => swept.branch
