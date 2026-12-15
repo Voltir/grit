@@ -18,10 +18,10 @@ object MachineNameTests extends TestSuite {
     }
 
     test(
-      "a host's first label, lower-cased, is a machine's name (CaveMachine.lan is cavemachine); one with an underscore is refused, naming it"
+      "a host's first label, lower-cased, is a machine's name (Desk.lan is desk); one with an underscore is refused, naming it"
     ) {
-      MachineName.ofHost("CaveMachine.lan").map(MachineName.value) ==> Right("cavemachine")
-      MachineName.ofHost("pop-os").map(MachineName.value) ==> Right("pop-os")
+      MachineName.ofHost("Desk.lan").map(MachineName.value) ==> Right("desk")
+      MachineName.ofHost("lap-top").map(MachineName.value) ==> Right("lap-top")
       MachineName.ofHost("build_box.local") ==> Left(
         "the host build_box.local: a machine's name holds '_', not a lowercase letter, a digit or '-': build_box"
       )

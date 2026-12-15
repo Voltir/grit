@@ -144,15 +144,15 @@ object SecretsTests extends TestSuite {
       val machine = (env: Map[String, String], host: Either[String, String]) =>
         Secrets.of(env, d, host).map(s => MachineName.value(s.machine))
       (
-        machine(db, Right("CaveMachine.lan")),
-        machine(db + ("GRIT_MACHINE" -> "desktop"), Right("CaveMachine.lan")),
+        machine(db, Right("Desk.lan")),
+        machine(db + ("GRIT_MACHINE" -> "desktop"), Right("Desk.lan")),
         machine(db + ("GRIT_MACHINE" -> "desktop"), Right("build_box")),
         machine(db + ("GRIT_MACHINE" -> "desktop"), Left("unreadable")),
         machine(db, Right("build_box")),
         machine(db, Left("unreadable")),
-        machine(db + ("GRIT_MACHINE" -> "Desktop"), Right("pop-os"))
+        machine(db + ("GRIT_MACHINE" -> "Desktop"), Right("lap-top"))
       ) ==> (
-        Right("cavemachine"),
+        Right("desk"),
         Right("desktop"),
         Right("desktop"),
         Right("desktop"),
