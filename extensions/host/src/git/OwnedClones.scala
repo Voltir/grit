@@ -1,6 +1,76 @@
 package grit.host.git
 
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
+
+import scala.concurrent.duration.*
+
+import grit.core.host.{Argv, HostError, Processes, RelPath}
+import grit.core.place.Repository
+import grit.host.checkout.{LocalProcesses, Redaction}
+
+/** The clones grit makes and fetches itself, each at `under/{repository}`. */
+object OwnedClones {
+
+  /** Git's processes for an owned clone: rooted at `root`, seeing what `LocalShell.passed` keeps,
+    * never `SSH_AUTH_SOCK`.
+    */
+  def processes(
+      root: Path,
+      environment: Map[String, String],
+      redaction: Redaction,
+      key: Option[SshKey]
+  ): Processes^ = new LocalProcesses(root, environment, redaction)
+
+  /** The clone at `under/{repository}`, cloned from `origin` when absent, through `processes`
+    * rooted at `under` as [[processes]] makes them. `Failed` with git's words, then that the
+    * origin must fetch with the key named, or with none, when git fails: a host key unknown
+    * (ssh will not ask), authentication refused, any other failure; or `Failed` naming both
+    * origins when the clone there fetches from another.
+    */
+  def ready(
+      processes: Processes^,
+      repository: Repository,
+      origin: OriginUrl,
+      under: Path
+  ): Either[HostError, Path] = {
+    val clone = under.resolve(repository.name)
+    def git(timeout: FiniteDuration, args: String*): Either[HostError, String] =
+      Argv
+        .of("git", args*)
+        .left
+        .map(HostError.Failed(_))
+        .flatMap(processes.succeeded(_, RelPath.Root, timeout))
+        .map(_.output.text.trim)
+        .left
+        .map(e => HostError.Failed(s"${e.message} $Needs"))
+    if (Files.exists(clone))
+      git(Asked, "-C", clone.toString, "remote", "get-url", "origin").flatMap { theirs =>
+        Either.cond(
+          theirs == origin.written,
+          clone,
+          HostError.Failed(
+            s"The clone at $clone fetches from ${Remote.shown(theirs)}, not ${origin.written}."
+          )
+        )
+      }
+    else
+      scala.util
+        .Try(Files.createDirectories(under))
+        .toEither
+        .left
+        .map(e => HostError.Failed(s"$under could not be made: ${e.getMessage}"))
+        .flatMap(_ => git(Cloned, "clone", "--quiet", "--", origin.written, clone.toString))
+        .map(_ => clone)
+  }
+
+  /** 10 minutes: the longest a clone is waited for. */
+  val Cloned: FiniteDuration = 10.minutes
+
+  /** 30 seconds: the longest git is waited for to say a clone's origin. */
+  val Asked: FiniteDuration = 30.seconds
+
+  private val Needs = "The origin must fetch with the key named, or with none."
+}
 
 /** Where an owned clone is fetched from, as declared: an `https://` address with no user or
   * password in it, an `ssh://` address, a scp-like `user@host:path`, or an absolute path; written

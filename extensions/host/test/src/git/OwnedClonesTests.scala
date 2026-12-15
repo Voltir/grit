@@ -1,6 +1,10 @@
 package grit.host.git
 
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
+
+import grit.core.host.HostError
+import grit.host.checkout.Redaction
+import grit.host.git.GitFixture.*
 
 import utest.*
 
@@ -25,6 +29,47 @@ object OwnedClonesTests extends TestSuite {
         "git@github.com:acme/app.git\n"
       ).map(OriginUrl.of(_).isRight) ==>
         Vector(true, true, true, true, true, false, false, false, false, false, false, false)
+    }
+
+    test(
+      "an absent owned clone is cloned from a bare origin on disk; ready again leaves it; one " +
+        "with another origin is Failed, naming both"
+    ) {
+      inRepository { repo =>
+        val under = repo.source.resolveSibling("owned")
+        val origin = OriginUrl
+          .of(repo.origin.toString)
+          .getOrElse(throw new IllegalArgumentException(repo.origin.toString))
+        val processes =
+          OwnedClones.processes(under, repo.environment, Redaction.of(Map.empty), None)
+        val first = OwnedClones.ready(processes, repository, origin, under)
+        val clone = under.resolve(repository.name)
+        val cloned = Files.isDirectory(clone.resolve(".git"))
+        val marker = clone.resolve("marker")
+        if (cloned) { val _ = Files.writeString(marker, "kept") }
+        val again = OwnedClones.ready(processes, repository, origin, under)
+
+        val elsewhere = repo.source.resolveSibling("elsewhere")
+        val _ = Files.createDirectories(elsewhere)
+        val _ = git(repo, elsewhere, "clone", "--quiet", repo.source.toString, "grit")
+        val other = OwnedClones.ready(
+          OwnedClones.processes(elsewhere, repo.environment, Redaction.of(Map.empty), None),
+          repository,
+          origin,
+          elsewhere
+        )
+        (
+          first,
+          cloned,
+          again,
+          Files.exists(marker),
+          other.left.map {
+            case HostError.Failed(why) =>
+              why.contains(repo.source.toString) && why.contains(repo.origin.toString)
+            case _ => false
+          }
+        ) ==> (Right(clone), true, Right(clone), true, Left(true))
+      }
     }
 
     test("a key path with a space or $ is refused") {
