@@ -1556,7 +1556,7 @@ object TurnTests extends TestSuite {
       val durable = new InMemoryDurable
       val provider = new RecordingProvider(fail = true)
       val turn = say(entries, "hello")
-      runTurn(durable, entries, provider, turn) ==> "failed: Model(down (after 3 tries))"
+      runTurn(durable, entries, provider, turn) ==> "failed: model: down (after 3 tries)"
       durable.recordedSteps(turn.workflowId) ==> Recorded.take(Placing + 4)
       texts(entries) ==> Vector("user: hello")
     }

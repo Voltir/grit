@@ -1,8 +1,8 @@
 package grit.turn
 
 import grit.act.phase.Faults
+import grit.core.act.FailureKind
 import grit.core.id.AgentType
-import grit.core.inbox.FailureKind
 import grit.core.message.{Cost, SpendCap, Tokens}
 import grit.core.route
 import grit.core.store.StoreError
@@ -68,14 +68,11 @@ object TurnFailure {
     case TurnFailure.OverCap(_) => FailureKind.OverCap
   }
 
-  /** How a turn's outcome writes `failure`, after `failed: `: [[OutOfOutput]] as its [[reason]],
-    * for whoever drives the turn to read; any other case as its name and fields, as in
-    * `Model(HTTP 529)`.
+  /** How a turn's outcome writes `failure`, after [[grit.core.inbox.TurnEnding.FailedSaid]]: its kind's
+    * [[FailureKind.word]], `: `, its [[reason]].
     */
-  def written(failure: TurnFailure): String = failure match {
-    case f: TurnFailure.OutOfOutput => reason(f)
-    case f => f.toString
-  }
+  def written(failure: TurnFailure): String =
+    s"${FailureKind.word(kind(failure))}: ${reason(failure)}"
 
   /** What `failure` says. */
   def reason(failure: TurnFailure): String = failure match {

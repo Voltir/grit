@@ -583,7 +583,7 @@ object TurnRouteTests extends TestSuite {
         )
       )
       (texts(entries), provider.requests.size) ==> (Vector("heard: overheard"), 0)
-      assert(ran.startsWith(s"failed: ${TurnFailure.Uncleared(restricted)}"))
+      assert(ran.startsWith(s"failed: ${TurnFailure.written(TurnFailure.Uncleared(restricted))}"))
     }
 
     test(
@@ -606,7 +606,7 @@ object TurnRouteTests extends TestSuite {
           catalog
         )
       )
-      (provider.requests.size, ran.startsWith("failed: Assembly("), ran.contains("ask again")) ==>
+      (provider.requests.size, ran.startsWith("failed: assembly: "), ran.contains("ask again")) ==>
         (0, true, true)
     }
 
@@ -778,7 +778,7 @@ object TurnRouteTests extends TestSuite {
               catalog
             )
           )
-      (provider.requests.size, ran.startsWith("failed: Store("), ran.contains("ask again")) ==>
+      (provider.requests.size, ran.startsWith("failed: store: "), ran.contains("ask again")) ==>
         (0, true, true)
     }
 

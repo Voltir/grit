@@ -461,8 +461,8 @@ object TurnLoopTurnTests extends TestSuite {
         )
       )
       (rerun, durable.recordedSteps(turn.workflowId).drop(before.size).take(1)) ==> (
-        "failed: ToolsChanged(the call at round 0, index 0, binds otherwise than its round " +
-          "recorded: its tools changed between runs)",
+        "failed: tools-changed: the call at round 0, index 0, binds otherwise than its round " +
+          "recorded: its tools changed between runs",
         Vector("call:0:0")
       )
       ws.reads ==> 1
@@ -1162,7 +1162,7 @@ object TurnLoopTurnTests extends TestSuite {
       val turn = say(entries, "go")
       val said = looped(new InMemoryDurable, entries, entries, turn, provider, ws, calls = 2)
       (said, provider.requests.size) ==> (
-        "failed: Model(the reply to ask:2 said nothing and called no tool)",
+        "failed: model: the reply to ask:2 said nothing and called no tool",
         3
       )
     }
@@ -1365,7 +1365,7 @@ object TurnLoopTurnTests extends TestSuite {
         turn,
         provider,
         ws
-      ) ==> "failed: Model(HTTP 529 (after 3 tries))"
+      ) ==> "failed: model: HTTP 529 (after 3 tries)"
       texts(entries).filter(_.startsWith("assistant:")) ==> Vector.empty
     }
 
@@ -1382,7 +1382,7 @@ object TurnLoopTurnTests extends TestSuite {
       val provider = new Scripted((_, _) => Right(thought))
       val turn = say(entries, "go")
       looped(new InMemoryDurable, entries, entries, turn, provider, new Files(files)) ==>
-        "failed: the model used its whole output budget thinking and gave no reply (4096 output tokens)"
+        "failed: out-of-output: the model used its whole output budget thinking and gave no reply (4096 output tokens)"
       (provider.requests.size, texts(entries).filter(_.startsWith("assistant:"))) ==> (
         1,
         Vector.empty

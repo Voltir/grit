@@ -4,6 +4,7 @@ import java.time.ZoneId
 
 import scala.util.Try
 
+import grit.core.act.FailureKind
 import grit.core.agenda.{Agenda, AgendaJson}
 import grit.core.allot.{Allotment, Features, Headroom, TaskKind, Tasking}
 import grit.core.context.{AssemblyNote, Projection, Querying, Results, Retrieved, Width, Window}
@@ -20,7 +21,6 @@ import grit.core.id.{
   ToolCallId,
   TurnSeq
 }
-import grit.core.inbox.FailureKind
 import grit.core.message.{Message, SpendCap, Tokens}
 import grit.core.model.{CatalogJson, Grade, TurnProfileId}
 import grit.core.period.Probability

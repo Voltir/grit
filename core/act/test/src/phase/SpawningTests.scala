@@ -486,7 +486,7 @@ object SpawningTests extends TestSuite {
       } yield r
       val run = w.made.headOption.map(_.conversationId)
       (review.map(w.review), w.recorded(second)) ==> (
-        run.map(c => s"Failed($c, its ring named no ending)"),
+        run.map(c => s"Failed($c, Unworded)"),
         Vector("narrow:0:0", "next:0:0")
       )
     }
@@ -601,8 +601,8 @@ object SpawningTests extends TestSuite {
             "Limited(c5, Some(Half.@member), Exact(0.01))",
             "Limited(c6, None, Exact(0.06))"
           ),
-          Vector("Failed(c7, it ended without finishing its task)"),
-          Vector("Replied(c8, Dear.@member, Exact(0.06))", "Failed(c9, it ended saying nothing)"),
+          Vector("Failed(c7, Unfinished)"),
+          Vector("Replied(c8, Dear.@member, Exact(0.06))", "Failed(c9, Silent)"),
           Vector("Limited(c10, None, Exact(0.06))")
         ),
         Vector(
@@ -661,6 +661,43 @@ object SpawningTests extends TestSuite {
       val again = scala.util.Try(w.spawn(request(turn))).toEither.left.map(_.getMessage)
       (crashed, again, w.spawnCalls, w.made.size) ==>
         (Left("simulated crash"), Right(Vector("Unanswered(c2)")), 1, 1)
+    }
+
+    test(
+      "a failed child's ring and its read end record failed:<kind>, each replays as Failed of that kind, and an older otherwise as Unfinished"
+    ) {
+      val failed =
+        Does.Ends(
+          None,
+          "failed: out-of-output: thinking spent it (8 output tokens)",
+          BigDecimal("0.01")
+        )
+      val rung = new World(does = Vector(failed))
+      val unrung = new World(does = Vector(failed), ringing = _ => "rang")
+      val (a, b) = (rung.parent("rung-failed"), unrung.parent("read-failed"))
+      val (gotRung, gotRead) = (rung.spawn(request(a)), unrung.spawn(request(b)))
+      val older = (o: String) => o.replace("failed:out-of-output", "otherwise")
+      (
+        gotRung,
+        rung.durable.history(a.workflowId).collect {
+          case InMemoryDurable.Step(_, InMemoryDurable.Outcome.Output(o))
+              if o.contains("failed:") =>
+            o
+        },
+        rung.replayed(request(a)),
+        gotRead,
+        unrung.outputs(b).filter(_._1.startsWith("ended:")),
+        unrung.replayed(request(b)),
+        unrung.replayedAs(older)(request(b))
+      ) ==> (
+        Vector("Failed(c2, Failed(OutOfOutput))"),
+        Vector("failed:out-of-output"),
+        Right(gotRung),
+        Vector("Failed(c2, Failed(OutOfOutput))"),
+        Vector("ended:0:0" -> """{"ok":"failed:out-of-output"}"""),
+        Right(gotRead),
+        Right(Vector("Failed(c2, Unfinished)"))
+      )
     }
 
     test("each step records its pinned form, and a history of them replays to the same end") {

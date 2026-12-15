@@ -156,7 +156,7 @@ object TurnModelsTests extends TestSuite {
       val turn = say(entries, "hello")
       durable.run(turn.workflowId)(
         modelsBody(entries, models, new InMemoryModelProfileStore, NoCheckout, noTools)
-      ) ==> "failed: Model(no model catalog: catalog.json is not JSON)"
+      ) ==> "failed: model: no model catalog: catalog.json is not JSON"
       durable.recordedSteps(turn.workflowId) ==>
         Vector("pin-models", "record-failure")
       models.asked ==> Vector.empty

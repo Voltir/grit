@@ -309,7 +309,7 @@ object TurnSpawnTests extends TestSuite {
         asked.map(_._2.map(q => (q.slot.round, q.tool, q.arguments))),
         asked.map(_._3)
       ) ==> (
-        Vector("answered", "otherwise", "otherwise"),
+        Vector("answered", "failed:model", "failed:over-cap"),
         Vector.fill(3)(
           Vector(
             (
@@ -773,7 +773,10 @@ object TurnSpawnTests extends TestSuite {
           db = grit.core.act.MovesFixtures.FakeDb(Clearance.of(internal), clearing(internal))
         )
       )
-      (provider.requests.size, ran) ==> (0, "failed: Uncleared(internal)")
+      (provider.requests.size, ran) ==> (
+        0,
+        "failed: uncleared: No model this deployment uses is cleared for this conversation's classification, [level: internal]. An administrator can clear one; until then I can't answer here."
+      )
     }
 
     test(
@@ -802,7 +805,7 @@ object TurnSpawnTests extends TestSuite {
         ran,
         provider.requests.size,
         ledger.conversation(turn.conversationId).map(s => SubagentFixtures.spendCap.admits(s.cost))
-      ) ==> ("failed: OverCap(SpendCap(0.05))", 2, Right(false))
+      ) ==> ("failed: over-cap: its spend reached its cap of $0.05", 2, Right(false))
     }
 
     test(
@@ -818,10 +821,24 @@ object TurnSpawnTests extends TestSuite {
       val rerun =
         new InMemoryDurable().replay(turn.workflowId, durable.history(turn.workflowId))(body)
       (ran, rerun, w.rang, w.inbox.returns) ==> (
-        "failed: Undeclared(coder)",
-        Right("failed: Undeclared(coder)"),
+        "failed: undeclared: no subagent of the type coder is declared",
+        Right("failed: undeclared: no subagent of the type coder is declared"),
         2,
-        Vector((w.parent, turn, TurnEnding.Otherwise))
+        Vector((w.parent, turn, TurnEnding.Failed(grit.core.act.FailureKind.Undeclared)))
+      )
+    }
+
+    test("a child whose model's output ran out on thinking rings its parent Failed of that kind") {
+      val child = new Ringing(spawnedFrom(room))
+      val asked = spawn(child.entries, SubagentFixtures.scholar, "Find the release date.")
+      val _ = new InMemoryDurable().run(asked.workflowId)(
+        child.body(
+          scholars,
+          new Scripted((_, _) => Right(calling("").copy(stop = StopReason.MaxTokens)))
+        )
+      )
+      child.inbox.returns ==> Vector(
+        (child.parent, asked, TurnEnding.Failed(grit.core.act.FailureKind.OutOfOutput))
       )
     }
 
@@ -862,7 +879,7 @@ object TurnSpawnTests extends TestSuite {
         )
       )
       (ran, provider.requests.size) ==>
-        (s"failed: Store(${Rounding.CapUnread})", 0)
+        (s"failed: store: ${Rounding.CapUnread}", 0)
     }
 
     test("a child's later turn keeps to the spend cap its first turn's note set") {
@@ -893,7 +910,7 @@ object TurnSpawnTests extends TestSuite {
         )
       )
       (ran, provider.requests.size) ==>
-        ("failed: OverCap(SpendCap(0.05))", 0)
+        ("failed: over-cap: its spend reached its cap of $0.05", 0)
     }
 
     test(
@@ -917,7 +934,7 @@ object TurnSpawnTests extends TestSuite {
           routing = spendingFrom(ledger)
         )
       )
-      (ran, provider.requests.size) ==> ("failed: OverCap(SpendCap(0.05))", 2)
+      (ran, provider.requests.size) ==> ("failed: over-cap: its spend reached its cap of $0.05", 2)
     }
 
     test(
@@ -941,7 +958,7 @@ object TurnSpawnTests extends TestSuite {
       val ran = durable.run(turn.workflowId)(
         spawnedBody(entries, provider, edgeAt(durable, room), new Files(Map.empty), scholars, work)
       )
-      (ran, provider.requests.size) ==> (s"failed: Store(${Rounding.CapUnread})", 0)
+      (ran, provider.requests.size) ==> (s"failed: store: ${Rounding.CapUnread}", 0)
     }
 
     test(
@@ -1067,7 +1084,7 @@ object TurnSpawnTests extends TestSuite {
         ran,
         provider.requests.size,
         durable.history(turn.workflowId).map(_.name).contains(Turn.Step.Offer)
-      ) ==> ("failed: Undeclared(coder)", 0, false)
+      ) ==> ("failed: undeclared: no subagent of the type coder is declared", 0, false)
     }
 
     test(

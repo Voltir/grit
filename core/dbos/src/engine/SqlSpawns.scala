@@ -111,7 +111,7 @@ final class SqlSpawns private[dbos] (
       EdgeWatch.bounded(within, EdgeSpawns.Longest),
       rereading = true
     )(ending(Vector.empty))(ending) match {
-      case Left(e) => Delegated.Failed(turn, s"its status could not be read: $e")
+      case Left(_) => Delegated.Failed(turn, Delegated.Why.Unreadable)
       case Right(Some(ended)) =>
         asPerson(by, run) { tx =>
           (for {
@@ -122,7 +122,7 @@ final class SqlSpawns private[dbos] (
               BranchRequest.read(requests, _, turn.turnSeq)(using tx)
             )
           } yield delegated(turn, cap, ended, reply, spent, branch)).left
-            .map(e => Delegated.Failed(turn, e.toString))
+            .map(_ => Delegated.Failed(turn, Delegated.Why.Unreadable))
         }.merge
       case Right(None) =>
         inbox.queued(turn) match {

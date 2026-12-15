@@ -43,7 +43,10 @@ object SqlSpawnsTests extends TestSuite {
       )
     )
 
-  /** What an ended run comes to here: `Failed`, naming how it ended. */
+  /** The word of how each run ended, by its turn, as [[ending]] saw it. */
+  private val endedAs = new java.util.concurrent.ConcurrentHashMap[TurnRef, String]()
+
+  /** What an ended run comes to here: `Failed`, how it ended kept in [[endedAs]]. */
   private def ending(
       child: TurnRef,
       @unused cap: grit.core.message.SpendCap,
@@ -51,7 +54,10 @@ object SqlSpawnsTests extends TestSuite {
       @unused reply: grit.core.inbox.SpawnReply,
       @unused spent: grit.core.message.Cost,
       @unused branch: Option[grit.core.agent.BranchState]
-  ): Delegated = Delegated.Failed(child, TurnEnding.word(ended))
+  ): Delegated = {
+    val _ = endedAs.put(child, TurnEnding.word(ended))
+    Delegated.Failed(child, Delegated.Why.Unfinished)
+  }
 
   private def spawnsOn(engine: Engine^, repository: Repository): EdgeSpawns^ =
     engine.spawns(coders(repository), Set(repository), ending)
@@ -205,7 +211,7 @@ object SqlSpawnsTests extends TestSuite {
         val (stood, at) = came.get()
         (
           stood match {
-            case Delegated.Failed(_, word) => word
+            case Delegated.Failed(child, _) => endedAs.get(child)
             case other => other.toString
           },
           (at - ended).nanos < 1.second
@@ -260,7 +266,7 @@ object SqlSpawnsTests extends TestSuite {
         val (stood, at) = came.get()
         (
           stood match {
-            case Delegated.Failed(_, word) => word
+            case Delegated.Failed(child, _) => endedAs.get(child)
             case other => other.toString
           },
           (at - ended).nanos < 3.seconds

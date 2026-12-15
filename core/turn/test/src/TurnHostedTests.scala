@@ -482,7 +482,7 @@ object TurnHostedTests extends TestSuite {
       val provider = model(("t1", "fetch", "a.txt"))
       val unread = readsAskers(Vector.empty)
       val out = durable.run(turn.workflowId)(hostedBody(entries, provider, edge, askers = unread))
-      (out, edge.sent) ==> ("failed: Store(DatabaseError(down))", Vector.empty)
+      (out, edge.sent) ==> ("failed: store: DatabaseError(down)", Vector.empty)
     }
 
     test(
@@ -585,7 +585,7 @@ object TurnHostedTests extends TestSuite {
       val slot = TurnTools.Slot(TestCallSlots.at(turn))
       (
         edge.sent.size,
-        ran.startsWith("failed: Store("),
+        ran.startsWith("failed: store: "),
         ran.contains("ask again"),
         entries.get(slot.resultId)(using grit.dbos.sql.TestTx.fake)
       ) ==> (1, true, true, Right(None))
@@ -624,7 +624,7 @@ object TurnHostedTests extends TestSuite {
       (
         edge.sent.size,
         provider.requests.size,
-        ran.startsWith("failed: Store("),
+        ran.startsWith("failed: store: "),
         ran.contains("ask again"),
         provider.requests.exists(_.toString.contains("found above"))
       ) ==> (1, 1, true, true, false)
@@ -1148,7 +1148,7 @@ object TurnHostedTests extends TestSuite {
       durable.run(turn.workflowId)(
         hostedBody(entries, model(), edge, toolSets = new InMemoryToolSets)
       ) ==>
-        s"failed: Store(no tool set $id is kept)"
+        s"failed: store: no tool set $id is kept"
     }
 
     test(

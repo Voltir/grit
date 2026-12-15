@@ -23,11 +23,37 @@ object TurnEndingTests extends TestSuite {
       )
     }
 
-    test("each ending's word reads back as it, and any other text as no ending") {
+    test("each ending's word is one token and reads back as it, and any other text as no ending") {
       (
-        TurnEnding.values.toVector.map(e => TurnEnding.read(TurnEnding.word(e))),
-        Vector("rang", "Answered", "atlimit", "", "answered ").map(TurnEnding.read)
-      ) ==> (TurnEnding.values.toVector.map(Some(_)), Vector.fill(5)(None))
+        TurnEnding.all.map(e => TurnEnding.read(TurnEnding.word(e))),
+        TurnEnding.all.map(TurnEnding.word).filter(_.exists(_.isWhitespace)),
+        TurnEnding.word(TurnEnding.Failed(grit.core.act.FailureKind.OutOfOutput)),
+        Vector("rang", "Answered", "atlimit", "", "answered ", "failed:", "failed:Model")
+          .map(TurnEnding.read)
+      ) ==> (
+        TurnEnding.all.map(Some(_)),
+        Vector.empty,
+        "failed:out-of-output",
+        Vector.fill(7)(None)
+      )
+    }
+
+    test(
+      "a failed turn's outcome ends it as Failed of the kind it names; one naming no kind, Otherwise"
+    ) {
+      Vector(
+        "failed: out-of-output: the model used its whole output budget thinking",
+        "failed: model: HTTP 529: overloaded",
+        "failed: store: gone; not recorded: down",
+        "failed: Model(HTTP 529)",
+        "failed: the provider refused"
+      ).map(TurnEnding.of) ==> Vector(
+        TurnEnding.Failed(grit.core.act.FailureKind.OutOfOutput),
+        TurnEnding.Failed(grit.core.act.FailureKind.Model),
+        TurnEnding.Failed(grit.core.act.FailureKind.Store),
+        TurnEnding.Otherwise,
+        TurnEnding.Otherwise
+      )
     }
   }
 }

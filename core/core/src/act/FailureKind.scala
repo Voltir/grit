@@ -1,4 +1,4 @@
-package grit.core.inbox
+package grit.core.act
 
 /** How a turn failed, as its journal and its ending write it ([[FailureKind.word]]). */
 enum FailureKind extends caps.Pure {

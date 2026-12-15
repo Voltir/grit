@@ -169,7 +169,8 @@ object Work {
       verdict: Option[Verdict],
       last: Option[WentOn]
   ): After = (ended, verdict) match {
-    case (TurnEnding.Otherwise, _) | (TurnEnding.Answered, None) => After.Stop(None)
+    case (TurnEnding.Otherwise | TurnEnding.Failed(_), _) | (TurnEnding.Answered, None) =>
+      After.Stop(None)
     case (TurnEnding.Answered, Some(Verdict.Passed(None))) =>
       After.Stop(Some(s"[main] $named: the check passed; the task is done"))
     case (TurnEnding.Answered, Some(Verdict.Passed(Some(stood)))) =>

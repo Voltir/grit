@@ -56,8 +56,8 @@ private[turn] object TurnFlow {
       .keeping
       .map((f, kept) =>
         kept.fold(
-          e => s"failed: ${written(f.failure)}; not recorded: $e",
-          _ => s"failed: ${written(f.failure)}"
+          e => s"${TurnEnding.FailedSaid}${written(f.failure)}; not recorded: $e",
+          _ => s"${TurnEnding.FailedSaid}${written(f.failure)}"
         )
       )
 
@@ -241,7 +241,7 @@ private[turn] object TurnFlow {
       case (Result.Unneeded(_), _) =>
         Unsettled(e, Undrafted(e.turn, Outcome.NothingRecalled), "unneeded")
       case (Result.Failed(failure), TurnOffer.Root.Addressed | TurnOffer.Root.Spawned(_)) =>
-        Stopped(s"failed: ${written(failure)}${e.notes}")
+        Stopped(s"${TurnEnding.FailedSaid}${written(failure)}${e.notes}")
       case (
             draft: Result.Kept,
             TurnOffer.Root.Heard | TurnOffer.Root.Named | TurnOffer.Root.Occasion
@@ -255,7 +255,7 @@ private[turn] object TurnFlow {
         Unsettled(
           e,
           Undrafted(e.turn, Outcome.Failed(written(failure))),
-          s"failed: ${written(failure)}"
+          s"${TurnEnding.FailedSaid}${written(failure)}"
         )
       case (
             reply: Result.Kept,

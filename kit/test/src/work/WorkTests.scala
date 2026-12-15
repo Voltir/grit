@@ -263,7 +263,8 @@ object WorkTests extends TestSuite {
       (
         Work.after("w1", TurnEnding.AtLimit, 1, 8, None, None),
         Work.after("w8", TurnEnding.AtLimit, 8, 8, None, None),
-        Work.after("w3", TurnEnding.Otherwise, 3, 8, None, None)
+        Work.after("w3", TurnEnding.Otherwise, 3, 8, None, None),
+        Work.after("w4", TurnEnding.Failed(grit.core.act.FailureKind.Model), 4, 8, None, None)
       ) ==> (
         Work.After.GoOn(
           2,
@@ -275,6 +276,7 @@ object WorkTests extends TestSuite {
             "[main] w8 reached its limit at turn 8, the most GRIT_WORK_TURNS allows; raise GRIT_WORK_TURNS and rerun"
           )
         ),
+        Work.After.Stop(None),
         Work.After.Stop(None)
       )
     }

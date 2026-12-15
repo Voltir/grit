@@ -548,7 +548,7 @@ object TurnSpeechTests extends TestSuite {
       run(w, new Judge(Some((0.9, 0.9))), answer = Left(ProviderError.Unavailable("down")))
       (outcome(w), awaited(w), reply(w)) ==>
         (
-          Some(Outcome.Failed(TurnFailure.Model("down (after 3 tries)").toString)),
+          Some(Outcome.Failed(TurnFailure.written(TurnFailure.Model("down (after 3 tries)")))),
           Vector.empty,
           None
         )

@@ -133,14 +133,14 @@ object ScriptedMovesTests extends MovesContract {
   private def standing(inbox: InMemoryInbox, child: TurnRef, cap: SpendCap): Delegated = {
     val tx = TestTx.fake(Clearance.of(Label.Public))
     inbox.ended(child) match {
-      case Left(e) => Delegated.Failed(child, s"its status could not be read: $e")
+      case Left(_) => Delegated.Failed(child, Delegated.Why.Unreadable)
       case Right(None) => Delegated.Unanswered(child)
       case Right(Some(ending)) =>
         (for {
           reply <- inbox.reply(child)(using tx)
           spent <- inbox.spent(child)(using tx)
         } yield Spawning.delegated(child, cap, ending, reply, spent, None))
-          .fold(e => Delegated.Failed(child, e.toString), identity)
+          .fold(_ => Delegated.Failed(child, Delegated.Why.Unreadable), identity)
     }
   }
 

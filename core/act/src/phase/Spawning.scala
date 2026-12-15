@@ -234,7 +234,10 @@ object Spawning {
                           Right(
                             Right(Right(Ended(w.child.in, w.child.child, w.child.cap, ending)))
                           )
-                        case None => Right(Right(Left(Delegated.Failed(w.child.child, Unworded))))
+                        case None =>
+                          Right(
+                            Right(Left(Delegated.Failed(w.child.child, Delegated.Why.Unworded)))
+                          )
                       }
                   }
                 }
@@ -266,9 +269,6 @@ object Spawning {
     * ([[EdgeSpawns.NoRun]]), so they never say who holds a run.
     */
   private val NoRun: String = EdgeSpawns.NoRun
-
-  /** Why a run's ring failed its call: its word names no ending. */
-  private val Unworded: String = "its ring named no ending"
 
   /** What the parent's model has read in this transaction, routed for `bound`. */
   private def readAt(bound: Option[Label])(using Tx^): Label =
@@ -341,8 +341,8 @@ object Spawning {
       Flow.decide(endedOf[I](ended, asked(_).child)) {
         case (i, Right(Some(ending))) => Right(Ended(i, asked(i).child, asked(i).cap, ending))
         case (i, Right(None)) => Left(Delegated.Unanswered(asked(i).child))
-        case (i, Left(why)) =>
-          Left(Delegated.Failed(asked(i).child, s"its status could not be read: $why"))
+        case (i, Left(_)) =>
+          Left(Delegated.Failed(asked(i).child, Delegated.Why.Unreadable))
       }
     Flow.attempt(reached.andThen(answer[I](read, asked(_).reader, _ => None))).map(_.merge)
   }
@@ -487,14 +487,15 @@ object Spawning {
   /** What a child ended as `e`, capped at `e.cap`, comes to, its reply and spend `r`. */
   private def came(e: Ended[?], r: Read): Delegated = r match {
     case Read.Beyond(_) => Delegated.Unread(e.child)
-    case Read.Failed(why) => Delegated.Failed(e.child, why)
+    case Read.Failed(_) => Delegated.Failed(e.child, Delegated.Why.Unreadable)
     case Read.Kept(reply, spent, branch) =>
       delegated(e.child, e.cap, e.ending, reply, spent, branch)
   }
 
   /** What `child`, capped at `cap`, that ended as `ending` comes to, its reply, spend and branch
     * as one transaction read them: `Unread` for a reply above it; `Replied` when it answered
-    * with one; `Limited` at its limit or past its cap; else `Failed`, saying why no reply came.
+    * with one; `Limited` at its limit or past its cap; else `Failed`: of its kind when its turn
+    * failed ([[TurnEnding.Failed]]), any other saying why no reply came.
     * A reply is believed as its entry was written.
     */
   def delegated(
@@ -514,13 +515,11 @@ object Spawning {
       case (_, TurnEnding.Answered, Some(text)) => Delegated.Replied(child, text, spent, branch)
       case (_, TurnEnding.AtLimit, _) => Delegated.Limited(child, said, spent, branch)
       case (_, _, _) if !cap.admits(spent) => Delegated.Limited(child, said, spent, branch)
-      case (_, TurnEnding.Answered, None) => Delegated.Failed(child, NoReply)
-      case (_, TurnEnding.Otherwise, _) => Delegated.Failed(child, Unfinished)
+      case (_, TurnEnding.Answered, None) => Delegated.Failed(child, Delegated.Why.Silent)
+      case (_, TurnEnding.Failed(kind), _) => Delegated.Failed(child, Delegated.Why.Failed(kind))
+      case (_, TurnEnding.Otherwise, _) => Delegated.Failed(child, Delegated.Why.Unfinished)
     }
   }
-
-  private val NoReply = "it ended saying nothing"
-  private val Unfinished = "it ended without finishing its task"
 
   private final case class Narrowed[I](in: I, at: Label, within: Place, cap: SpendCap)
   private final case class Child[I](in: I, child: TurnRef, cap: SpendCap)
@@ -830,15 +829,15 @@ object Spawning {
     }
   )
 
-  private val endings: Vector[(Option[TurnEnding], String)] =
-    (None -> "running") +: TurnEnding.values.toVector.map(e => Some(e) -> TurnEnding.word(e))
+  /** How the `ended` step records a child still running. */
+  private val Running: String = "running"
 
-  /** `{"ok":e}`, `e` one of `running`, `answered`, `atLimit`, `otherwise`; or `{"failed":w}`. */
+  /** `{"ok":e}`, `e` `running` or an ending's [[TurnEnding.word]]; or `{"failed":w}`. */
   private given Journaled[Either[String, Option[TurnEnding]]] = Journaled.outcome(
-    e => ujson.Str(endings.collectFirst { case (`e`, s) => s }.getOrElse("running")),
+    e => ujson.Str(e.fold(Running)(TurnEnding.word)),
     v =>
       v.strOpt
-        .flatMap(s => endings.collectFirst { case (e, `s`) => e })
+        .flatMap(s => if (s == Running) Some(None) else TurnEnding.read(s).map(Some(_)))
         .toRight(s"recorded: no ending: $v")
   )
 
