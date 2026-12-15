@@ -135,7 +135,7 @@ object ServingTests extends TestSuite {
     * `pullRequests` says.
     */
   private def servedEdge(repo: GitFixture.Repo^, pullRequests: PullRequests): ServedEdge^ = {
-    val deployment = served(repo, pullRequests)
+    val deployment = served(pullRequests)
     val secrets = Secrets
       .of(
         Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
@@ -149,11 +149,10 @@ object ServingTests extends TestSuite {
     }
   }
 
-  /** A deployment hosting `repo`'s clone for a coding type over it under `allowlist`, its runs
-    * pushing as `pullRequests` says.
+  /** A deployment hosting the fixture's repository for a coding type over it under `allowlist`,
+    * its runs pushing as `pullRequests` says.
     */
   private def served(
-      repo: GitFixture.Repo^,
       pullRequests: PullRequests,
       allowlist: Allowlist = SubagentFixtures.coding.allowlist
   ): Deployment = {
@@ -634,7 +633,7 @@ object ServingTests extends TestSuite {
         // describes the tool to it.
         def believed(pullRequests: PullRequests): Option[Integrity] =
           Launch
-            .spawnable(served(repo, pullRequests), hosts = true)(SubagentFixtures.coder)
+            .spawnable(served(pullRequests), hosts = true)(SubagentFixtures.coder)
             .flatMap(_.hosted.find(_.name == Versioning.Name))
             .map(t =>
               capped.believedAt(
@@ -652,7 +651,7 @@ object ServingTests extends TestSuite {
     test(
       "a coding child, as a job's run is, believes a run under its type's outside rule untrusted, and one under no outside rule member"
     ) {
-      GitFixture.inRepository { repo =>
+      GitFixture.inRepository { _ =>
         def rule(words: String*) = Allowlist.Rule.Exactly(
           Argv.of(words.head, words.tail*).fold(e => sys.error(e), identity)
         )
@@ -663,7 +662,7 @@ object ServingTests extends TestSuite {
         val box = grit.core.tool.Toolbox
           .of(
             Launch
-              .spawnable(served(repo, PullRequests.Off, list), hosts = true)(
+              .spawnable(served(PullRequests.Off, list), hosts = true)(
                 SubagentFixtures.coder
               )
               .fold(Vector.empty)(_.hosted)*
