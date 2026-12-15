@@ -17,6 +17,15 @@ import utest.*
 /** [[WorkingCopies]] over a real git repository. */
 object WorkingCopiesTests extends TestSuite {
 
+  /** Returns once `done` holds, polled every 10 ms; fails naming `what` when it has not
+    * within 10 s.
+    */
+  private def within(what: String)(done: => Boolean): Unit = {
+    val until = System.nanoTime() + 10.seconds.toNanos
+    while (!done && System.nanoTime() < until) Thread.sleep(10)
+    if (!done) throw new java.lang.AssertionError(s"waited 10 s for $what")
+  }
+
   private val start = Instant.parse("2026-11-01T00:00:00Z")
 
   /** Copies of `repo`'s clone on `clock`, their branches under `prefix`. */
@@ -1434,13 +1443,16 @@ object WorkingCopiesTests extends TestSuite {
           secondOpen.set((at, Files.exists(dir.resolve("ready.txt"))))
         })
         first.start()
-        var waited = 0
-        while (!Files.exists(dir.resolve(".git")) && waited < 500) { Thread.sleep(10); waited += 1 }
+        within("the first open to make fix-a's copy")(Files.exists(dir.resolve(".git")))
         second.start()
         val other = new Thread(() => otherOpen.set(copies.opened(work("fix-b")).isRight))
         other.start()
         other.join(60000)
-        Thread.sleep(200)
+        // The second open is seen waiting before the set-up may end, so an open that hands the
+        // copy back before its set-up is done fails here rather than racing the set-up.
+        within("the second open to wait on fix-a's set-up")(
+          second.getState == Thread.State.WAITING
+        )
         Files.writeString(go, "")
         first.join(60000)
         second.join(60000)

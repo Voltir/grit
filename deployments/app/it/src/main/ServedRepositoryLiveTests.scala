@@ -10,7 +10,7 @@ import grit.core.agent.{Subagent, Subagents}
 import grit.core.clock.Clock
 import grit.core.files.PagedText
 import grit.core.host.{Allowlist, Argv, MachineName, RemoteRepository, SetUp}
-import grit.core.id.{AgentType, SourceId}
+import grit.core.id.{AgentType, SourceId, WorkflowId}
 import grit.core.identity.Account
 import grit.core.message.{Message, SpendCap, Tokens}
 import grit.core.model.{Assignment, Ladder, Policy}
@@ -238,11 +238,39 @@ object ServedRepositoryLiveTests extends TestSuite {
         case Left(failure) => sys.error(failure.toString)
         case Right(opened) =>
           try {
+            val id = WorkflowId.value(turn.workflowId)
+            val limit = 2.minutes
+            if (!ended(config, id, limit))
+              sys.error(s"the delegating turn $id has not ended in $limit")
             val _ = engine.awaitTurn(turn)
             after(config)
           } finally opened.close()
       }
     } finally engine.close()
+  }
+
+  /** Whether workflow `id`'s run in the database `config` names ends within `limit`, polled
+    * every 50 ms, so a turn that never ends fails its test rather than hanging the suite.
+    */
+  private def ended(config: DbConfig, id: String, limit: FiniteDuration): Boolean = {
+    def done = LiveDb.transaction(config) { (tx: Tx^) ?=>
+      val conn: java.sql.Connection^{tx} = Tx.connection(tx)
+      Using.resource(
+        conn.prepareStatement("SELECT status FROM dbos.workflow_status WHERE workflow_uuid = ?")
+      ) { ps =>
+        ps.setString(1, id)
+        Using.resource(ps.executeQuery()) { rs =>
+          rs.next() && rs.getString(1) != "PENDING" && rs.getString(1) != "ENQUEUED"
+        }
+      }
+    }
+    val until = System.nanoTime() + limit.toNanos
+    var held = done
+    while (!held && System.nanoTime() < until) {
+      Thread.sleep(50)
+      held = done
+    }
+    held
   }
 
   /** The integrity level of each kept result of an offer that opened a pull request, in the

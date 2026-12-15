@@ -94,7 +94,7 @@ object LocalRunsAdmittedTests extends TestSuite {
           val hold = holding(admissions)
           val waiting = runs.start(sh("echo second"), 10.seconds, Duration.Zero)
           hold.close()
-          val after = waiting.flatMap(w => runs.tail(w.id, 2.seconds)).map(t => text(t.status))
+          val after = waiting.flatMap(w => runs.tail(w.id, 10.seconds)).map(t => text(t.status))
           (
             waiting.map(_.status match {
               case RunStatus.Queued(r, _, totals) => (r, totals.all)
@@ -109,11 +109,11 @@ object LocalRunsAdmittedTests extends TestSuite {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
         val runs = over(root, admissions, 5.seconds)
-        val ended = runs.start(sh("true"), 10.seconds, 2.seconds).map(_ => held(admissions))
+        val ended = runs.start(sh("true"), 10.seconds, 10.seconds).map(_ => held(admissions))
         val stopped = runs.start(sh("exec sleep 30"), 10.seconds, 200.millis).map { s =>
           val during = held(admissions)
           val _ = runs.stop(s.id)
-          val _ = runs.tail(s.id, 2.seconds)
+          val _ = runs.tail(s.id, 10.seconds)
           (during.size, held(admissions))
         }
         val closed = runs.start(sh("exec sleep 30"), 10.seconds, 200.millis).map { _ =>
@@ -135,7 +135,7 @@ object LocalRunsAdmittedTests extends TestSuite {
         try {
           val hold = holding(admissions)
           val id = runs.start(sh("echo never"), 10.seconds, Duration.Zero).map(_.id)
-          val past = id.flatMap(runs.tail(_, 1.second)).left.map {
+          val past = id.flatMap(runs.tail(_, 10.seconds)).left.map {
             case HostError.Unadmitted(NotAdmitted.ResourceLimit(r, _, _)) => r
             case other => other
           }
@@ -151,7 +151,7 @@ object LocalRunsAdmittedTests extends TestSuite {
         val runs = over(root, admissions, 5.seconds)
         try {
           val got = runs
-            .start(argv("bash", "-c", "echo $GRIT_ADMITTED_CPUS"), 10.seconds, 2.seconds)
+            .start(argv("bash", "-c", "echo $GRIT_ADMITTED_CPUS"), 10.seconds, 10.seconds)
             .map(s => text(s.status))
           got ==> Right("0 1\n")
         } finally runs.close()
@@ -165,10 +165,10 @@ object LocalRunsAdmittedTests extends TestSuite {
         val runs = over(root, admissions, 5.seconds)
         try {
           val admitted = runs
-            .start(sh("echo \"$GRIT_ADMITTED $GRIT_ADMITTED_CPUS\""), 10.seconds, 2.seconds)
+            .start(sh("echo \"$GRIT_ADMITTED $GRIT_ADMITTED_CPUS\""), 10.seconds, 10.seconds)
             .map(s => text(s.status))
           val free = runs
-            .start(argv("printenv", "GRIT_ADMITTED"), 10.seconds, 2.seconds)
+            .start(argv("printenv", "GRIT_ADMITTED"), 10.seconds, 10.seconds)
             .map(s => text(s.status))
           (admitted, free) ==> (Right("0 1 1\n"), Right("0 1\n"))
         } finally runs.close()

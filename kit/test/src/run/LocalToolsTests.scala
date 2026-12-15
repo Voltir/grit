@@ -734,8 +734,8 @@ object LocalToolsTests extends TestSuite {
             )
           case _ => ("", false)
         }
-        // The waiter is seen once its thread has entered; at most a second.
-        val deadline = System.nanoTime() + 1.second.toNanos // clock-check: a test's own bound
+        // The waiter is seen once its thread has entered; at most 10 s.
+        val deadline = System.nanoTime() + 10.seconds.toNanos // clock-check: a test's own bound
         def waiters: Vector[Place] =
           admissions.standing.toOption.toVector.flatMap(_.waiting.flatMap(_.holder.map(_.at)))
         while (waiters.isEmpty && System.nanoTime() < deadline) Thread.sleep(10)

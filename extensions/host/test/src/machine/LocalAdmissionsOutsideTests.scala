@@ -3,6 +3,7 @@ package grit.host.machine
 import java.io.{BufferedReader, InputStreamReader}
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
+import java.util.concurrent.{CompletableFuture, TimeUnit, TimeoutException}
 
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -58,7 +59,16 @@ object LocalAdmissionsOutsideTests extends TestSuite {
       (Vector(java, "-cp", System.getProperty("java.class.path"), main) ++ args).asJava
     ).redirectErrorStream(true).start()
     try {
-      val said = new BufferedReader(new InputStreamReader(process.getInputStream)).readLine()
+      // Read on another thread so a child that never speaks fails the test within 30 s; the
+      // `finally` kills it, which ends that read.
+      val reader = new BufferedReader(new InputStreamReader(process.getInputStream))
+      val first = CompletableFuture.supplyAsync(() => reader.readLine())
+      val said =
+        try first.get(30, TimeUnit.SECONDS)
+        catch {
+          case _: TimeoutException =>
+            throw new _root_.java.lang.AssertionError(s"the child $main said nothing within 30 s")
+        }
       assert(said == "held")
       body(process)
     } finally {
