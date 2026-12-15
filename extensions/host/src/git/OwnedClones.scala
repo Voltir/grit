@@ -11,15 +11,27 @@ import grit.host.checkout.{LocalProcesses, Redaction}
 /** The clones grit makes and fetches itself, each at `under/{repository}`. */
 object OwnedClones {
 
-  /** Git's processes for an owned clone: rooted at `root`, seeing what `LocalShell.passed` keeps,
-    * never `SSH_AUTH_SOCK`.
+  /** Git's processes for an owned clone: rooted at `root`, seeing what `LocalShell.passed` keeps
+    * of `environment`, never `SSH_AUTH_SOCK`, and `GIT_SSH_COMMAND`, `ssh -o IdentityAgent=none
+    * -o BatchMode=yes`, with `-i <key> -o IdentitiesOnly=yes` before them when `key` is given:
+    * ssh offers that key alone, or the user's own files with none, and asks nothing.
     */
   def processes(
       root: Path,
       environment: Map[String, String],
       redaction: Redaction,
       key: Option[SshKey]
-  ): Processes^ = new LocalProcesses(root, environment, redaction)
+  ): Processes^ = {
+    val identity = key.fold("")(k => s" -i ${k.path} -o IdentitiesOnly=yes")
+    new LocalProcesses(
+      root,
+      environment + (SshCommand -> s"ssh$identity -o IdentityAgent=none -o BatchMode=yes"),
+      redaction,
+      Set(SshCommand)
+    )
+  }
+
+  private val SshCommand = "GIT_SSH_COMMAND"
 
   /** The clone at `under/{repository}`, cloned from `origin` when absent, through `processes`
     * rooted at `under` as [[processes]] makes them. `Failed` with git's words, then that the

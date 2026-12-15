@@ -2,6 +2,8 @@ package grit.host.git
 
 import java.nio.file.{Files, Path}
 
+import scala.jdk.CollectionConverters.*
+
 import grit.core.host.HostError
 import grit.host.checkout.Redaction
 import grit.host.git.GitFixture.*
@@ -69,6 +71,57 @@ object OwnedClonesTests extends TestSuite {
             case _ => false
           }
         ) ==> (Right(clone), true, Right(clone), true, Left(true))
+      }
+    }
+
+    test("an owned clone's fetch runs ssh with the key, IdentityAgent=none and no SSH_AUTH_SOCK") {
+      inRepository { repo =>
+        val dir = repo.source.getParent
+        val bin = Files.createDirectories(dir.resolve("bin"))
+        val record = dir.resolve("ssh-record")
+        val ssh = bin.resolve("ssh")
+        val _ = Files.writeString(
+          ssh,
+          s"#!/bin/sh\n{ printf 'arg %s\\n' \"$$@\"; env; } > $record\nexit 255\n"
+        )
+        val _ = ssh.toFile.setExecutable(true)
+        val key = dir.resolve("deploy-key")
+        val environment = repo.environment ++ Map(
+          "PATH" -> s"$bin:${repo.environment.getOrElse("PATH", "")}",
+          "SSH_AUTH_SOCK" -> dir.resolve("agent.sock").toString
+        )
+        val under = dir.resolve("owned")
+        val ready = OwnedClones.ready(
+          OwnedClones.processes(
+            under,
+            environment,
+            Redaction.of(Map.empty),
+            SshKey.of(key).toOption
+          ),
+          repository,
+          OriginUrl.of("ssh://fake/x").getOrElse(throw new IllegalArgumentException("origin")),
+          under
+        )
+        val seen = Files.readAllLines(record).asScala.toVector
+        val args = seen.collect { case s"arg $a" => a }
+        (
+          args.containsSlice(
+            Vector(
+              "-i",
+              key.toString,
+              "-o",
+              "IdentitiesOnly=yes",
+              "-o",
+              "IdentityAgent=none",
+              "-o",
+              "BatchMode=yes"
+            )
+          ),
+          seen.exists(_.startsWith("SSH_AUTH_SOCK=")),
+          ready.left.map(
+            _.message.endsWith("The origin must fetch with the key named, or with none.")
+          )
+        ) ==> (true, false, Left(true))
       }
     }
 
