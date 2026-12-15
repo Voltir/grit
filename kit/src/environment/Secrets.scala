@@ -29,6 +29,9 @@ enum SecretsRefusal {
   /** `GRIT_MACHINE` is set, but not to a machine's name: `why`. */
   case MachineMalformed(why: String)
 
+  /** `GRIT_REPOSITORIES` or `GRIT_COPIES` is malformed ([[MachineClones.read]]): `why`. */
+  case ClonesMalformed(why: String)
+
   /** A model key is set, and the deployment's policy assigns a pair whose gateway's key is
     * not.
     */
@@ -42,6 +45,7 @@ enum SecretsRefusal {
     case HostUnnamed(why) =>
       s"this host's name is no machine's name ($why): set ${Secrets.MachineVar}"
     case MachineMalformed(why) => s"${Secrets.MachineVar}: $why"
+    case ClonesMalformed(why) => why
     case Unkeyed(unkeyed) => unkeyed.message
   }
 }
@@ -54,7 +58,7 @@ enum SecretsRefusal {
   * database, [[grit.kit.run.Launch.area]]), and the directory this machine keeps its admissions in
   * (`GRIT_ADMISSIONS`, else `$XDG_STATE_HOME/grit/admissions`, else
   * `$HOME/.local/state/grit/admissions`; `None` when none of them is set), and the machine
-  * this process runs on: `GRIT_MACHINE`, else its host's name.
+  * this process runs on: `GRIT_MACHINE`, else its host's name, and the clones it holds.
   */
 final case class Secrets private (
     database: DbConfig,
@@ -62,15 +66,17 @@ final case class Secrets private (
     jev: Option[JevConfig],
     files: Option[Path],
     admissions: Option[Path],
-    machine: MachineName
+    machine: MachineName,
+    clones: MachineClones
 )
 
 object Secrets {
 
   /** `env`'s secrets for `deployment`: the first variable missing or malformed that it needs
     * refuses it, as does, when a model key is set, the first pair its policy assigns whose
-    * gateway's key is not ([[Keys.missing]]), and, with no `GRIT_MACHINE`, a `host` that names
-    * no machine ([[SecretsRefusal.HostUnnamed]]). `host` is the name this machine's host gives
+    * gateway's key is not ([[Keys.missing]]), with no `GRIT_MACHINE`, a `host` that names no
+    * machine ([[SecretsRefusal.HostUnnamed]]), and clones declared unparsably
+    * ([[SecretsRefusal.ClonesMalformed]]); no clone's directory is checked. `host` is the name this machine's host gives
     * itself, or why it cannot be read ([[grit.host.machine.LocalMachine.hostName]]).
     */
   def of(
@@ -98,7 +104,8 @@ object Secrets {
       }
       admissions <- admissionsIn(env)
       machine <- machineIn(env, host)
-    } yield Secrets(database, keys, jev, files, admissions, machine)
+      clones <- MachineClones.read(env).left.map(SecretsRefusal.ClonesMalformed(_))
+    } yield Secrets(database, keys, jev, files, admissions, machine, clones)
 
   /** The machine this process runs on, as [[Secrets.of]] reads it from `env` and `host`. */
   def machineIn(

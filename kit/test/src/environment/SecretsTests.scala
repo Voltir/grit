@@ -169,5 +169,21 @@ object SecretsTests extends TestSuite {
         )
       )
     }
+
+    test("the clones GRIT_REPOSITORIES declares are read unchecked; one malformed refuses") {
+      val d = Deployments.accepted()
+      val clones = (repositories: String) =>
+        Secrets
+          .of(
+            db ++ Map("GRIT_REPOSITORIES" -> repositories, "GRIT_COPIES" -> "/c"),
+            d,
+            Right("box")
+          )
+          .map(_.clones.held.map(h => (h.repository.name, h.source)))
+      (clones("grit=/nowhere/grit"), clones("grit")) ==> (
+        Right(Vector(("grit", CloneSource.Existing(java.nio.file.Path.of("/nowhere/grit"))))),
+        Left(SecretsRefusal.ClonesMalformed("GRIT_REPOSITORIES: 'grit' is not name=path"))
+      )
+    }
   }
 }
