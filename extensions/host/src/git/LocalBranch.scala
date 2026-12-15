@@ -69,7 +69,15 @@ object Remote {
           s"path, written in letters, digits and /._~:- alone; not $written."
       )
 
-  private val Shape = """https://[A-Za-z0-9._~:/-]+|/[A-Za-z0-9._~/-]+""".r
+  /** An absolute path, made only of ASCII letters, digits and `/._~-`: no shell reads a word in
+    * it, nor an option.
+    */
+  private[git] val AbsoluteShape = """/[A-Za-z0-9._~/-]+"""
+
+  /** An `https://` address with no user or password in it. */
+  private[git] val HttpsShape = """https://[A-Za-z0-9._~:/-]+"""
+
+  private val Shape = s"$HttpsShape|$AbsoluteShape".r
 }
 
 /** The branch `{branchPrefix}/{work}` of the clone that `processes` and `handing` run at, pushed with
