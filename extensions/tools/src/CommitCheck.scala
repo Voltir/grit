@@ -89,7 +89,9 @@ private[tools] object CommitCheck {
   def timedOut(compile: Argv, after: FiniteDuration): String =
     s"$Refused `${compile.written}` ran past ${after.toSeconds} seconds and was killed."
 
-  /** 5 seconds: how much longer than its timeout a commit waits on its compile. */
+  /** 5 seconds: how much longer than its timeout a command is waited on when it is to run to its
+    * end: a commit's compile, and an outside command given no `wait`.
+    */
   val Grace: FiniteDuration = 5.seconds
 
   /** The working tree, as [[unchecked]] names it. */

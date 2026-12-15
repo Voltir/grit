@@ -63,7 +63,7 @@ object Coding {
   type EditArgs = (path: RelPath, edits: List[Replace], said: List[String])
   type RunArgs = (command: String, timeout: FiniteDuration)
   type ArgvArgs =
-    (commands: Commands, timeout: FiniteDuration, wait: FiniteDuration, said: List[String])
+    (commands: Commands, timeout: FiniteDuration, wait: Option[FiniteDuration], said: List[String])
   type TailArgs = (id: RunId, wait: FiniteDuration, said: List[String])
   type StopArgs = (id: RunId)
 
@@ -558,7 +558,8 @@ object Coding {
       if (allowlist.outside.isEmpty) ""
       else
         " An (outside) command prints text from outside the repository. Its output is kept in no " +
-          "file, and it is stopped when `wait` runs out."
+          "file, and it is stopped when `wait` runs out; with no `wait`, it waits until the " +
+          "command's own time limit."
     val unlessOutside = if (allowlist.outside.isEmpty) "" else ", unless it is (outside)"
     new Hosted(
       ToolSpec(
@@ -644,7 +645,7 @@ object Coding {
                     (
                       commands = commands,
                       timeout = a.timeout.fold(longest)(_.seconds),
-                      wait = waited.wait,
+                      wait = a.wait.map(_ => waited.wait),
                       said = read.said ++ waited.said
                     )
                   }
@@ -704,10 +705,17 @@ object Coding {
       def lead(argv: Argv): String = if (several) s"`${argv.written}`\n" else ""
       // How the call's wait stands: each command waited on for what is left of it.
       val began = clock.millis()
+      val wait = a.wait.getOrElse(Runs.Wait)
       def left: FiniteDuration = {
         val spent = (clock.millis() - began).millis
-        if (spent >= a.wait) Duration.Zero else a.wait - spent
+        if (spent >= wait) Duration.Zero else wait - spent
       }
+      // What `argv` is waited on: an outside command, which is stopped at its wait, waits past its
+      // own timeout when the call gives no `wait`; any other, what is left of the call's.
+      def waitOn(argv: Argv): FiniteDuration =
+        if (a.wait.isEmpty && !runs.allowlist.believed(argv).dominates(Integrity.Member))
+          a.timeout + CommitCheck.Grace
+        else left
       // `said`, and when `subject` was refused before this turn, that it was.
       def refused(subject: String, said: String, again: Int -> String): String = {
         val before = refusals.again(at.turn, subject)
@@ -721,7 +729,7 @@ object Coding {
       // The command started, and judged by the machine guard in the caller.
       def started(argv: Argv): Went =
         runs
-          .start(argv, a.timeout, left)
+          .start(argv, a.timeout, waitOn(argv))
           .fold(
             e => stopped(argv, e.message),
             {

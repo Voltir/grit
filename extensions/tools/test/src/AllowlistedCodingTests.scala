@@ -1055,7 +1055,12 @@ object AllowlistedCodingTests extends TestSuite {
           host,
           runs,
           "run",
-          ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("hang"), "then" -> ujson.Arr(status))
+          ujson.Obj(
+            "program" -> "./mill",
+            "args" -> ujson.Arr("hang"),
+            "then" -> ujson.Arr(status),
+            "wait" -> 30
+          )
         ),
         settle(host, runs, "tail", ujson.Obj("id" -> nth(1)))
       ) ==> (
@@ -1091,7 +1096,7 @@ object AllowlistedCodingTests extends TestSuite {
         new CodingTests.Scripted(),
         runs,
         "run",
-        ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("build"))
+        ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("build"), "wait" -> 30)
       ) ==> Right(
         (
           false,
@@ -1099,6 +1104,52 @@ object AllowlistedCodingTests extends TestSuite {
             "Stopped when `wait` ran out: an (outside) command is never left running. Run it " +
               "again with a longer `wait` (at most 600 seconds). It was not started: the machine " +
               "was busy."
+          )
+        )
+      )
+    }
+
+    test("an outside command with no wait given is not stopped before its timeout") {
+      val runs = Allowlisted.over(new Noting(scripts), outsideMill)
+      // `./mill compile` lasts two minutes: past the 30 seconds a kept command is waited on.
+      settle(
+        new CodingTests.Scripted(),
+        runs,
+        "run",
+        ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("compile"))
+      ) ==> Right((false, Outcome.Done("Exit code 0. Output:\ncompiling\ndone\n")))
+    }
+
+    test("with no wait given, a command after an outside one waits what is left of the call's 30") {
+      val clock = new SetClock(Instant.EPOCH)
+      val runs = Allowlisted.over(
+        new Lasting(new Noting(scripts), clock, 10.seconds),
+        Allowlist
+          .of(
+            Vector(
+              Allowlist.Rule.Exactly(argv("./mill", "log")),
+              Allowlist.Rule.Leading(argv("./mill"))
+            ),
+            10.minutes,
+            outside = Vector(Allowlist.Rule.Exactly(argv("./mill", "log")))
+          )
+          .fold(e => throw new java.lang.AssertionError(e), identity)
+      )
+      val chained = ujson.Obj(
+        "program" -> "./mill",
+        "args" -> ujson.Arr("log"),
+        "then" -> ujson.Arr(ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("hang")))
+      )
+      // The outside `./mill log` took 10 of the call's 30 seconds; `./mill hang` is kept, not
+      // waited on to its own timeout.
+      settle(new CodingTests.Scripted(), runs, "run", chained, clock = clock) ==> Right(
+        (
+          false,
+          Outcome.Done(
+            s"`./mill log`\nExit code 0. Output:\nlogged\n\n`./mill hang`\nStill running after 20 " +
+              s"seconds, as `${nth(2)}`; it is killed at 600 seconds. Its output so far:\nstarted" +
+              s"\n\nCall `tail` with id `${nth(2)}` to see how it stands, giving `wait` to wait " +
+              "for it to end, or `stop` to end it."
           )
         )
       )
@@ -1116,7 +1167,8 @@ object AllowlistedCodingTests extends TestSuite {
         ).replace(
           " The commands it runs,",
           " An (outside) command prints text from outside the repository. Its output is kept in " +
-            "no file, and it is stopped when `wait` runs out. The commands it runs,"
+            "no file, and it is stopped when `wait` runs out; with no `wait`, it waits until the " +
+            "command's own time limit. The commands it runs,"
         ).replace("- `./mill …`", "- `./mill …` (outside)")
       )
     }
