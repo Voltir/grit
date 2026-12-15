@@ -1,6 +1,6 @@
 # 0070. A run is queued for the machine that holds its repository
 
-Status: accepted (2026-11-28); revised (2026-12-09)
+Status: accepted (2026-11-28); revised (2026-12-14)
 
 Context: a coding run works in a clone, and a clone is on one machine. The one engine (ADR
 0015) runs every workflow of its database on its own machine, so a repository cloned only on
@@ -13,9 +13,12 @@ through Postgres, ADR 0002).
 
 Decision:
 
-- **The queue rule.** A deployment declares its engine's machine (`local` by default), the
-  machine holding each repository (the engine's for the rest), and a run limit for each other
-  machine (`Machines`). A conversation's turns, closes, settles, triages and job runs go on
+- **The queue rule.** A deployment declares its machines, by name. Which machine a process is
+  (its host's name, or `GRIT_MACHINE`) and where each clone is are configured where it runs. A
+  process's name is trusted as its database credential is: whoever logs in as the deployment
+  can claim any declared machine. `Machines` names the engine's machine (`local` by default),
+  the machine holding each repository (the engine's for the rest), and a run limit for each
+  other machine. A conversation's turns, closes, settles, triages and job runs go on
   the queue `Turns.queueOf` gives for its origin: `turns` for the engine's machine, a name
   stored since before machines had queues, and `turns-{machine}` for another's, partitioned
   by conversation either way. A conversation is another machine's exactly when its room is or
@@ -53,7 +56,12 @@ Consequences:
   cannot see; coding runs take no files from edges.
 - Moving a repository to another machine strands what was queued for the old one until it is
   moved back or drained.
-- Enforced by `MachinesTests` (the rule and its refusals), `MachineQueuesLiveTests` (each
-  enqueuer's queue, the engine leaving a machine's queue alone, the stored run limit, and
-  stranded work reported) and `MachineExecutorLiveTests` (a machine's run, its crash and
-  recovery in a second JVM, its lock, each refusal, and both stops).
+- Two machines with one name are refused at declaration (an engine given a run limit, a
+  credential named twice) or at the lock (a second executor of one name); one of them is then
+  named by `GRIT_MACHINE`.
+- An `Existing` clone, a person's checkout, is never changed: its tree, index and HEAD are
+  left alone, and each run works in a worktree of it under the machine's copies. An `Owned` clone grit
+  makes fetches with its own key alone, never the ssh agent.
+- Enforced by `MachinesTests` (the rule and its refusals) and `MachineExecutorLiveTests` (a
+  machine's run, its crash and recovery in a second JVM, its lock, each refusal, and both
+  stops).

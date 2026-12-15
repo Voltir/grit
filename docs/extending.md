@@ -333,8 +333,8 @@ It names `grit.kit.*`, core's types and each extension's entry object (`SlackEdg
 in [`enola-intent.yaml`](../enola-intent.yaml).
 
 Every grit process names the machine it runs on: its host's first DNS label, lower-cased
-(`CaveMachine.lan` runs as `cavemachine`), unless `GRIT_MACHINE` names another. A host whose
-first label is no machine's name (one holding `_`, say) refuses grit.app, and any deployment's
+(`Desk.lan` runs as `desk`), unless `GRIT_MACHINE` names another. A host whose name cannot be
+read, or whose first label is no machine's name (one holding `_`, say), refuses grit.app, and any deployment's
 `Kit.serve`, `Kit.serveMachine` and the rest, with `SecretsRefusal.HostUnnamed`: set
 `GRIT_MACHINE` there. A deployment declaring several machines (`Machines`) is served only on
 its engine's (`KitFailure.NotEngineMachine`), and each other machine runs `Kit.serveMachine`

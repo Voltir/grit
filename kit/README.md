@@ -33,9 +33,13 @@ In dependency order:
   a service an edge hosts. Imports nothing in kit.
 - **`environment`**: what the process environment supplies, never declared: a `.env` file under
   the real environment, the database, OpenRouter's key, Jev's settings, the directory
-  this machine keeps its capacities in (`Secrets.admissions`, ADR 0072), and the clones it
-  holds (`Secrets.clones`), read without touching the disk: their directories are checked
-  only where serve joins them with what the deployment hosts. An edge's
+  this machine keeps its capacities in (`Secrets.admissions`, ADR 0072), which machine this
+  process is (`Secrets.machine`: `GRIT_MACHINE`, else its host's name, refused as
+  `SecretsRefusal.HostUnnamed` when that is no machine's name), and the clones it holds
+  (`MachineClones`, each a `HeldClone` whose `CloneSource` is `Existing`, a person's checkout
+  grit never changes, or `Owned`, a clone grit makes and fetches with its own key), read
+  without touching the disk: a clone's directory is checked, and an owned one made, only where
+  serve, a machine's serve or `work --in` joins it with what the deployment hosts. An edge's
   credentials are its own `needs`. It also holds `Exit`, how a program ends on a refusal: not
   something the environment supplies, but the eval harness may name no other kit package
   (`enola-intent.yaml`), and its command line ends as grit's does. ← `deployment`
@@ -49,7 +53,7 @@ In dependency order:
   coding tools `LocalTools` runs there (one `LocalRuns` per checkout, closed when the chat
   ends), with the instruction files around it, read again so an
   edit reaches the next turn without a restart; given a repository's `WorkingCopies`, it also
-  serves that repository's place, each run of work in its own copy (`grit.host.git`). Each repository a served deployment hosts on its engine's machine (`Deployment.hostedOn`) is served so by an edge of its own, from its clone in `Secrets.clones` (serve and a machine's serve refuse before opening anything when one is missing or no directory, and nothing else asks for one), opened by `Kit.serve` after the deployment's: a spawned coding child's run in its own copy, what it leaves uncommitted committed to its branch as each of its turns ends, nothing pushed. Only
+  serves that repository's place, each run of work in its own copy (`grit.host.git`). Each repository a served deployment hosts on its engine's machine (`Deployment.hostedOn`) is served so by an edge of its own, from its clone in `Secrets.clones`, an owned one cloned when absent (serve and a machine's serve refuse before opening anything when one is undeclared here, an `Existing` one is no directory, or an `Owned` one cannot be made or fetches from another origin), opened by `Kit.serve` after the deployment's: a spawned coding child's run in its own copy, what it leaves uncommitted committed to its branch as each of its turns ends, nothing pushed. Only
   `serve` and `catchUp` end what the deployment's identities no longer trust as they start: a
   process running its own chat may be declared with fewer edges, and so trust fewer realms. Every way grit runs launches the same
   workflows, telling the time by the engine's clock, with declared schedules reconciled at
@@ -74,7 +78,7 @@ In dependency order:
   `Work.Under` (its program, deployment, secrets, environment, redaction and admission) and
   `Work.Here` (its directory and session, and the tools it offers), and any edge it serves
   beside them. The kit builds the rest: for `--in`, the repository's clone on this machine
-  (`Secrets.clones`), worked in as `Deployment`'s `repositories` declares, its working copies,
+  (`Secrets.clones`), made ready as serve makes it, worked in as `Deployment`'s `repositories` declares, its working copies,
   and the push to its `remote`, its token read from the environment; one held on another
   machine, one with no clone here, or an engine another process runs, is refused. `Work.Under`'s `admit` says whether any run may go on when another
   process runs the engine: a turn runs on the engine holding the database, so an attached run

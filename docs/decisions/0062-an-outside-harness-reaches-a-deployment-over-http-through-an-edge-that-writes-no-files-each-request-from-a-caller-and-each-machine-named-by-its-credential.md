@@ -1,6 +1,6 @@
 # 0062. An outside harness reaches a deployment over HTTP through an edge that writes no files, each request from a caller and each machine named by its credential
 
-Status: accepted (2026-11-13); revised (2026-11-30)
+Status: accepted (2026-11-13); revised (2026-12-14)
 
 Context: a coding harness beside grit (one that edits code on a machine or in a sandbox) runs a
 deployment's plugin commands, calls them as MCP tools, and waits on the store for what another
@@ -13,8 +13,8 @@ caller's credential. Turned down:
 - **An edge per harness.** Each would repeat the routes, the checks and the status table; a
   harness's own words belong in its adapter.
 - **Files a harness reads.** They live on one machine; an answer reaches any.
-- **A machine named by its host.** A host's name is not a credential, and two sandboxes may share
-  one. No `Slot` type: a machine is named by configuration.
+- **A host's name as a credential**: it is not one. A process may still default to it, and two
+  sandboxes sharing a name are refused until one is overridden. No `Slot` type.
 - **Each route checking who is asking.** A second rule for callers would touch every route.
 - **A credential's text in the edge's configuration** (a `Secret` read from its environment):
   the serving process's environment and the deployment's `.env` are readable by any session the
@@ -45,9 +45,11 @@ Decision:
   lower: an agent working for its person writes as that person, and the integrity on what it
   keeps tells their words from its) or on two machines; one machine may carry two accounts.
   Only what cannot be told apart is refused: two credentials of one digest.
-- **A machine is named by its credential's configuration**, never by a host. A directory on a
-  machine is the place `machine:<name>/<dir>` (ADR 0013), so one path on two machines is two
-  places, and a credential for the machine an owner's sessions run on reuses its name.
+- **A credential's machine is named by configuration.** A process's machine defaults to its
+  host's name, which the deployment declares, with `GRIT_MACHINE` where hosts share a name. A
+  directory on a machine is the place `machine:<name>/<dir>` (ADR 0013), so one path on two
+  machines is two places, and a credential for the machine an owner's sessions run on reuses
+  its name.
 - **Only whoever began a session records on it.** A batch of events on a session another person
   began, or one kept where the caller does not read, is refused alike (403 at `/events`), so a
   second caller cannot move another's last event or replace their summary.

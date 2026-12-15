@@ -42,10 +42,12 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   with, on their remote repository first, by lease. `Branches` — a clone's run branches
   (`LocalBranch`), pushed and offered from the clone alone. `LocalStashes` — a checkout's git
   stash, read for the machine guard. `OwnedClones` — a clone grit makes from its `OriginUrl`
-  when absent, its git offering only its `SshKey` over ssh, never the agent. `LocalUncommitted` — the files a commit in a checkout
+  when absent, and refuses when it fetches from another; its git never offers the ssh agent,
+  only its `SshKey` when one is named, and asks nothing. `LocalUncommitted` — the files a commit in a checkout
   would leave out, read before a coding turn's `git commit`.
-- **`machine`**: `LocalMachine` — the name this host gives itself, read once per process
-  (the kit's `Secrets` turns it into the machine's name), and this process's `ProcessIdentity`. `LocalAdmissions` — memory
+- **`machine`**: `LocalMachine` — the name this host gives itself (the kit's `Secrets` turns
+  it into the machine's name, unless `GRIT_MACHINE` names another), and this process's
+  `ProcessIdentity`: that machine and its pid. `LocalAdmissions` — memory
   and CPU in this machine's capacities, kept in one directory every process on the machine shares:
   each hold and waiter a file its process locks, so a process that ends frees its hold at the next
   check by any other; admitted strictly in arrival order, polling every `Poll` for other
