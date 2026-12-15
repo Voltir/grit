@@ -161,6 +161,44 @@ object GitFixture {
     }
   }
 
+  /** `repo`'s clone left as a person's checkout may be: `tracked.txt` committed and then changed,
+    * `staged.txt` staged, and `untracked.txt` neither.
+    */
+  def dirtied(repo: Repo^): Unit = {
+    val clone = repo.source
+    Files.writeString(clone.resolve("tracked.txt"), "committed\n")
+    val _ = git(repo, clone, "add", "tracked.txt")
+    val _ = git(
+      repo,
+      clone,
+      "-c",
+      "user.name=grit",
+      "-c",
+      "user.email=grit@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      "tracked"
+    )
+    Files.writeString(clone.resolve("tracked.txt"), "changed\n")
+    Files.writeString(clone.resolve("staged.txt"), "staged\n")
+    val _ = git(repo, clone, "add", "staged.txt")
+    val _ = Files.writeString(clone.resolve("untracked.txt"), "untracked\n")
+  }
+
+  /** What a run must leave as it found it in `checkout`: HEAD's commit, the branch it names, the
+    * staged entries (read through `ls-files --stage`, never the index's bytes, whose stat cache
+    * `git status` rewrites) and the status of every file.
+    */
+  def checkoutState(repo: Repo^, checkout: Path): (String, String, String, String) = (
+    git(repo, checkout, "rev-parse", "HEAD").output.text,
+    git(repo, checkout, "symbolic-ref", "HEAD").output.text,
+    git(repo, checkout, "ls-files", "--stage").output.text,
+    git(repo, checkout, "status", "--porcelain", "-uall").output.text
+  )
+
   /** The token the fixture's branches are pushed with, planted to be looked for. */
   val token = "ghs_plantedRemoteToken123"
 

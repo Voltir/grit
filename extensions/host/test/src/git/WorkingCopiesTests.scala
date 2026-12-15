@@ -493,20 +493,43 @@ object WorkingCopiesTests extends TestSuite {
     }
 
     test(
-      "a copy made while the clone's own tree holds uncommitted changes leaves its HEAD, index and changes as they were"
+      "a run (open, commit, remove, sweep) leaves its clone's rev-parse HEAD, symbolic-ref HEAD, ls-files --stage and status --porcelain -uall as they were"
     ) {
       inRepository { repo =>
-        Files.writeString(repo.source.resolve("staged.txt"), "staged\n")
-        val _ = git(repo, repo.source, "add", "staged.txt")
-        Files.writeString(repo.source.resolve("loose.txt"), "loose\n")
-        def state = (
-          git(repo, repo.source, "rev-parse", "HEAD").output.text.trim,
-          git(repo, repo.source, "symbolic-ref", "HEAD").output.text.trim,
-          git(repo, repo.source, "status", "--porcelain").output.text.linesIterator.toVector
+        dirtied(repo)
+        val before = checkoutState(repo, repo.source)
+        val now = Instant.now()
+        val copy = made(over(repo, new SetClock(now)), "fix-a")
+        Files.writeString(copy.resolve("note.txt"), "run\n")
+        val _ = git(repo, copy, "add", "note.txt")
+        val _ = git(
+          repo,
+          copy,
+          "-c",
+          "user.name=grit",
+          "-c",
+          "user.email=grit@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--quiet",
+          "-m",
+          "run"
         )
-        val before = state
-        val _ = made(over(repo, new SetClock(start)), "fix-a")
-        (state, before._3) ==> ((before, Vector("A  staged.txt", "?? loose.txt")))
+        val removed = over(repo, new SetClock(now)).removed(work("fix-a"))
+        val later = new SetClock(now.plusSeconds(WorkingCopies.Unpublished.toSeconds + 3600))
+        val _ = made(over(repo, later), "fix-b")
+        (
+          removed,
+          hasBranch(repo, repo.source, "grit/fix-a"),
+          checkoutState(repo, repo.source),
+          before._4.linesIterator.toVector
+        ) ==> (
+          WorkingCopies.Removed.Gone,
+          false,
+          before,
+          Vector("A  staged.txt", " M tracked.txt", "?? untracked.txt")
+        )
       }
     }
     test(
