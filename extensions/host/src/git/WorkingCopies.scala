@@ -86,6 +86,8 @@ final class WorkingCopies(
     * never committed is removed first, its branch kept; [[HostError.NoCopyFree]] when there is
     * none. `Failed`, no copy or branch made, when a new branch is wanted and the clone has no
     * origin, it cannot be fetched, or its default branch cannot be read: never cut from HEAD.
+    * `Failed`, naming the path, when its branch is checked out in a worktree elsewhere (a copy
+    * left under another root).
     *
     * With `setUp`, a copy is given only once it has passed ([[SetUp.ran]] through `inCopies`):
     * one made now is set up first, and so is one there that never passed (its process killed
@@ -531,9 +533,11 @@ final class WorkingCopies(
   /** Whether `dir` is a worktree git made: its `.git` there, so git looks no further up. */
   private def isCopy(dir: Path): Boolean = Files.exists(dir.resolve(".git"))
 
-  /** `dir` gone when it is there but no copy, as an interrupted removal leaves it. */
+  /** `dir` gone when it is there but no copy, as an interrupted removal leaves it; and the clone's
+    * record of it dropped when it is gone, as a copy deleted from under a run leaves it.
+    */
   private def cleared(dir: Path): Either[HostError, Unit] =
-    if (!Files.exists(dir)) Right(())
+    if (!Files.exists(dir)) Right(pruned())
     else
       LocalTree.removed(dir) match {
         case left if left.nonEmpty => Left(HostError.Failed(s"`$dir` could not be removed."))

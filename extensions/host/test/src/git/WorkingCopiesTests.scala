@@ -9,6 +9,7 @@ import scala.jdk.CollectionConverters.*
 import grit.core.clock.SetClock
 import grit.core.host.{Argv, HostError, SetUp, Shutdown}
 import grit.core.place.BranchPrefix
+import grit.host.checkout.LocalTree
 import grit.host.git.GitFixture.*
 
 import utest.*
@@ -1448,6 +1449,45 @@ object WorkingCopiesTests extends TestSuite {
           Right(dir),
           (Right(dir), true),
           Vector("fix-a", "fix-b")
+        )
+      }
+    }
+
+    test(
+      "a run whose copy was deleted is opened again from its branch; one whose branch is checked out under another root is Failed, naming it"
+    ) {
+      inRepository { repo =>
+        val copies = over(repo, new SetClock(start))
+        val first = made(copies, "fix-a")
+        val tip = git(repo, first, "rev-parse", "HEAD").output.text.trim
+        val _ = LocalTree.removed(first)
+        val again = copies.opened(work("fix-a")).map { copy =>
+          (
+            git(repo, copy, "rev-parse", "--abbrev-ref", "HEAD").output.text.trim,
+            git(repo, copy, "rev-parse", "HEAD").output.text.trim
+          )
+        }
+        val elsewhere = Files.createDirectories(repo.root.resolveSibling("elsewhere"))
+        val left = made(
+          new WorkingCopies(
+            repository,
+            repo.source,
+            elsewhere,
+            BranchPrefix.Grit,
+            repo.processes,
+            repo.inCopies,
+            new SetClock(start)
+          ),
+          "fix-b"
+        )
+        val refused = copies.opened(work("fix-b")) match {
+          case Left(HostError.Failed(why)) => why.contains(left.toString)
+          case other => other
+        }
+        (again, refused, Files.exists(repo.root.resolve("grit").resolve("fix-b"))) ==> (
+          Right(("grit/fix-a", tip)),
+          true,
+          false
         )
       }
     }
