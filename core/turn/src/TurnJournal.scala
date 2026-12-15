@@ -20,6 +20,7 @@ import grit.core.id.{
   ToolCallId,
   TurnSeq
 }
+import grit.core.inbox.FailureKind
 import grit.core.message.{Message, SpendCap, Tokens}
 import grit.core.model.{CatalogJson, Grade, TurnProfileId}
 import grit.core.period.Probability
@@ -1491,17 +1492,20 @@ private[turn] object TurnJournal {
       {
         case Right(a) => ujson.Obj("ok" -> write(a))
         case Left(failure) =>
-          val (kind, reason) = failure match {
-            case TurnFailure.Assembly(r) => ("assembly", r)
-            case TurnFailure.Model(r) => ("model", r)
-            case TurnFailure.Store(r) => ("store", r)
-            case TurnFailure.ToolsChanged(r) => ("tools-changed", r)
-            case TurnFailure.Uncleared(c) => ("uncleared", Label.written(c))
-            case TurnFailure.OutOfOutput(n) => ("out-of-output", Tokens.value(n).toString)
-            case TurnFailure.Undeclared(a) => ("undeclared", AgentType.value(a))
-            case TurnFailure.OverCap(cap) => ("over-cap", cap.usd.bigDecimal.toPlainString)
+          val reason = failure match {
+            case TurnFailure.Assembly(r) => r
+            case TurnFailure.Model(r) => r
+            case TurnFailure.Store(r) => r
+            case TurnFailure.ToolsChanged(r) => r
+            case TurnFailure.Uncleared(c) => Label.written(c)
+            case TurnFailure.OutOfOutput(n) => Tokens.value(n).toString
+            case TurnFailure.Undeclared(a) => AgentType.value(a)
+            case TurnFailure.OverCap(cap) => cap.usd.bigDecimal.toPlainString
           }
-          ujson.Obj("failed" -> kind, "reason" -> reason)
+          ujson.Obj(
+            "failed" -> FailureKind.word(TurnFailure.kind(failure)),
+            "reason" -> reason
+          )
       },
       v =>
         v.objOpt match {
@@ -1526,21 +1530,27 @@ private[turn] object TurnJournal {
       .flatMap(o => Option.when(!o.contains("ok"))(o).flatMap(failed))
 
   private def failed(o: collection.Map[String, ujson.Value]): Option[TurnFailure] =
-    (o.get("failed").flatMap(_.strOpt), o.get("reason").flatMap(_.strOpt)) match {
-      case (Some("assembly"), Some(r)) => Some(TurnFailure.Assembly(r))
-      case (Some("model"), Some(r)) => Some(TurnFailure.Model(r))
-      case (Some("store"), Some(r)) => Some(TurnFailure.Store(r))
-      case (Some("tools-changed"), Some(r)) => Some(TurnFailure.ToolsChanged(r))
-      case (Some("uncleared"), Some(r)) => Label.read(r).toOption.map(TurnFailure.Uncleared(_))
-      case (Some("out-of-output"), Some(r)) =>
-        r.toLongOption.map(n => TurnFailure.OutOfOutput(Tokens(n)))
-      case (Some("undeclared"), Some(r)) => AgentType.of(r).toOption.map(TurnFailure.Undeclared(_))
-      case (Some("over-cap"), Some(r)) =>
-        scala.util
-          .Try(BigDecimal(r))
-          .toOption
-          .flatMap(usd => SpendCap.of(usd).toOption)
-          .map(TurnFailure.OverCap(_))
+    (
+      o.get("failed").flatMap(_.strOpt).flatMap(FailureKind.read),
+      o.get("reason").flatMap(_.strOpt)
+    ) match {
+      case (Some(kind), Some(r)) =>
+        kind match {
+          case FailureKind.Assembly => Some(TurnFailure.Assembly(r))
+          case FailureKind.Model => Some(TurnFailure.Model(r))
+          case FailureKind.Store => Some(TurnFailure.Store(r))
+          case FailureKind.ToolsChanged => Some(TurnFailure.ToolsChanged(r))
+          case FailureKind.Uncleared => Label.read(r).toOption.map(TurnFailure.Uncleared(_))
+          case FailureKind.OutOfOutput =>
+            r.toLongOption.map(n => TurnFailure.OutOfOutput(Tokens(n)))
+          case FailureKind.Undeclared => AgentType.of(r).toOption.map(TurnFailure.Undeclared(_))
+          case FailureKind.OverCap =>
+            scala.util
+              .Try(BigDecimal(r))
+              .toOption
+              .flatMap(usd => SpendCap.of(usd).toOption)
+              .map(TurnFailure.OverCap(_))
+        }
       case _ => None
     }
 }

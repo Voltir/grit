@@ -2,6 +2,7 @@ package grit.turn
 
 import grit.act.phase.Faults
 import grit.core.id.AgentType
+import grit.core.inbox.FailureKind
 import grit.core.message.{Cost, SpendCap, Tokens}
 import grit.core.route
 import grit.core.store.StoreError
@@ -55,6 +56,17 @@ object TurnFailure {
     * [[StoreError.described]].
     */
   private[turn] def ofStore(error: StoreError): TurnFailure = TurnFailure.Store(error.described)
+
+  def kind(failure: TurnFailure): FailureKind = failure match {
+    case TurnFailure.Assembly(_) => FailureKind.Assembly
+    case TurnFailure.Model(_) => FailureKind.Model
+    case TurnFailure.Store(_) => FailureKind.Store
+    case TurnFailure.ToolsChanged(_) => FailureKind.ToolsChanged
+    case TurnFailure.Uncleared(_) => FailureKind.Uncleared
+    case TurnFailure.OutOfOutput(_) => FailureKind.OutOfOutput
+    case TurnFailure.Undeclared(_) => FailureKind.Undeclared
+    case TurnFailure.OverCap(_) => FailureKind.OverCap
+  }
 
   /** How a turn's outcome writes `failure`, after `failed: `: [[OutOfOutput]] as its [[reason]],
     * for whoever drives the turn to read; any other case as its name and fields, as in
