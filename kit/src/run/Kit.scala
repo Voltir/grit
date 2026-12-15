@@ -33,7 +33,7 @@ import grit.core.id.{
 import grit.core.identity.{Domain, Identities, Realm}
 import grit.core.job.{Declared, Ending}
 import grit.core.message.Cost
-import grit.core.place.Place
+import grit.core.place.{Place, Repository}
 import grit.core.spend.{Budget, DailyCap}
 import grit.core.store.{Entry, Linking, Origin, StoreError, Tx, UsageLedger}
 import grit.core.visibility.{Label, Subject}
@@ -53,7 +53,7 @@ import grit.dbos.sql.DbConfig
 import grit.host.machine.LocalMachine
 import grit.job.clock.ClockEdge
 import grit.kit.deployment.Deployment
-import grit.kit.environment.{Secrets, SecretsRefusal}
+import grit.kit.environment.{HeldClone, MachineClones, Secrets, SecretsRefusal}
 import grit.std.either.Traversal.sequence
 import grit.turn.TurnCache
 
@@ -90,6 +90,12 @@ enum KitFailure {
     */
   case NotEngineMachine(machine: MachineName, engine: MachineName)
 
+  /** The deployment hosts `repository` on this machine, and its clones hold none of it. */
+  case Uncloned(repository: Repository, machine: MachineName)
+
+  /** An `Existing` clone is no directory: `why`. */
+  case CloneUnready(repository: Repository, why: String)
+
   /** A machine's executor would not open ([[Kit.serveMachine]]). */
   case Refused(why: ExecutorRefused)
 
@@ -108,6 +114,10 @@ enum KitFailure {
     case NotEngineMachine(machine, engine) =>
       s"this is the machine ${MachineName.value(machine)}; the deployment's engine runs on " +
         s"${MachineName.value(engine)}: serve there, or run grit machine here"
+    case Uncloned(repository, machine) =>
+      s"the deployment hosts ${repository.name} on this machine, ${MachineName.value(machine)}, " +
+        s"and it holds no clone of it: declare one in ${MachineClones.RepositoriesVar}"
+    case CloneUnready(repository, why) => s"${repository.name}: $why"
     case Refused(why) => why.message
     case Capacities(why) => s"this machine's admissions could not be opened: $why"
   }
@@ -148,7 +158,8 @@ object Kit {
     * that stops serving, closes each edge, then the engine (which waits up to 30 s for running
     * turns), holding the process open [[ClosedWithin]] for them. Refused before the engine
     * opens when a secret or an edge's variable is missing, or when this process is not on the
-    * engine's machine of a deployment declaring several ([[KitFailure.NotEngineMachine]]); an
+    * engine's machine of a deployment declaring several ([[KitFailure.NotEngineMachine]]), or
+    * when a repository it hosts there has no clone here ready ([[cloned]]); an
     * edge refusing to open closes those already opened. Each repository it hosts on the engine's machine
     * ([[Deployment.hostedOn]]) is served at its place by an edge of its own, a coding child's run in its own working copy, pushing as its clone's pull requests say
     * ([[grit.kit.deployment.PullRequests]]). Once the engine opens, and before any edge does, what the deployment's
@@ -184,8 +195,8 @@ object Kit {
     * [[serve]] serves it. Stopped by its lock's loss or a new engine start, it closes and
     * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
     * anything runs: as [[serve]] is by a secret; [[KitFailure.NothingHosted]] when the
-    * deployment hosts nothing on this machine, or it is its engine's; or as [[Executor.open]]
-    * refuses.
+    * deployment hosts nothing on this machine, or it is its engine's; as [[serve]] is by a
+    * clone; or as [[Executor.open]] refuses.
     */
   def serveMachine(deployment: Deployment, env: Map[String, String]): Either[KitFailure, Unit] =
     // A hosted repository's edge declares no variable: the token its served runs push with is
@@ -245,30 +256,43 @@ object Kit {
     if (deployment.machines.all.size > 1 && secrets.machine != engine)
       Left(KitFailure.NotEngineMachine(secrets.machine, engine))
     else
-      Launch.serving(secrets, engine, env, clock, log) { admissions =>
-        reopened(
-          stopped,
-          log,
-          _ == StoppedBy.LockLost,
-          _ => "engine lock lost: edges and engine closed; taking the lock again"
-        ) { again =>
-          life(deployment, secrets, env, clock, stopped, again, log, turns, admissions) match {
-            case Left(u: Unopened) =>
-              Left(
-                Refusal(
-                  failed(u, clock),
-                  u match {
-                    case Unopened.Lock(why) => Some(why.logged(clock.now()))
-                    case _ => None
-                  }
+      cloned(deployment, secrets.clones, engine).flatMap(hosted =>
+        Launch.serving(secrets, engine, env, clock, log) { admissions =>
+          reopened(
+            stopped,
+            log,
+            _ == StoppedBy.LockLost,
+            _ => "engine lock lost: edges and engine closed; taking the lock again"
+          ) { again =>
+            life(
+              deployment,
+              hosted,
+              secrets,
+              env,
+              clock,
+              stopped,
+              again,
+              log,
+              turns,
+              admissions
+            ) match {
+              case Left(u: Unopened) =>
+                Left(
+                  Refusal(
+                    failed(u, clock),
+                    u match {
+                      case Unopened.Lock(why) => Some(why.logged(clock.now()))
+                      case _ => None
+                    }
+                  )
                 )
-              )
-            case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
-            case Left(f: KitFailure) => Left(Refusal(f, None))
-            case Right(by) => Right(by)
+              case Left(KitFailure.Store(why)) => Left(Refusal(KitFailure.Store(why), Some(why)))
+              case Left(f: KitFailure) => Left(Refusal(f, None))
+              case Right(by) => Right(by)
+            }
           }
         }
-      }
+      )
   }
 
   /** [[serveMachine]] after its checks and without its shutdown hook, over `secrets`, until
@@ -287,50 +311,53 @@ object Kit {
     val log = org.slf4j.LoggerFactory.getLogger("grit.serve")
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
     val named = MachineName.value(machine)
-    hosting(deployment, machine).flatMap(_ =>
-      Launch.serving(secrets, machine, env, clock, log) { admissions =>
-        reopened(
-          stopped,
-          log,
-          by => by == StoppedBy.LockLost || by == StoppedBy.NewEngine,
-          {
-            case StoppedBy.NewEngine =>
-              s"the engine started again: machine $named's edges and executor closed; opening again"
-            case _ =>
-              s"machine $named's lock lost: its edges and executor closed; taking the lock again"
-          }
-        ) { again =>
-          machineLife(
-            deployment,
-            secrets,
-            machine,
-            env,
-            clock,
+    hosting(deployment, machine)
+      .flatMap(_ => cloned(deployment, secrets.clones, machine))
+      .flatMap(hosted =>
+        Launch.serving(secrets, machine, env, clock, log) { admissions =>
+          reopened(
             stopped,
-            again,
-            build,
             log,
-            turns,
-            admissions
-          ) match {
-            case Left(r: ExecutorRefused) =>
-              Left(
-                Refusal(
-                  KitFailure.Refused(r),
-                  r match {
-                    case ExecutorRefused.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
-                      Some("held by another process")
-                    case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
-                    case _ => None
-                  }
+            by => by == StoppedBy.LockLost || by == StoppedBy.NewEngine,
+            {
+              case StoppedBy.NewEngine =>
+                s"the engine started again: machine $named's edges and executor closed; opening again"
+              case _ =>
+                s"machine $named's lock lost: its edges and executor closed; taking the lock again"
+            }
+          ) { again =>
+            machineLife(
+              deployment,
+              hosted,
+              secrets,
+              machine,
+              env,
+              clock,
+              stopped,
+              again,
+              build,
+              log,
+              turns,
+              admissions
+            ) match {
+              case Left(r: ExecutorRefused) =>
+                Left(
+                  Refusal(
+                    KitFailure.Refused(r),
+                    r match {
+                      case ExecutorRefused.Lock(NotTaken.Held(_) | NotTaken.HeldUnnamed) =>
+                        Some("held by another process")
+                      case ExecutorRefused.Lock(why) => Some(why.logged(clock.now()))
+                      case _ => None
+                    }
+                  )
                 )
-              )
-            case Left(f: KitFailure) => Left(Refusal(f, None))
-            case Right(by) => Right(by)
+              case Left(f: KitFailure) => Left(Refusal(f, None))
+              case Right(by) => Right(by)
+            }
           }
         }
-      }
-    )
+      )
   }
 
   /** Why one life of a serving process did not open: `failure`, as a person reads it, and
@@ -393,13 +420,14 @@ object Kit {
     case f: KitFailure => f
   }
 
-  /** One engine's serving: `deployment`'s engine opened, then its edges, delivering until
+  /** One engine's serving: `deployment`'s engine opened, then its edges and `hosted`'s, delivering until
     * `stopped` is counted down or the engine stops; then the edges closed, then the engine.
     * What stopped the engine before this closed it; `None` when `stopped` ended it. When
     * `again`, its opening is logged as a reopening.
     */
   private def life(
       deployment: Deployment,
+      hosted: Vector[(Deployment.Hosted, HeldClone)],
       secrets: Secrets,
       env: Map[String, String],
       clock: Clock^,
@@ -427,6 +455,7 @@ object Kit {
           opened(
             engine,
             deployment,
+            hosted,
             secrets,
             env,
             clock,
@@ -471,14 +500,15 @@ object Kit {
         } finally engine.close()
     }
 
-  /** One executor's serving: `machine`'s [[Executor]] opened as grit at `build`, then its
-    * hosted repositories' edges and its workflows ([[opened]]), running until `stopped` is
+  /** One executor's serving: `machine`'s [[Executor]] opened as grit at `build`, then
+    * `hosted`'s edges and its workflows ([[opened]]), running until `stopped` is
     * counted down or the executor stops; then the edges closed, then the executor. What stopped
     * the executor before this closed it; `None` when `stopped` ended it. When `again`, its
     * opening is logged as a reopening.
     */
   private def machineLife(
       deployment: Deployment,
+      hosted: Vector[(Deployment.Hosted, HeldClone)],
       secrets: Secrets,
       machine: MachineName,
       env: Map[String, String],
@@ -507,6 +537,7 @@ object Kit {
           opened(
             executor,
             deployment,
+            hosted,
             secrets,
             env,
             clock,
@@ -532,8 +563,8 @@ object Kit {
     }
 
   /** On an [[Engine]], `deployment`'s edges opened on `engine` in order ([[Serving.open]]), then
-    * one serving each repository it hosts on the engine's machine ([[Deployment.hostedOn]]); on
-    * a machine's [[Executor]], only one serving each repository it hosts on that machine. Each is
+    * one serving each of `hosted`'s repositories from its clone ([[cloned]] on the engine's
+    * machine); on a machine's [[Executor]], only those (on that machine). Each is
     * over its stores and `engine`'s file area, and only then its workflows launched, each
     * finished turn's line told to `finished` ([[Launch.apply]]), and an engine swept
     * ([[Launch.swept]]): what DBOS starts at launch, a turn recovered
@@ -546,6 +577,7 @@ object Kit {
   private[grit] def opened(
       engine: Executes^,
       deployment: Deployment,
+      hosted: Vector[(Deployment.Hosted, HeldClone)],
       secrets: Secrets,
       env: Map[String, String],
       clock: Clock^,
@@ -562,7 +594,7 @@ object Kit {
     // The coding runs an edge starts, served wherever the deployment hosts their repositories.
     val spawns = link.spawns(
       deployment.subagents,
-      deployment.hosted.map(_.cloned.repository).toSet,
+      deployment.hosted.map(_.work.repository).toSet,
       Spawning.delegated
     )
     // The edges first: DBOS runs what it recovers as soon as it launches, and a turn's call to a
@@ -571,9 +603,8 @@ object Kit {
       // Its repositories' edges after its own: a hosted repository's child is served by them.
       // A repository held on another machine is served there, by that machine's process.
       (engine match {
-        case executor: Executor => hostedOn(executor.machine, deployment, secrets, admissions)
-        case _ =>
-          deployment.edges ++ hostedOn(deployment.machines.engine, deployment, secrets, admissions)
+        case _: Executor => hostedOn(hosted, deployment, secrets, admissions)
+        case _ => deployment.edges ++ hostedOn(hosted, deployment, secrets, admissions)
       }).toList,
       edge =>
         stores(
@@ -615,14 +646,41 @@ object Kit {
     }
   }
 
-  /** An edge serving each repository `deployment` hosts on `machine` ([[LocalEdge.served]]). */
-  private[run] def hostedOn(
-      machine: MachineName,
+  /** An edge serving each of `hosted`'s repositories from its clone ([[LocalEdge.served]]). */
+  private def hostedOn(
+      hosted: Vector[(Deployment.Hosted, HeldClone)],
       deployment: Deployment,
       secrets: Secrets,
       admissions: Admissions^
   ): Vector[ServedEdge^{admissions}] =
-    deployment.hostedOn(machine).map(LocalEdge.served(_, deployment, secrets, admissions))
+    hosted.map((h, c) => LocalEdge.served(h, c, deployment, secrets, admissions))
+
+  /** Each repository `deployment` hosts on `machine` ([[Deployment.hostedOn]]), with its clone
+    * among `clones`. Why not: the first of them `clones` lack ([[KitFailure.Uncloned]]), or
+    * whose clone is not ready ([[KitFailure.CloneUnready]]).
+    */
+  private[grit] def cloned(
+      deployment: Deployment,
+      clones: MachineClones,
+      machine: MachineName
+  ): Either[KitFailure, Vector[(Deployment.Hosted, HeldClone)]] =
+    deployment
+      .hostedOn(machine)
+      .foldLeft[Either[KitFailure, Vector[(Deployment.Hosted, HeldClone)]]](Right(Vector.empty)) {
+        (kept, h) =>
+          kept.flatMap { made =>
+            val repository = h.work.repository
+            clones.of(repository) match {
+              case None => Left(KitFailure.Uncloned(repository, machine))
+              case Some(clone) =>
+                LocalEdge
+                  .ready(clone)
+                  .map(c => made :+ (h, c))
+                  .left
+                  .map(KitFailure.CloneUnready(repository, _))
+            }
+          }
+      }
 
   /** Opens `deployment`'s engine with no sweep of its own and `catchUp` over it; shows `say`
     * what it would hear from each source, estimated, with the label its conversations are

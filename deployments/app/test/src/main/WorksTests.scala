@@ -1,16 +1,16 @@
 package grit.app.main
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
 
 import grit.core.host.Argv
 import grit.core.place.{Namespace, Place, Repository}
 import grit.core.secret.Variable
-import grit.kit.deployment.{Offered, PullRequests, RepositoryClone}
+import grit.kit.deployment.{Offered, PullRequests, RepositoryWork}
 
 import utest.*
 
-/** The clones the reference deployment declares, as its environment names them. */
-object ClonesTests extends TestSuite {
+/** How the reference deployment works in the repositories its environment holds clones of. */
+object WorksTests extends TestSuite {
   private def repository(name: String): Repository =
     Repository.of(name).fold(why => throw new java.lang.AssertionError(why), identity)
 
@@ -18,30 +18,21 @@ object ClonesTests extends TestSuite {
 
   val tests = Tests {
     test(
-      "each repository GRIT_REPOSITORIES declares is a clone here, its copies under GRIT_COPIES, compiled and read as the deployment says; one that is no directory is refused"
+      "each repository GRIT_REPOSITORIES declares a clone of is worked in, compiled and read as the deployment says, its directory unchecked"
     ) {
-      val here = Files.createTempDirectory("clone").toRealPath()
-      val gone = here.resolve("gone")
       def of(declared: String) =
-        Deploying.clones(
+        Deploying.works(
           Map("GRIT_REPOSITORIES" -> declared, "GRIT_COPIES" -> "/c"),
           compile,
           Some(Offered.ReferenceSources)
         )
-      (Deploying.clones(Map.empty, None, None), of(s"app=$here"), of(s"app=$here,grit=$gone")) ==> (
+      (Deploying.works(Map.empty, None, None), of("app=/nowhere/app,grit=/nowhere/grit")) ==> (
         Right(Vector.empty),
         Right(
-          Vector(
-            RepositoryClone(
-              repository("app"),
-              here,
-              Path.of("/c"),
-              compile,
-              Some(Offered.ReferenceSources)
-            )
+          Vector("app", "grit").map(name =>
+            RepositoryWork(repository(name), compile, Some(Offered.ReferenceSources))
           )
-        ),
-        Left(s"GRIT_REPOSITORIES names $gone as a clone, which is no directory here")
+        )
       )
     }
     test(
@@ -49,7 +40,7 @@ object ClonesTests extends TestSuite {
     ) {
       val app = Files.createTempDirectory("app").toRealPath()
       val site = Files.createTempDirectory("site").toRealPath()
-      val made = Deploying.clones(
+      val made = Deploying.works(
         Map(
           "GRIT_REPOSITORIES" -> s"app=$app,site=$site",
           "GRIT_REMOTE_REPOSITORIES" -> "app=acme/app",
@@ -84,7 +75,7 @@ object ClonesTests extends TestSuite {
     ) {
       val app = Files.createTempDirectory("app").toRealPath()
       def of(remotes: String) =
-        Deploying.clones(
+        Deploying.works(
           Map(
             "GRIT_REPOSITORIES" -> s"app=$app",
             "GRIT_REMOTE_REPOSITORIES" -> remotes,

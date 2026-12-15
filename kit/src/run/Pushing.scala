@@ -9,7 +9,8 @@ import grit.core.secret.Secret
 import grit.core.tool.Writing
 import grit.host.checkout.Redaction
 import grit.host.git.{Branches, PushTarget}
-import grit.kit.deployment.RepositoryClone
+import grit.kit.deployment.RepositoryWork
+import grit.kit.environment.HeldClone
 import grit.tools.Versioning
 
 /** How a repository's runs offer their branches, `branches`; `described` is the tool whose one
@@ -53,7 +54,7 @@ object Pushing {
       case Left(why) => Left(why)
     }
 
-  /** How `clone`'s runs push to `remote` and offer its pull requests, opened with the token
+  /** How `work`'s runs in `clone` push to `remote` and offer its pull requests, opened with the token
     * `env` holds for it (the environment file of the process the runs are served in), git run
     * in the process's own environment, what it shows cleared by `redaction`. Why not, in words
     * that follow the remote's name: its token as [[Secret.read]] refuses it ("its token, …"), or
@@ -61,7 +62,8 @@ object Pushing {
     * token until a run pushes.
     */
   def declared(
-      clone: RepositoryClone,
+      clone: HeldClone,
+      work: RepositoryWork,
       remote: RemoteRepository.Declared,
       env: Map[String, String],
       redaction: Redaction,
@@ -78,7 +80,7 @@ object Pushing {
               case Right(target) =>
                 of(
                   clone.at,
-                  clone.branchPrefix,
+                  work.branchPrefix,
                   target,
                   secret,
                   sys.env,

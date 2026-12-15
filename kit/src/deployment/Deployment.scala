@@ -375,18 +375,18 @@ enum DeploymentRefusal {
   /** `raw` is no [[DeploymentVersion]]. */
   case VersionMalformed(raw: String)
 
-  /** Two of its repositories are `repository`: which clone its runs work in would be a guess. */
+  /** Two of its repositories are `repository`: how its runs work would be a guess. */
   case RepositoryRepeated(repository: Repository)
 
-  /** The coding subagent type `agent` works in `repository`, and no clone of it is declared among
-    * its repositories, so its child would have nothing to run its tools.
+  /** The coding subagent type `agent` works in `repository`, and it is not among its
+    * repositories, so its child would have nothing to run its tools.
     */
-  case CloneUndeclared(agent: AgentType, repository: Repository)
+  case RepositoryUndeclared(agent: AgentType, repository: Repository)
 
-  /** `machine` is declared to hold `repository`, and no clone of it is declared among its
-    * repositories, so no machine could serve it.
+  /** `machine` is declared to hold `repository`, and it is not among its repositories, so no
+    * machine could serve it.
     */
-  case HoldingUncloned(repository: Repository, machine: MachineName)
+  case HoldingUndeclared(repository: Repository, machine: MachineName)
 
   /** The coding subagent types `agents` work in `repository` under different allowlists: the
     * repository's one edge runs one.
@@ -499,11 +499,11 @@ enum DeploymentRefusal {
     case VersionMalformed(raw) =>
       s"the deployment's version '$raw' must be 1 to ${DeploymentVersion.Longest} letters, digits, '.' or '-'"
     case RepositoryRepeated(repository) =>
-      s"two clones of the repository ${repository.name} are declared"
-    case CloneUndeclared(agent, repository) =>
-      s"the coding subagent ${AgentType.value(agent)} works in ${repository.name}, and no clone of it is declared"
-    case HoldingUncloned(repository, machine) =>
-      s"the machine ${MachineName.value(machine)} is declared to hold ${repository.name}, and no clone of it is declared"
+      s"the repository ${repository.name} is declared twice"
+    case RepositoryUndeclared(agent, repository) =>
+      s"the coding subagent ${AgentType.value(agent)} works in ${repository.name}, which is not declared"
+    case HoldingUndeclared(repository, machine) =>
+      s"the machine ${MachineName.value(machine)} is declared to hold ${repository.name}, which is not declared"
     case AllowlistsDiffer(repository, agents) =>
       s"the coding subagents ${agents.map(AgentType.value).mkString(", ")} work in ${repository.name} under different allowlists"
     case EdgeReserved(name) =>
@@ -540,7 +540,7 @@ enum DeploymentRefusal {
   * `identities`, the attester it trusts for each realm and the email domains it claims (ADR
   * 0071); `files`, how long its file area keeps a file and how much (ADR 0045); `formats`,
   * what every file kept there is read with, by an edge that puts it and by `file_read` alike
-  * (ADR 0044); `repositories`, the clones its coding subagents work in, and `hosted`, those
+  * (ADR 0044); `repositories`, how runs work in each repository its coding subagents work in, and `hosted`, those
   * a coding type works in, each on its machine; `machines`, which machine runs each
   * conversation's workflows. The database and the model's keys come from the environment
   * ([[grit.kit.environment.Secrets]]), and each edge's credentials from its own
@@ -574,7 +574,7 @@ final case class Deployment private (
     files: FileArea.Bounds,
     formats: Formats,
     subagents: Subagents,
-    repositories: Vector[RepositoryClone],
+    repositories: Vector[RepositoryWork],
     hosted: Vector[Deployment.Hosted],
     machines: Machines
 ) {
@@ -603,7 +603,7 @@ object Deployment {
     * until the next start. What `speaking` spends is counted in `budget` as well as against its
     * own cap ([[grit.core.speech.Limits.spend]]). `machine` names the engine's machine, `holding`
     * the machine holding each repository it names (the engine's for the rest), each a repository
-    * `repositories` declares a clone of, and `runs` how many runs each other machine takes at
+    * `repositories` declares, and `runs` how many runs each other machine takes at
     * once ([[Machines.of]]). Refused with the first [[DeploymentRefusal]] that holds.
     */
   def of(
@@ -633,7 +633,7 @@ object Deployment {
       files: FileArea.Bounds = FileArea.Bounds.Default,
       formats: Formats,
       subagents: Subagents = Subagents.empty,
-      repositories: Vector[RepositoryClone] = Vector.empty,
+      repositories: Vector[RepositoryWork] = Vector.empty,
       machine: MachineName = MachineName.Local,
       holding: Vector[(Repository, MachineName)] = Vector.empty,
       runs: Map[MachineName, Int] = Map.empty
@@ -866,12 +866,13 @@ object Deployment {
     )
   }
 
-  /** A repository a coding subagent works in, its clone on the machine `on`, and the allowlist
-    * its tools run under: served by that machine's process alone, the token its runs push with,
-    * when they do, read from that process's environment file.
+  /** A repository a coding subagent works in, how its runs work, the machine `on` that holds it,
+    * and the allowlist its tools run under: served by that machine's process alone, from its
+    * clone there, the token its runs push with, when they do, read from that process's
+    * environment file.
     */
   final case class Hosted private[deployment] (
-      cloned: RepositoryClone,
+      work: RepositoryWork,
       allowlist: Allowlist,
       on: MachineName
   ) extends caps.Pure
@@ -881,8 +882,8 @@ object Deployment {
 
   /** What `repositories` hosts for `subagents`' coding types, by repository name, each on the
     * machine `machines` gives its place; refused when an
-    * edge takes a hosted edge's name, a repository is declared twice, a coding type's has no clone,
-    * a machine is declared to hold a repository it has no clone of, two types at one differ in
+    * edge takes a hosted edge's name, a repository is declared twice, a coding type's is not
+    * declared, a machine is declared to hold a repository not declared, two types at one differ in
     * allowlist, a hosted repository's compile is not on its allowlist or is on it as an outside
     * command, or its shutdown is not a rule
     * its allowlist clears, or a repository's set-up is not a rule the allowlist hosting it clears
@@ -891,7 +892,7 @@ object Deployment {
   private def hosting(
       edges: Vector[ServedEdge],
       subagents: Subagents,
-      repositories: Vector[RepositoryClone],
+      repositories: Vector[RepositoryWork],
       machines: Machines
   ): Either[DeploymentRefusal, Vector[Hosted]] = {
     val coding = subagents.byType.toVector
@@ -914,14 +915,14 @@ object Deployment {
       _ <- coding
         .collectFirst {
           case (t, r, _) if !repositories.exists(_.repository == r) =>
-            DeploymentRefusal.CloneUndeclared(t, r)
+            DeploymentRefusal.RepositoryUndeclared(t, r)
         }
         .toLeft(())
       _ <- machines.holding.toVector
         .sortBy((r, _) => r.name)
         .collectFirst {
           case (r, m) if !repositories.exists(_.repository == r) =>
-            DeploymentRefusal.HoldingUncloned(r, m)
+            DeploymentRefusal.HoldingUndeclared(r, m)
         }
         .toLeft(())
       byRepository = coding.groupBy(_._2)
@@ -942,26 +943,26 @@ object Deployment {
         )
       _ <- hosted
         .flatMap(h =>
-          h.cloned.compile
+          h.work.compile
             .filterNot(h.allowlist.permits)
-            .map(DeploymentRefusal.CompileUnlisted(h.cloned.repository, _))
+            .map(DeploymentRefusal.CompileUnlisted(h.work.repository, _))
         )
         .headOption
         .toLeft(())
       _ <- hosted
         .flatMap(h =>
-          h.cloned.compile
+          h.work.compile
             .filterNot(h.allowlist.believed(_).dominates(Integrity.Member))
-            .map(DeploymentRefusal.CompileOutside(h.cloned.repository, _))
+            .map(DeploymentRefusal.CompileOutside(h.work.repository, _))
         )
         .headOption
         .toLeft(())
       _ <- hosted
         .flatMap(h =>
-          h.cloned.shutdown
+          h.work.shutdown
             .map(_.command)
             .filterNot(clears(h, _))
-            .map(DeploymentRefusal.ShutdownUncleared(h.cloned.repository, _))
+            .map(DeploymentRefusal.ShutdownUncleared(h.work.repository, _))
         )
         .headOption
         .toLeft(())
@@ -969,7 +970,7 @@ object Deployment {
         .sortBy(_.repository.name)
         .flatMap(c =>
           c.setUp.map(_.command).flatMap { s =>
-            hosted.find(_.cloned.repository == c.repository) match {
+            hosted.find(_.work.repository == c.repository) match {
               case None => Some(DeploymentRefusal.SetUpUnhosted(c.repository, s))
               case Some(h) if !clears(h, s) =>
                 Some(DeploymentRefusal.SetUpUncleared(c.repository, s))

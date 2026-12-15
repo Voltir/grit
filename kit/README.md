@@ -49,7 +49,7 @@ In dependency order:
   coding tools `LocalTools` runs there (one `LocalRuns` per checkout, closed when the chat
   ends), with the instruction files around it, read again so an
   edit reaches the next turn without a restart; given a repository's `WorkingCopies`, it also
-  serves that repository's place, each run of work in its own copy (`grit.host.git`). Each repository a served deployment hosts on its engine's machine (`Deployment.hostedOn`) is served so by an edge of its own, opened by `Kit.serve` after the deployment's: a spawned coding child's run in its own copy, what it leaves uncommitted committed to its branch as each of its turns ends, nothing pushed. Only
+  serves that repository's place, each run of work in its own copy (`grit.host.git`). Each repository a served deployment hosts on its engine's machine (`Deployment.hostedOn`) is served so by an edge of its own, from its clone in `Secrets.clones` (serve and a machine's serve refuse before opening anything when one is missing or no directory, and nothing else asks for one), opened by `Kit.serve` after the deployment's: a spawned coding child's run in its own copy, what it leaves uncommitted committed to its branch as each of its turns ends, nothing pushed. Only
   `serve` and `catchUp` end what the deployment's identities no longer trust as they start: a
   process running its own chat may be declared with fewer edges, and so trust fewer realms. Every way grit runs launches the same
   workflows, telling the time by the engine's clock, with declared schedules reconciled at
@@ -73,10 +73,10 @@ In dependency order:
   Each deployment runs it under its own program's name, passing only what is its own:
   `Work.Under` (its program, deployment, secrets, environment, redaction and admission) and
   `Work.Here` (its directory and session, and the tools it offers), and any edge it serves
-  beside them. The kit builds the rest: for `--in`, the repository's clone as `Deployment`'s
-  `repositories` declares it, its working copies, and the push to the clone's `remote`, its
-  token read from the environment; one held on another machine, or an engine another process
-  runs, is refused. `Work.Under`'s `admit` says whether any run may go on when another
+  beside them. The kit builds the rest: for `--in`, the repository's clone on this machine
+  (`Secrets.clones`), worked in as `Deployment`'s `repositories` declares, its working copies,
+  and the push to its `remote`, its token read from the environment; one held on another
+  machine, one with no clone here, or an engine another process runs, is refused. `Work.Under`'s `admit` says whether any run may go on when another
   process runs the engine: a turn runs on the engine holding the database, so an attached run
   is offered that engine's deployment's tools, not its own. A run's text is said, and its check
   runs, at an origin in a directory, or as a run of work in that run's working copy, held while

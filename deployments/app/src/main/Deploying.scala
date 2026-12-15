@@ -21,8 +21,9 @@ import grit.kit.deployment.{
   Offered,
   Placer,
   PullRequests,
-  RepositoryClone
+  RepositoryWork
 }
+import grit.kit.environment.MachineClones
 import grit.mcp.github.GitHubRepository
 import grit.models.{JevConfig, OpenRouterConfig, Seed}
 import grit.slack.edge.SlackAccounts
@@ -57,6 +58,38 @@ private[main] object Deploying {
   private[main] def policy(env: Map[String, String]): Either[String, Policy] =
     Seed.catalog.flatMap(seed => OpenRouterConfig.policy(env, seed.policy).left.map(_.message))
 
+  /** How runs work in each repository whose clone `env` declares here ([[MachineClones.read]]):
+    * its commits compiled first with `compile`, its sources read as `sources` names, and its runs
+    * pushed to the GitHub repository [[RepositoriesEnv.remotes]] names for it, with the token
+    * [[RepositoriesEnv.RemoteTokenVar]] holds; none when no clone is declared. Why not: as those
+    * refuse, or a remote that is not `owner/repo`.
+    */
+  private[main] def works(
+      env: Map[String, String],
+      compile: Option[Argv],
+      sources: Option[SourceTools]
+  ): Either[String, Vector[RepositoryWork]] =
+    for {
+      clones <- MachineClones.read(env)
+      repositories = clones.held.map(_.repository)
+      named <- RepositoriesEnv.remotes(env, repositories)
+      made <- repositories.foldLeft[Either[String, Vector[RepositoryWork]]](Right(Vector.empty)) {
+        (kept, repository) =>
+          for {
+            made <- kept
+            pullRequests <- named.get(repository) match {
+              case None => Right(PullRequests.Off)
+              case Some(full) =>
+                GitHubRepository
+                  .declared(full, grit.core.secret.Variable(RepositoriesEnv.RemoteTokenVar))
+                  .map(PullRequests.FromWorkCommand(_))
+                  .left
+                  .map(why => s"${RepositoriesEnv.RemoteRepositoriesVar}: $why")
+            }
+          } yield made :+ RepositoryWork(repository, compile, sources, None, pullRequests)
+      }
+    } yield made
+
   /** The reference deployment as `env` declares it, serving `edges` with the tools `offered`,
     * the conversations `worksIn` links working in their services and `reaches` links reaching
     * theirs, each turn shaped by `recipe`, its days beginning in `zone`.
@@ -74,60 +107,9 @@ private[main] object Deploying {
     * may carry text a site's visitor wrote (a page's path or title, a session's source), and the
     * tool writes each value as a JSON string. With [[ChatEdges.ScoutVar]] set, every conversation in a directory reaches
     * `service:scout` and its results are believed up to member, since scout reports what the
-    * compiler read of that conversation's own checkout. It declares the clones `repositories`.
+    * compiler read of that conversation's own checkout. It declares the work `repositories`.
     * The first variable malformed, or the deployment refused, is the failure.
     */
-  /** The clones `env` declares ([[RepositoriesEnv.declared]]), each a directory on this machine,
-    * its working copies made where [[RepositoriesEnv.copies]] says, its commits compiled first
-    * with `compile` and its sources read as `sources` names, and its runs pushed to the GitHub
-    * repository [[RepositoriesEnv.remotes]] names for it, with the token
-    * [[RepositoriesEnv.RemoteTokenVar]] holds; none when [[RepositoriesEnv.RepositoriesVar]] is
-    * unset. Why not: as those refuse, a clone that is no directory, or a remote that is not
-    * `owner/repo`.
-    */
-  private[main] def clones(
-      env: Map[String, String],
-      compile: Option[Argv],
-      sources: Option[SourceTools]
-  ): Either[String, Vector[RepositoryClone]] =
-    RepositoriesEnv.declared(env).flatMap { declared =>
-      if (declared.isEmpty) Right(Vector.empty)
-      else
-        for {
-          named <- RepositoriesEnv.remotes(env, declared)
-          copies <- RepositoriesEnv.copies(env)
-          made <- declared.foldLeft[Either[String, Vector[RepositoryClone]]](Right(Vector.empty)) {
-            case (kept, (repository, at)) =>
-              for {
-                made <- kept
-                _ <- Either.cond(
-                  java.nio.file.Files.isDirectory(at),
-                  (),
-                  s"${RepositoriesEnv.RepositoriesVar} names $at as a clone, which is no " +
-                    "directory here"
-                )
-                pullRequests <- named.get(repository) match {
-                  case None => Right(PullRequests.Off)
-                  case Some(full) =>
-                    GitHubRepository
-                      .declared(full, grit.core.secret.Variable(RepositoriesEnv.RemoteTokenVar))
-                      .map(PullRequests.FromWorkCommand(_))
-                      .left
-                      .map(why => s"${RepositoriesEnv.RemoteRepositoriesVar}: $why")
-                }
-              } yield made :+ RepositoryClone(
-                repository,
-                at,
-                copies,
-                compile,
-                sources,
-                None,
-                pullRequests
-              )
-          }
-        } yield made
-    }
-
   private[main] def deployment(
       env: Map[String, String],
       offered: Offered,
@@ -137,7 +119,7 @@ private[main] object Deploying {
       slackIn: Option[TeamId] = None,
       reaches: Vector[Reaches] = Vector.empty,
       recipe: TurnRecipe = TurnRecipe.Shipped,
-      repositories: Vector[RepositoryClone] = Vector.empty
+      repositories: Vector[RepositoryWork] = Vector.empty
   ): Either[String, Deployment] = {
     val serving = edges.nonEmpty
     for {
@@ -161,8 +143,8 @@ private[main] object Deploying {
       )
       identities <- Identities.of(trusted, domains).left.map(_.message)
       named <- admins(env)
-      declared <- RepositoriesEnv.declared(env)
-      capped <- caps(env, declared.map(_._1))
+      clones <- MachineClones.read(env)
+      capped <- caps(env, clones.held.map(_.repository))
       drive <- DriveAt
       // Serving Drive, its place is shared, believed at member, and Drive cleared for the top.
       driving = env.contains(DriveKeyVar)

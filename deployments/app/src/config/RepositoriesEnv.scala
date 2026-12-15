@@ -30,7 +30,7 @@ object RepositoriesEnv {
     */
   def remotes(
       env: Map[String, String],
-      declared: Vector[(Repository, Path)]
+      declared: Vector[Repository]
   ): Either[String, Map[Repository, String]] =
     Listed
       .csv(env, RemoteRepositoriesVar)
@@ -38,7 +38,7 @@ object RepositoriesEnv {
         kept.flatMap { named =>
           item.split('=') match {
             case Array(name, full) if name.trim.nonEmpty && full.trim.nonEmpty =>
-              declared.collectFirst { case (r, _) if r.name == name.trim => r } match {
+              declared.find(_.name == name.trim) match {
                 case None =>
                   Left(
                     s"$RemoteRepositoriesVar names ${name.trim}, which $RepositoriesVar does not " +

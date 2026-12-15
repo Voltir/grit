@@ -16,7 +16,7 @@ import grit.core.visibility.Subject
 import grit.dbos.sql.{DbConfig, TestPostgres}
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
 import grit.host.git.{GitFixture, WorkingCopies}
-import grit.kit.deployment.{Deployment, Offered, PullRequests, RepositoryClone}
+import grit.kit.deployment.{Deployment, Offered, PullRequests, RepositoryWork}
 import grit.kit.environment.Secrets
 import grit.kit.rehearse.Rehearsed
 import grit.kit.run.{Kit, Pushing}
@@ -456,13 +456,16 @@ object WorkLiveTests extends TestSuite {
               Vector.empty,
               java.time.ZoneOffset.UTC,
               recipe = TurnRecipe.Tasked,
-              repositories =
-                Vector(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
+              repositories = Vector(RepositoryWork(GitFixture.repository, None))
             )
           )
           val secrets =
             Secrets
-              .of(ServedDeployment.env(config), deployment, Right("test-machine"))
+              .of(
+                ServedDeployment.env(config) ++ ServedRepositoryLiveTests.holding(repo),
+                deployment,
+                Right("test-machine")
+              )
               .fold(r => sys.error(r.message), identity)
           val clock = Clock.system()
           val run = GitFixture.work("w1")
@@ -593,10 +596,8 @@ object WorkLiveTests extends TestSuite {
         java.time.ZoneOffset.UTC,
         recipe = TurnRecipe.Tasked,
         repositories = Vector(
-          RepositoryClone(
+          RepositoryWork(
             GitFixture.repository,
-            repo.source,
-            repo.root,
             None,
             pullRequests = PullRequests.FromWorkCommand(declared)
           )
@@ -605,7 +606,11 @@ object WorkLiveTests extends TestSuite {
     )
     val secrets =
       Secrets
-        .of(ServedDeployment.env(config), deployment, Right("test-machine"))
+        .of(
+          ServedDeployment.env(config) ++ ServedRepositoryLiveTests.holding(repo),
+          deployment,
+          Right("test-machine")
+        )
         .fold(r => sys.error(r.message), identity)
     val pushing = Pushing.of(
       repo.source,

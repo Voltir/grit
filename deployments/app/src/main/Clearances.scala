@@ -119,7 +119,7 @@ private[main] object Clearances {
     * service's results ([[SlackEdge.PostsAt]]) at `Member`, since each is its own edge's account
     * of a post it made; each repository [[GithubMemberReposVar]] names at `Member`; the rest of
     * GitHub at `Untrusted`, since its token may reach repositories anyone may write in; and each
-    * of `repositories`, a repository the operator declared ([[grit.app.config.RepositoriesEnv]]), at `Member`,
+    * of `repositories`, a repository the operator declared a clone of ([[grit.kit.environment.MachineClones.read]]), at `Member`,
     * since its clone is the operator's own: what a run of work reads and says there. Any other
     * service's are `Untrusted`, undeclared, and no other room is capped. Why not, naming the
     * variable, when it names a GitHub repository that is not `{owner}/{name}`.

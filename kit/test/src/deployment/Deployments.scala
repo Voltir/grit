@@ -79,7 +79,7 @@ object Deployments {
       version: DeploymentVersion = DeploymentVersion.First,
       policy: Policy = Policy.one(assigned, assigned, assigned, assigned),
       subagents: grit.core.agent.Subagents = grit.core.agent.Subagents.empty,
-      repositories: Vector[RepositoryClone] = Vector.empty,
+      repositories: Vector[RepositoryWork] = Vector.empty,
       machine: grit.core.host.MachineName = grit.core.host.MachineName.Local,
       holding: Vector[(grit.core.place.Repository, grit.core.host.MachineName)] = Vector.empty,
       runs: Map[grit.core.host.MachineName, Int] = Map.empty
@@ -114,6 +114,15 @@ object Deployments {
       holding = holding,
       runs = runs
     )
+
+  /** How runs work in `r`, with `compile`, `shutdown` and `setUp`, and no sources. */
+  def work(
+      r: grit.core.place.Repository,
+      compile: Option[grit.core.host.Argv] = None,
+      shutdown: Option[grit.core.host.Shutdown] = None,
+      setUp: Option[grit.core.host.SetUp] = None
+  ): RepositoryWork =
+    RepositoryWork(r, compile, None, shutdown, setUp = setUp)
 
   /** [[of]], which the test expects to be accepted. */
   def accepted(edges: Vector[ServedEdge] = Vector.empty, placer: Placer = Placer.Stub): Deployment =

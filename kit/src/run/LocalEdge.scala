@@ -18,8 +18,9 @@ import grit.core.visibility.Clearances
 import grit.edge.desk.{PlaceFragments, Server}
 import grit.host.checkout.{LocalInstructions, LocalProcesses, LocalShell, Redaction}
 import grit.host.git.{Branches, WorkingCopies}
-import grit.kit.deployment.{Deployment, Offered, RepositoryClone}
+import grit.kit.deployment.{Deployment, Offered, RepositoryWork}
 import grit.kit.environment.Secrets
+import grit.kit.environment.{CloneSource, HeldClone}
 import grit.tools.SourceTools
 
 /** The edge a process serves for its own checkout (ADR 0017), and the edges a served deployment
@@ -121,15 +122,23 @@ object LocalEdge {
     finally tools.close()
   }
 
-  /** `clone`'s working copies, git run in the process's own environment, the SSH agent's socket
+  /** `clone`, ready for runs. Why not: an `Existing` clone that is no directory. */
+  private[kit] def ready(clone: HeldClone): Either[String, HeldClone] =
+    clone.source match {
+      case CloneSource.Existing(at) =>
+        Either.cond(Files.isDirectory(at), clone, s"its clone at $at is no directory")
+    }
+
+  /** `clone`'s working copies for `work`'s runs, git run in the process's own environment, the SSH agent's socket
     * included so a fetch reaches an SSH origin ([[LocalShell.Agent]]), with what it shows cleared
     * by `redaction`, their leftovers as `leftovers` says, deleting done branches on their
     * remote with `branches` when given, saying what a sweep removes to `note`, and, when the
-    * clone declares one, its shutdown run in each copy through the environment's own processes
+    * work declares one, its shutdown run in each copy through the environment's own processes
     * rooted where the copies are, and its set-up run in each copy made, the same way.
     */
   def copies(
-      clone: RepositoryClone,
+      clone: HeldClone,
+      work: RepositoryWork,
       redaction: Redaction,
       clock: Clock^,
       branches: Option[Branches^],
@@ -140,21 +149,21 @@ object LocalEdge {
       clone.repository,
       clone.at,
       clone.copies,
-      clone.branchPrefix,
+      work.branchPrefix,
       new LocalProcesses(clone.at, sys.env, redaction, LocalShell.Agent),
       new LocalProcesses(clone.copies, sys.env, redaction),
       clock,
       branches,
       note,
       leftovers,
-      clone.shutdown,
-      clone.setUp
+      work.shutdown,
+      work.setUp
     )
 
-  /** The edge that serves `hosted`'s repository at its place, named [[Deployment.edgeOf]] it:
-    * registered for grit, it offers there the coding tools `hosted.allowlist` permits, run in the
-    * working copy of the run each request is routed to (a spawned child's, by its name) on
-    * the clone's `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
+  /** The edge that serves `hosted`'s repository at its place from `held`, named
+    * [[Deployment.edgeOf]] it: registered for grit, it offers there the coding tools
+    * `hosted.allowlist` permits, run in the working copy of the run each request is routed to (a
+    * spawned child's, by its name) on `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
     * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
     * allowlisted command waiting to be admitted in `admissions`, each
     * shell read of its sources answering after the line naming the clone's `sources` when it
@@ -164,21 +173,22 @@ object LocalEdge {
     * environment file holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to
     * its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its
     * copies' sweeps remove, and any advert that later fails, is logged under `grit.serve`.
-    * Refused at open when the clone is no directory, its served runs' token is refused as
+    * Refused at open when its served runs' token is refused as
     * [[grit.core.secret.Secret.read]] refuses it, or its place cannot be registered or first
     * advertised. Closing it stops its server, its adverts, and every command its tools left
     * running.
     */
   private[run] def served(
       hosted: Deployment.Hosted,
+      held: HeldClone,
       deployment: Deployment,
       secrets: Secrets,
       admissions: Admissions^,
       every: FiniteDuration = AdvertEvery
   ): ServedEdge^{admissions} =
     new ServedEdge {
-      private val cloned = hosted.cloned
-      def name: EdgeName = Deployment.edgeOf(cloned.repository)
+      private val work = hosted.work
+      def name: EdgeName = Deployment.edgeOf(work.repository)
       def needs: Vector[Variable] = Vector.empty
       def asks: ServedEdge.Asks = ServedEdge.Asks.Never
       def open(
@@ -186,87 +196,81 @@ object LocalEdge {
           env: Map[String, String],
           clock: Clock^,
           log: String => Unit
-      ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] =
-        if (!Files.isDirectory(cloned.at))
-          Left(
-            EdgeRefusal.Failed(
-              s"the clone of ${cloned.repository.name} at ${cloned.at} is no directory"
-            )
+      ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
+        val logged = org.slf4j.LoggerFactory.getLogger("grit.serve")
+        val redaction = Redaction.of(env)
+        def pushedBy(
+            pushing: Option[Pushing^],
+            branches: Option[Branches^]
+        ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
+          val tools = new LocalTools(
+            Offered.Allowlisted(hosted.allowlist),
+            redaction,
+            clock,
+            Fresh.random(),
+            Some(
+              copies(
+                held,
+                work,
+                redaction,
+                clock,
+                branches,
+                line => logged.info(line),
+                WorkingCopies.Leftovers.Committed
+              )
+            ),
+            Launch.guarding(deployment, secrets),
+            deployment.visibility.clearances,
+            work.sources,
+            work.compile,
+            admissions,
+            pushing
           )
-        else {
-          val logged = org.slf4j.LoggerFactory.getLogger("grit.serve")
-          val redaction = Redaction.of(env)
-          def pushedBy(
-              pushing: Option[Pushing^],
-              branches: Option[Branches^]
-          ): Either[EdgeRefusal, ServedEdge.Open^{stores, clock, log, caps.any}] = {
-            val tools = new LocalTools(
-              Offered.Allowlisted(hosted.allowlist),
-              redaction,
-              clock,
-              Fresh.random(),
-              Some(
-                copies(
-                  cloned,
-                  redaction,
-                  clock,
-                  branches,
-                  line => logged.info(line),
-                  WorkingCopies.Leftovers.Committed
-                )
-              ),
-              Launch.guarding(deployment, secrets),
-              deployment.visibility.clearances,
-              cloned.sources,
-              cloned.compile,
-              admissions,
-              pushing
-            )
-            val opened = tools.hostedInRepository match {
-              case Left(twice) => Left(EdgeRefusal.Failed(twice.refusing("the coding tools")))
-              case Right(set) =>
-                serve(
-                  stores.desks,
-                  PrincipalId.Grit,
-                  None,
-                  Some((cloned.repository, set)),
-                  new LocalInstructions(),
-                  tools,
-                  every,
-                  log,
-                  line => logged.info(line)
-                )
-            }
-            opened match {
-              case Left(refused) =>
-                tools.close()
-                Left(refused)
-              case Right(serving) =>
-                log(s"${cloned.repository.place.written}: serving its runs in ${cloned.copies}")
-                Right(new ServedEdge.Open {
-                  def deliver(): Either[StoreError, Int] = Right(0)
-                  def close(): Unit = {
-                    serving.close()
-                    tools.close()
-                  }
-                })
-            }
+          val opened = tools.hostedInRepository match {
+            case Left(twice) => Left(EdgeRefusal.Failed(twice.refusing("the coding tools")))
+            case Right(set) =>
+              serve(
+                stores.desks,
+                PrincipalId.Grit,
+                None,
+                Some((work.repository, set)),
+                new LocalInstructions(),
+                tools,
+                every,
+                log,
+                line => logged.info(line)
+              )
           }
-          cloned.pullRequests.forServed match {
-            case None => pushedBy(None, None)
-            case Some(remote) =>
-              Pushing.declared(cloned, remote, env, redaction, clock) match {
-                case Left(why) =>
-                  Left(
-                    EdgeRefusal.Failed(
-                      s"the clone of ${cloned.repository.name}: its served runs push to " +
-                        s"${remote.named}, and $why"
-                    )
-                  )
-                case Right(pushing) => pushedBy(Some(pushing), Some(pushing.branches))
-              }
+          opened match {
+            case Left(refused) =>
+              tools.close()
+              Left(refused)
+            case Right(serving) =>
+              log(s"${work.repository.place.written}: serving its runs in ${held.copies}")
+              Right(new ServedEdge.Open {
+                def deliver(): Either[StoreError, Int] = Right(0)
+                def close(): Unit = {
+                  serving.close()
+                  tools.close()
+                }
+              })
           }
         }
+        work.pullRequests.forServed match {
+          case None => pushedBy(None, None)
+          case Some(remote) =>
+            Pushing.declared(held, work, remote, env, redaction, clock) match {
+              case Left(why) =>
+                Left(
+                  EdgeRefusal.Failed(
+                    s"the clone of ${work.repository.name}: its served runs push to " +
+                      s"${remote.named}, and $why"
+                  )
+                )
+              case Right(pushing) => pushedBy(Some(pushing), Some(pushing.branches))
+            }
+        }
+      }
     }
 
   /** Registers `place` (with the tools it offers) and `repository`'s place (with its) for

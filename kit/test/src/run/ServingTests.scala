@@ -32,8 +32,8 @@ import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot}
 import grit.core.tool.{Outcome, ToolSet}
 import grit.core.visibility.{Cap, Compartments, Integrity, RoomLabels, Visibility}
 import grit.host.git.GitFixture
-import grit.kit.deployment.{Deployment, Deployments, PullRequests, RepositoryClone}
-import grit.kit.environment.Secrets
+import grit.kit.deployment.{Deployment, Deployments, PullRequests, RepositoryWork}
+import grit.kit.environment.{CloneSource, HeldClone, MachineClones, Secrets}
 import grit.tools.Versioning
 
 import utest.*
@@ -144,7 +144,7 @@ object ServingTests extends TestSuite {
       )
       .fold(r => sys.error(r.toString), identity)
     deployment.hosted.toList match {
-      case h :: Nil => LocalEdge.served(h, deployment, secrets, Admissions.unbounded)
+      case h :: Nil => LocalEdge.served(h, held(repo), deployment, secrets, Admissions.unbounded)
       case other => sys.error(s"hosted: $other")
     }
   }
@@ -168,17 +168,58 @@ object ServingTests extends TestSuite {
         )
       )
     )
-    val clone = RepositoryClone(
-      GitFixture.repository,
-      repo.source,
-      repo.root,
-      None,
-      pullRequests = pullRequests
-    )
+    val work = RepositoryWork(GitFixture.repository, None, pullRequests = pullRequests)
     Deployments
-      .of(subagents = subagents, repositories = Vector(clone))
+      .of(subagents = subagents, repositories = Vector(work))
       .fold(r => sys.error(r.message), identity)
   }
+
+  /** [[Kit.serving]] of a deployment hosting `scratch` for a coding type on its one machine, over
+    * `env` and a database never reached, and whether this machine's admissions were opened.
+    */
+  private def servingScratch(env: Map[String, String]): (Either[KitFailure, Unit], Boolean) = {
+    val subagents = SubagentFixtures.ok(
+      Subagents.of(
+        Vector(
+          SubagentFixtures.ok(
+            SubagentFixtures.subagent(
+              SubagentFixtures.coder,
+              SubagentFixtures.coding,
+              Integrity.Member
+            )
+          )
+        )
+      )
+    )
+    val deployment = Deployments
+      .of(
+        subagents = subagents,
+        repositories = Vector(RepositoryWork(SubagentFixtures.scratch, None))
+      )
+      .fold(r => sys.error(r.message), identity)
+    val admissions = java.nio.file.Files.createTempDirectory("serving").resolve("admissions")
+    val all = env ++ Map(
+      "GRIT_DATABASE_URL" -> "jdbc:postgresql://127.0.0.1:1/unreached",
+      "GRIT_ADMISSIONS" -> admissions.toString,
+      "GRIT_COPIES" -> "/copies"
+    )
+    val secrets =
+      Secrets.of(all, deployment, Right("box")).fold(r => sys.error(r.toString), identity)
+    (
+      Kit.serving(
+        deployment,
+        secrets,
+        all,
+        Clock.system(),
+        new java.util.concurrent.CountDownLatch(1)
+      ),
+      java.nio.file.Files.exists(admissions)
+    )
+  }
+
+  /** `repo`'s source checkout as this machine's clone of it, its copies under its root. */
+  private def held(repo: GitFixture.Repo^): HeldClone =
+    HeldClone(GitFixture.repository, CloneSource.Existing(repo.source), repo.root)
 
   /** `edges`' desks, the tools each place was last advertised with kept in `seen`. */
   private final class Advertising(
@@ -340,10 +381,11 @@ object ServingTests extends TestSuite {
             )
           )
         )
-        val clone =
-          grit.kit.deployment.RepositoryClone(GitFixture.repository, repo.source, repo.root, None)
         val deployment = grit.kit.deployment.Deployments
-          .of(subagents = subagents, repositories = Vector(clone))
+          .of(
+            subagents = subagents,
+            repositories = Vector(RepositoryWork(GitFixture.repository, None))
+          )
           .fold(r => sys.error(r.message), identity)
         val hosted = deployment.hosted
         val secrets = grit.kit.environment.Secrets
@@ -361,7 +403,14 @@ object ServingTests extends TestSuite {
             .exists(t => t.getName == name && t.isAlive)
         val edge = hosted.toList match {
           case h :: Nil =>
-            LocalEdge.served(h, deployment, secrets, Admissions.unbounded, every = 10.millis)
+            LocalEdge.served(
+              h,
+              held(repo),
+              deployment,
+              secrets,
+              Admissions.unbounded,
+              every = 10.millis
+            )
           case other => sys.error(s"hosted: $other")
         }
         val before = edge.open(stores, Map.empty, Clock.system(), _ => ()) match {
@@ -399,33 +448,23 @@ object ServingTests extends TestSuite {
           )
         )
       )
-      val clone = grit.kit.deployment.RepositoryClone(
-        scratch,
-        java.nio.file.Path.of("/clones/scratch"),
-        java.nio.file.Path.of("/copies"),
-        None
-      )
       val deployment = grit.kit.deployment.Deployments
         .of(
           subagents = subagents,
-          repositories = Vector(clone),
+          repositories = Vector(RepositoryWork(scratch, None)),
           machine = desktop,
           holding = Vector(scratch -> laptop),
           runs = Map(laptop -> 1)
         )
         .fold(r => sys.error(r.message), identity)
-      val secrets = grit.kit.environment.Secrets
-        .of(
-          Map("GRIT_DATABASE_URL" -> "jdbc:postgresql://localhost:5432/grit_test"),
-          deployment,
-          Right("test-machine")
-        )
-        .fold(r => sys.error(r.toString), identity)
-      val admissions = Admissions.unbounded
+      val here = java.nio.file.Files.createTempDirectory("clone")
+      val clones = MachineClones
+        .of(Vector(HeldClone(scratch, CloneSource.Existing(here), here.resolve("copies"))))
+        .fold(sys.error, identity)
       (
-        Kit.hostedOn(desktop, deployment, secrets, admissions).map(_.name),
-        Kit.hostedOn(laptop, deployment, secrets, admissions).map(_.name)
-      ) ==> (Vector.empty, Vector(grit.kit.deployment.Deployment.edgeOf(scratch)))
+        Kit.cloned(deployment, clones, desktop).map(_.map(_._1.work.repository)),
+        Kit.cloned(deployment, clones, laptop).map(_.map(_._1.work.repository))
+      ) ==> (Right(Vector.empty), Right(Vector(scratch)))
     }
 
     test(
@@ -448,16 +487,10 @@ object ServingTests extends TestSuite {
           )
         )
       )
-      val clone = RepositoryClone(
-        scratch,
-        java.nio.file.Path.of("/clones/scratch"),
-        java.nio.file.Path.of("/copies"),
-        None
-      )
       val deployment = Deployments
         .of(
           subagents = subagents,
-          repositories = Vector(clone),
+          repositories = Vector(RepositoryWork(scratch, None)),
           machine = desktop,
           holding = Vector(scratch -> laptop),
           runs = Map(laptop -> 1)
@@ -480,6 +513,32 @@ object ServingTests extends TestSuite {
         ),
         java.nio.file.Files.exists(admissions)
       ) ==> (Left(KitFailure.NotEngineMachine(laptop, desktop)), false)
+    }
+
+    test("serve hosting a repository its clones lack is refused, naming both") {
+      val (refused, opened) = servingScratch(Map.empty)
+      (refused, refused.left.map(_.message), opened) ==> (
+        Left(KitFailure.Uncloned(SubagentFixtures.scratch, MachineName.Local)),
+        Left(
+          "the deployment hosts scratch on this machine, local, and it holds no clone of it: " +
+            "declare one in GRIT_REPOSITORIES"
+        ),
+        false
+      )
+    }
+
+    test("an Existing clone that is no directory refuses serve, naming it") {
+      val (refused, opened) = servingScratch(Map("GRIT_REPOSITORIES" -> "scratch=/nowhere/scratch"))
+      (refused, refused.left.map(_.message), opened) ==> (
+        Left(
+          KitFailure.CloneUnready(
+            SubagentFixtures.scratch,
+            "its clone at /nowhere/scratch is no directory"
+          )
+        ),
+        Left("scratch: its clone at /nowhere/scratch is no directory"),
+        false
+      )
     }
     test("serve opens a machine listener that LocalListening names") {
       val dir = java.nio.file.Files.createTempDirectory("serving").resolve("admissions")

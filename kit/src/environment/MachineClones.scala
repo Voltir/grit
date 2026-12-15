@@ -16,7 +16,13 @@ enum CloneSource extends caps.Pure {
   * are made under.
   */
 final case class HeldClone(repository: Repository, source: CloneSource, copies: Path)
-    extends caps.Pure
+    extends caps.Pure {
+
+  /** The clone's directory on this machine. */
+  def at: Path = source match {
+    case CloneSource.Existing(at) => at
+  }
+}
 
 /** The clones this machine holds, one to a repository at most. */
 final class MachineClones private (val held: Vector[HeldClone]) extends caps.Pure {

@@ -1,6 +1,5 @@
 package grit.app.main
 
-import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
@@ -23,7 +22,7 @@ import grit.core.visibility.Subject
 import grit.dbos.engine.{Engine, LiveEngine}
 import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
 import grit.host.git.GitFixture
-import grit.kit.deployment.{Deployment, RepositoryClone}
+import grit.kit.deployment.{Deployment, RepositoryWork}
 import grit.kit.environment.Secrets
 import grit.kit.run.{Kit, KitFailure}
 import grit.lifecycle.post.{PostEnv, Posting}
@@ -41,18 +40,18 @@ object MachineServeLiveTests extends TestSuite {
 
   private def nothing(id: WorkflowId)(using @unused d: Durable^): String = WorkflowId.value(id)
 
-  /** Hosting `clone` on [[laptop]], one run at a time there. */
-  private def pinned(clone: RepositoryClone): Deployment =
-    ServedRepositoryLiveTests.deployment(clone, Some(laptop -> 1))
+  /** Hosting `work`'s repository on [[laptop]], one run at a time there. */
+  private def pinned(work: RepositoryWork): Deployment =
+    ServedRepositoryLiveTests.deployment(work, Some(laptop -> 1))
 
-  /** [[Kit.servingMachine]] of `d` for [[laptop]] over `config`'s database, as grit at
-    * [[LiveEngine.Clean]], on a thread of its own until [[stop]].
+  /** [[Kit.servingMachine]] of `d` for [[laptop]] over `config`'s database, holding the clones
+    * `clones` declares, as grit at [[LiveEngine.Clean]], on a thread of its own until [[stop]].
     */
-  private final class Serving(d: Deployment, config: DbConfig) {
+  private final class Serving(d: Deployment, config: DbConfig, clones: Map[String, String]) {
     private val stopped = new CountDownLatch(1)
     private val ended = new AtomicReference[Option[Either[KitFailure, Unit]]](None)
     private val thread = {
-      val env = ServedDeployment.env(config)
+      val env = ServedDeployment.env(config) ++ clones
       val secrets =
         Secrets.of(env, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       new Thread(() =>
@@ -152,7 +151,7 @@ object MachineServeLiveTests extends TestSuite {
     ) {
       GitFixture.inRepository { repo =>
         val config = TestPostgres.freshDatabase("machine_serve_reopens")
-        val d = pinned(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
+        val d = pinned(RepositoryWork(GitFixture.repository, None))
         val engine = LiveEngine.open(
           config,
           d.runsUnder,
@@ -169,7 +168,7 @@ object MachineServeLiveTests extends TestSuite {
             LiveEngine.Unplaced,
             Vector.empty
           )
-          val serving = new Serving(d, config)
+          val serving = new Serving(d, config, ServedRepositoryLiveTests.holding(repo))
           val seen =
             try {
               val first = eventually(60.seconds)(lockHolder(config).nonEmpty)
@@ -200,8 +199,7 @@ object MachineServeLiveTests extends TestSuite {
     test(
       "a machine hosting nothing, and the engine's own though it hosts the repository, are refused before anything runs"
     ) {
-      val clone =
-        RepositoryClone(GitFixture.repository, Path.of("/nowhere/src"), Path.of("/nowhere"), None)
+      val clone = RepositoryWork(GitFixture.repository, None)
       val env = ServedDeployment.env(DbConfig("jdbc:postgresql://127.0.0.1:1/none", "u", "p"))
       val desk = MachineName.of("desk").fold(sys.error, identity)
       val onEngine = ServedRepositoryLiveTests.deployment(clone)

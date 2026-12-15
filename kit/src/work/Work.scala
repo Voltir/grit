@@ -21,7 +21,7 @@ import grit.dbos.sql.DbConfig
 import grit.host.checkout.{LocalProcesses, LocalRuns, LocalShell, Redaction}
 import grit.host.git.{BranchDiff, Branches, WorkingCopies}
 import grit.kit.deployment.{Deployment, Offered}
-import grit.kit.environment.Secrets
+import grit.kit.environment.{MachineClones, Secrets}
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
 import grit.kit.run.{Checks, Kit, Launch, LocalEdge, Pushing}
 import grit.tools.{FailedRuns, SourceTools}
@@ -427,12 +427,13 @@ object Work {
     * `cap` turns. Dry: the first model call the file's text would make is shown ([[shown]]) and
     * nothing is said. Otherwise the text is said and its turns awaited ([[said]]), `asked.check`
     * run after each that answers. The run goes on in `here`'s directory, or with `asked.in` as a
-    * run of work in that repository's clone (from `under.deployment.repositories`), in its own
-    * working copy, held while it runs and removed once its pull request is open or merged. Its
-    * branch is pushed and offered as the clone's pull requests say ([[grit.kit.deployment.PullRequests]]).
+    * run of work in that repository's clone on this machine (`under.secrets.clones`), worked in
+    * as `under.deployment.repositories` declares, in its own working copy, held while it runs
+    * and removed once its pull request is open or merged. Its branch is pushed and offered as the
+    * repository's pull requests say ([[grit.kit.deployment.PullRequests]]).
     * [[Stopped.Refused]]: the file unread or blank ([[text]]); dry while a model key is set
-    * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, or its
-    * remote's token unset or refused; a tool `here` offers that cannot be served; the database
+    * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, with no
+    * clone here or one that is no directory, or its remote's token unset or refused; a tool `here` offers that cannot be served; the database
     * unreachable; `under.admit` refuses, or, for a run `--in`, another process runs the engine (a
     * lock taken here is held until the process ends); the copy cannot be held; or, dry, as
     * [[shown]] refuses. [[Stopped.Failed]]: as [[said]] fails.
@@ -502,7 +503,7 @@ object Work {
   /** `use` given where a run of `text` goes on, as `in` asks, and what that place adds to it: at
     * `here`'s directory in its session, with `here`'s compile and sources and `under.admit`; or as
     * the run `in` names (or [[WorkName.named]] names `text`'s) of its repository's clone, in its
-    * own working copy, pushed as its pull requests say, with the clone's compile and sources,
+    * own working copy, pushed as its pull requests say, with its compile and sources,
     * admitted only as `under.admit` and [[startedHere]] both allow. Why not, before `use` runs:
     * as [[run]] says of the repository.
     */
@@ -536,9 +537,9 @@ object Work {
           case None =>
             val declared = under.deployment.repositories.map(_.repository.name).sorted
             Left(
-              s"$asked: the deployment declares no clone of ${repository.name}, " +
-                (if (declared.isEmpty) "nor of any repository"
-                 else s"only of ${declared.mkString(", ")}")
+              s"$asked: the deployment declares no work in ${repository.name}, " +
+                (if (declared.isEmpty) "nor in any repository"
+                 else s"only in ${declared.mkString(", ")}")
             )
           case Some(_) if machines.of(repository.place) != machines.engine =>
             Left(
@@ -546,27 +547,45 @@ object Work {
                 s"${MachineName.value(machines.of(repository.place))}, and work --in runs only " +
                 s"in a clone on the engine's machine, ${MachineName.value(machines.engine)}"
             )
-          case Some(clone) =>
-            def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
-              val copies: WorkingCopies^ =
-                LocalEdge.copies(clone, under.redaction, clock, branches, print)
-              use(
-                Where.Copy(copies, run.getOrElse(WorkName.named(text)), pushing),
-                Some(copies),
-                pushing,
-                Placed(
-                  clone.compile,
-                  clone.sources,
-                  r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
+          case Some(work) =>
+            under.secrets.clones.of(repository) match {
+              case None =>
+                Left(
+                  s"$asked: this machine holds no clone of ${repository.name}: declare one in " +
+                    MachineClones.RepositoriesVar
                 )
-              )
-            }
-            clone.pullRequests.forWorkCommand match {
-              case None => Right(pushedBy(None, None))
-              case Some(remote) =>
-                Pushing.declared(clone, remote, under.env, under.redaction, clock) match {
-                  case Left(why) => Left(s"$asked: ${remote.named}: $why")
-                  case Right(pushing) => Right(pushedBy(Some(pushing), Some(pushing.branches)))
+              case Some(held) =>
+                LocalEdge.ready(held).left.map(why => s"$asked: $why").flatMap { clone =>
+                  def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
+                    val copies: WorkingCopies^ =
+                      LocalEdge.copies(clone, work, under.redaction, clock, branches, print)
+                    use(
+                      Where.Copy(copies, run.getOrElse(WorkName.named(text)), pushing),
+                      Some(copies),
+                      pushing,
+                      Placed(
+                        work.compile,
+                        work.sources,
+                        r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
+                      )
+                    )
+                  }
+                  work.pullRequests.forWorkCommand match {
+                    case None => Right(pushedBy(None, None))
+                    case Some(remote) =>
+                      Pushing.declared(
+                        clone,
+                        work,
+                        remote,
+                        under.env,
+                        under.redaction,
+                        clock
+                      ) match {
+                        case Left(why) => Left(s"$asked: ${remote.named}: $why")
+                        case Right(pushing) =>
+                          Right(pushedBy(Some(pushing), Some(pushing.branches)))
+                      }
+                  }
                 }
             }
         }

@@ -58,8 +58,7 @@ object RepositoriesEnvTests extends TestSuite {
     test(
       "remote repositories are named for declared repositories, each once; any other is refused"
     ) {
-      val declared =
-        Vector(repository("app") -> Path.of("/src/app"), repository("site") -> Path.of("/src/site"))
+      val declared = Vector(repository("app"), repository("site"))
       def of(value: String) =
         RepositoriesEnv.remotes(Map(RepositoriesEnv.RemoteRepositoriesVar -> value), declared)
       (

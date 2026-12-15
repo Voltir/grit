@@ -96,23 +96,6 @@ object DeploymentTests extends TestSuite {
   private val sandbox = grit.core.either.Got.got(grit.core.host.MachineName.of("sandbox"))
   private val other = SubagentFixtures.ok(grit.core.place.Repository.of("other"))
 
-  private def clone(
-      r: grit.core.place.Repository,
-      at: String = "/clones",
-      compile: Option[grit.core.host.Argv] = None,
-      shutdown: Option[grit.core.host.Shutdown] = None,
-      setUp: Option[grit.core.host.SetUp] = None
-  ): RepositoryClone =
-    RepositoryClone(
-      r,
-      java.nio.file.Path.of(at, r.name),
-      java.nio.file.Path.of("/copies"),
-      compile,
-      None,
-      shutdown,
-      setUp = setUp
-    )
-
   private def of(edges: Vector[grit.core.edge.ServedEdge], tools: Offered = Offered.Read) =
     Deployments.of(edges = edges, tools = tools).map(_ => ())
 
@@ -1151,25 +1134,29 @@ object DeploymentTests extends TestSuite {
       val subagent = ok(SubagentFixtures.subagent(coder, coding, Integrity.Member))
       val subagents = ok(Subagents.of(Vector(subagent)))
       Deployments
-        .of(subagents = subagents, repositories = Vector(clone(SubagentFixtures.scratch)))
+        .of(
+          subagents = subagents,
+          repositories = Vector(Deployments.work(SubagentFixtures.scratch))
+        )
         .map(_.subagents(coder)) ==> Right(Some(subagent))
       Deployments.of().map(_.subagents(coder)) ==> Right(None)
     }
 
-    test("a coding type working in a repository no clone is declared of is refused, naming both") {
+    test("a coding type working in a repository not declared is refused, naming both") {
       import SubagentFixtures.{coder, coding, ok, scratch}
       val subagents =
         ok(Subagents.of(Vector(ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)))))
-      val refused = Deployments.of(subagents = subagents, repositories = Vector(clone(other)))
+      val refused =
+        Deployments.of(subagents = subagents, repositories = Vector(Deployments.work(other)))
       (refused.map(_ => ()), refused.left.map(_.message)) ==> (
-        Left(DeploymentRefusal.CloneUndeclared(coder, scratch)),
-        Left("the coding subagent coder works in scratch, and no clone of it is declared")
+        Left(DeploymentRefusal.RepositoryUndeclared(coder, scratch)),
+        Left("the coding subagent coder works in scratch, which is not declared")
       )
     }
 
     test("a repository declared twice is refused") {
       Deployments
-        .of(repositories = Vector(clone(other), clone(other, "/elsewhere")))
+        .of(repositories = Vector(Deployments.work(other), Deployments.work(other)))
         .map(_ => ()) ==> Left(DeploymentRefusal.RepositoryRepeated(other))
     }
 
@@ -1195,7 +1182,7 @@ object DeploymentTests extends TestSuite {
         )
       )
       Deployments
-        .of(subagents = subagents, repositories = Vector(clone(scratch)))
+        .of(subagents = subagents, repositories = Vector(Deployments.work(scratch)))
         .map(_ => ()) ==> Left(DeploymentRefusal.AllowlistsDiffer(scratch, Vector(coder, reviewer)))
     }
 
@@ -1211,14 +1198,17 @@ object DeploymentTests extends TestSuite {
       val refused =
         Deployments.of(
           subagents = subagents,
-          repositories = Vector(clone(scratch, compile = Some(build)))
+          repositories = Vector(Deployments.work(scratch, compile = Some(build)))
         )
       (
         refused.map(_ => ()),
         refused.left.map(_.message),
         Deployments
-          .of(subagents = subagents, repositories = Vector(clone(scratch, compile = Some(status))))
-          .map(_.hosted.map(_.cloned.compile))
+          .of(
+            subagents = subagents,
+            repositories = Vector(Deployments.work(scratch, compile = Some(status)))
+          )
+          .map(_.hosted.map(_.work.compile))
       ) ==> (
         Left(DeploymentRefusal.CompileUnlisted(scratch, build)),
         Left(
@@ -1248,7 +1238,7 @@ object DeploymentTests extends TestSuite {
             )
           )
         ),
-        repositories = Vector(clone(scratch, compile = Some(build)))
+        repositories = Vector(Deployments.work(scratch, compile = Some(build)))
       )
       (refused.map(_ => ()), refused.left.map(_.message)) ==> (
         Left(DeploymentRefusal.CompileOutside(scratch, build)),
@@ -1286,7 +1276,7 @@ object DeploymentTests extends TestSuite {
       val unlisted = hosted(SubagentFixtures.coding.allowlist)
       val refused = Deployments.of(
         subagents = unlisted,
-        repositories = Vector(clone(scratch, shutdown = Some(shutdown)))
+        repositories = Vector(Deployments.work(scratch, shutdown = Some(shutdown)))
       )
       (
         refused.map(_ => ()),
@@ -1294,9 +1284,9 @@ object DeploymentTests extends TestSuite {
         Deployments
           .of(
             subagents = hosted(clears),
-            repositories = Vector(clone(scratch, shutdown = Some(shutdown)))
+            repositories = Vector(Deployments.work(scratch, shutdown = Some(shutdown)))
           )
-          .map(_.hosted.map(_.cloned.shutdown))
+          .map(_.hosted.map(_.work.shutdown))
       ) ==> (
         Left(DeploymentRefusal.ShutdownUncleared(scratch, status)),
         Left(
@@ -1330,7 +1320,7 @@ object DeploymentTests extends TestSuite {
           )
         )
       val setUp = ok(grit.core.host.SetUp.of(install, 5.minutes))
-      val declaring = Vector(clone(scratch, setUp = Some(setUp)))
+      val declaring = Vector(Deployments.work(scratch, setUp = Some(setUp)))
       val refused = Deployments.of(
         subagents = hosted(SubagentFixtures.coding.allowlist),
         repositories = declaring
@@ -1343,7 +1333,7 @@ object DeploymentTests extends TestSuite {
         unhosted.left.map(_.message),
         Deployments
           .of(subagents = hosted(clears), repositories = declaring)
-          .map(_.hosted.map(_.cloned.setUp))
+          .map(_.hosted.map(_.work.setUp))
       ) ==> (
         Left(DeploymentRefusal.SetUpUncleared(scratch, install)),
         Left(
@@ -1373,16 +1363,19 @@ object DeploymentTests extends TestSuite {
       val subagents =
         ok(Subagents.of(Vector(ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)))))
       Deployments
-        .of(subagents = subagents, repositories = Vector(clone(other), clone(scratch)))
-        .map(_.hosted.map(h => (h.cloned, h.allowlist))) ==>
-        Right(Vector((clone(scratch), coding.allowlist)))
+        .of(
+          subagents = subagents,
+          repositories = Vector(Deployments.work(other), Deployments.work(scratch))
+        )
+        .map(_.hosted.map(h => (h.work, h.allowlist))) ==>
+        Right(Vector((Deployments.work(scratch), coding.allowlist)))
     }
 
     test("a repository held on two machines is refused, naming both") {
       import SubagentFixtures.scratch
       Deployments
         .of(
-          repositories = Vector(clone(scratch)),
+          repositories = Vector(Deployments.work(scratch)),
           holding = Vector(scratch -> laptop, scratch -> sandbox),
           runs = Map(laptop -> 1, sandbox -> 1)
         )
@@ -1396,7 +1389,7 @@ object DeploymentTests extends TestSuite {
     test("a machine other than the engine's holding a repository with no run limit is refused") {
       import SubagentFixtures.scratch
       Deployments
-        .of(repositories = Vector(clone(scratch)), holding = Vector(scratch -> laptop))
+        .of(repositories = Vector(Deployments.work(scratch)), holding = Vector(scratch -> laptop))
         .map(_ => ()) ==> Left(
         DeploymentRefusal.MachinesMisdeclared(
           "the machine laptop holds a repository and has no run limit"
@@ -1422,17 +1415,17 @@ object DeploymentTests extends TestSuite {
       )
     }
 
-    test("a repository held on a machine with no clone of it declared is refused, naming both") {
+    test("a machine holding a repository with no work declared is refused") {
       import SubagentFixtures.scratch
-      Deployments
-        .of(holding = Vector(scratch -> laptop), runs = Map(laptop -> 1))
-        .map(_ => ()) ==> Left(DeploymentRefusal.HoldingUncloned(scratch, laptop))
-    }
-
-    test("a refusal of a held repository with no clone says which machine holds which") {
-      import SubagentFixtures.scratch
-      DeploymentRefusal.HoldingUncloned(scratch, laptop).message ==>
-        "the machine laptop is declared to hold scratch, and no clone of it is declared"
+      val refused = Deployments.of(
+        repositories = Vector(Deployments.work(other)),
+        holding = Vector(scratch -> laptop),
+        runs = Map(laptop -> 1)
+      )
+      (refused.map(_ => ()), refused.left.map(_.message)) ==> (
+        Left(DeploymentRefusal.HoldingUndeclared(scratch, laptop)),
+        Left("the machine laptop is declared to hold scratch, which is not declared")
+      )
     }
 
     test("each hosted repository is on the machine it is held on, the engine's when none") {
@@ -1450,13 +1443,13 @@ object DeploymentTests extends TestSuite {
       Deployments
         .of(
           subagents = subagents,
-          repositories = Vector(clone(other), clone(scratch)),
+          repositories = Vector(Deployments.work(other), Deployments.work(scratch)),
           machine = desktop,
           holding = Vector(scratch -> laptop),
           runs = Map(laptop -> 2)
         )
         .map(d =>
-          Vector(desktop, laptop, sandbox).map(m => d.hostedOn(m).map(_.cloned.repository))
+          Vector(desktop, laptop, sandbox).map(m => d.hostedOn(m).map(_.work.repository))
         ) ==> Right(Vector(Vector(other), Vector(scratch), Vector.empty))
     }
   }

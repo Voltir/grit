@@ -200,9 +200,10 @@ import Backfills.*
   *     ([[grit.core.store.Origin.Work]]): `--run <name>` names the run, else
   *     [[grit.core.place.WorkName.named]] of the text, so the same text said again resumes it.
   *     The repository is one `GRIT_REPOSITORIES` declares (`name=path`, its clone on this
-  *     machine), the deployment's clone of it ([[Deploying.clones]]), and the run works in its
-  *     own working copy of the clone under `GRIT_COPIES`, on the branch `grit/<run>` (its clone's
-  *     [[grit.kit.deployment.RepositoryClone.branchPrefix]], `grit` by default), held while
+  *     machine, [[grit.kit.environment.MachineClones.read]]), worked in as [[Deploying.works]]
+  *     says, and the run works in its own working copy of the clone under `GRIT_COPIES`, on the
+  *     branch `grit/<run>` (its [[grit.kit.deployment.RepositoryWork.branchPrefix]], `grit` by
+  *     default), held while
   *     it runs, compiled and read as a run here is; its check runs there. Its tools default to
   *     `allowlist`, not `read`: the run is there to change its copy and commit, and nobody can
   *     approve a call. It runs only on an engine this process starts, whose deployment believes
@@ -309,12 +310,12 @@ object Main {
     val slackIn =
       if (slack) Some(exitOnLeft(SlackEdge.installedIn(env).left.map(_.message))) else None
     val (worksIn, reaches) = links(githubEdge, beside)
-    // The clones `grit work --in` runs in, each compiled and read as a run here is; nothing else
-    // this deployment runs works in a clone, so nothing else reads them.
+    // The repositories `grit work --in` runs in, each compiled and read as a run here is; nothing
+    // else this deployment runs works in a clone, so nothing else reads them.
     val repositories =
       if (working.exists(_.in.nonEmpty))
         exitOnLeft(
-          Deploying.clones(env, compile, ChatEdges.sources(scoutServer))
+          Deploying.works(env, compile, ChatEdges.sources(scoutServer))
         )
       else Vector.empty
     val deployment =

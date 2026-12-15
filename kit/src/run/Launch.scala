@@ -910,7 +910,7 @@ private[grit] object Launch {
     Spawnable.of(
       d.subagents,
       (repository, allowlist) => Coding.allowlistedHosted(allowlist) ++ offering(d, repository),
-      if (hosts) d.hosted.map(_.cloned.repository).toSet else Set.empty
+      if (hosts) d.hosted.map(_.work.repository).toSet else Set.empty
     )
 
   /** `offer_pull_request` as the engine describes it for the runs `d` serves in `repository`,
@@ -919,8 +919,8 @@ private[grit] object Launch {
     */
   private def offering(d: Deployment, repository: Repository): Vector[Tool.Offered] =
     d.hosted
-      .find(_.cloned.repository == repository)
-      .flatMap(_.cloned.pullRequests.forServed)
+      .find(_.work.repository == repository)
+      .flatMap(_.work.pullRequests.forServed)
       .flatMap(remote => Versioning.hosted(remote.place, remote.named).toOption)
       .toVector
 

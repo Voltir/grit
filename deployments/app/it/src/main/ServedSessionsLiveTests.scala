@@ -91,6 +91,7 @@ object ServedSessionsLiveTests extends TestSuite {
         Kit.opened(
           engine,
           d,
+          Vector.empty,
           secrets,
           env,
           Clock.system(),

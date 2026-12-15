@@ -45,7 +45,7 @@ import grit.kit.deployment.{
   Offered,
   Placer,
   PullRequests,
-  RepositoryClone
+  RepositoryWork
 }
 import grit.kit.environment.Secrets
 import grit.kit.run.Kit
@@ -88,11 +88,11 @@ object ServedRepositoryLiveTests extends TestSuite {
 
   private val coder: AgentType = ok(AgentType.of("coder"))
 
-  /** Hosting `clone` on the engine's machine, or on the one `machines` names, its one subagent a
-    * coder working there.
+  /** Hosting `work`'s repository on the engine's machine, or on the one `machines` names, its one
+    * subagent a coder working there.
     */
   private[main] def deployment(
-      clone: RepositoryClone,
+      work: RepositoryWork,
       machines: Option[(MachineName, Int)] = None,
       visibility: Visibility = Visibility.Shipped,
       permitted: Allowlist = allowlist
@@ -102,7 +102,7 @@ object ServedRepositoryLiveTests extends TestSuite {
         coder,
         ok(Persona.of("Coder")),
         Ladder.one(assigned),
-        Subagent.Tools.Coding(Vector.empty, clone.repository, permitted),
+        Subagent.Tools.Coding(Vector.empty, work.repository, permitted),
         ok(SpendCap.of(BigDecimal("0.05"))),
         Integrity.WritesOut
       )
@@ -121,8 +121,8 @@ object ServedRepositoryLiveTests extends TestSuite {
         persona = grit.core.persona.Persona.Grit,
         formats = PagedText.formats,
         subagents = ok(Subagents.of(Vector(coding))),
-        repositories = Vector(clone),
-        holding = machines.toVector.map((m, _) => clone.repository -> m),
+        repositories = Vector(work),
+        holding = machines.toVector.map((m, _) => work.repository -> m),
         runs = machines.toMap,
         visibility = visibility
       )
@@ -142,13 +142,22 @@ object ServedRepositoryLiveTests extends TestSuite {
 
   private val Trial = ok(Compartment.of("trial"))
 
-  /** `repo`'s clone, every run of it pushing to `remote`, each copy made holding one commit past
+  /** The environment of a machine holding `repo`'s source checkout as its clone, its copies under
+    * `repo`'s root.
+    */
+  private[main] def holding(repo: GitFixture.Repo^): Map[String, String] =
+    Map(
+      "GRIT_REPOSITORIES" -> s"${GitFixture.repository.name}=${repo.source}",
+      "GRIT_COPIES" -> repo.root.toString
+    )
+
+  /** Work in `repo`, every run of it pushing to `remote`, each copy made holding one commit past
     * origin's default branch, as a run that committed its change leaves it.
     */
   private def pushingClone(
       repo: GitFixture.Repo^,
       remote: GitFixture.FakeRemoteRepository
-  ): RepositoryClone = {
+  ): RepositoryWork = {
     // A copy is a worktree of the clone, so it commits under the clone's own identity.
     val _ = GitFixture.git(repo, repo.source, "config", "user.name", "t")
     val _ = GitFixture.git(repo, repo.source, "config", "user.email", "t@example.com")
@@ -161,10 +170,8 @@ object ServedRepositoryLiveTests extends TestSuite {
     ) {
       def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
     }
-    RepositoryClone(
+    RepositoryWork(
       GitFixture.repository,
-      repo.source,
-      repo.root,
       None,
       pullRequests = PullRequests.FromEveryRun(declared),
       setUp =
@@ -183,7 +190,8 @@ object ServedRepositoryLiveTests extends TestSuite {
       .filter(_.nonEmpty)
       .toVector
 
-  /** A task's turn in `d`, served over a fresh database named `name` with `env` beside its own,
+  /** A task's turn in `d`, served over a fresh database named `name` with `env` beside its own
+    * (its clones among it),
     * delegating `task` to the coder; `after` once that turn ended, before the deployment closes.
     */
   private def delegated[A](name: String, d: Deployment, env: Map[String, String], task: String)(
@@ -199,6 +207,8 @@ object ServedRepositoryLiveTests extends TestSuite {
       )
       val secrets =
         Secrets.of(all, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
+      val hosted =
+        Kit.cloned(d, secrets.clones, d.machines.engine).fold(f => sys.error(f.message), identity)
       val delegate = ujson.Obj("agent" -> "coder", "task" -> task)
       val turn = (for {
         turn <- engine.inbox.ingest(
@@ -214,6 +224,7 @@ object ServedRepositoryLiveTests extends TestSuite {
       Kit.opened(
         engine,
         d,
+        hosted,
         secrets,
         all,
         Clock.system(),
@@ -299,14 +310,15 @@ object ServedRepositoryLiveTests extends TestSuite {
           visibility = capped,
           permitted = allowing(Vector(Committing))
         )
-        delegated("served_push", d, Map(TokenVar -> GitFixture.token), offering) { config =>
-          val opened = remote.opens.asScala.toVector.map(_._1).filter(_ != "grit/done")
-          (
-            opened.size,
-            opened.forall(_.startsWith("grit/s")),
-            onOrigin(repo) == opened,
-            offerBelieved(config)
-          ) ==> (1, true, true, Vector(Integrity.Level.Member.ordinal))
+        delegated("served_push", d, holding(repo) + (TokenVar -> GitFixture.token), offering) {
+          config =>
+            val opened = remote.opens.asScala.toVector.map(_._1).filter(_ != "grit/done")
+            (
+              opened.size,
+              opened.forall(_.startsWith("grit/s")),
+              onOrigin(repo) == opened,
+              offerBelieved(config)
+            ) ==> (1, true, true, Vector(Integrity.Level.Member.ordinal))
         }
       }
     }
@@ -345,7 +357,7 @@ object ServedRepositoryLiveTests extends TestSuite {
             visibility = visibility,
             permitted = allowing(Vector(Committing))
           )
-          delegated(name, d, Map(TokenVar -> GitFixture.token), offering) { _ =>
+          delegated(name, d, holding(repo) + (TokenVar -> GitFixture.token), offering) { _ =>
             (
               made(repo.root.resolve(GitFixture.repository.name)).size,
               remote.opens.size,
@@ -363,10 +375,10 @@ object ServedRepositoryLiveTests extends TestSuite {
       "a served deployment's coding child, delegated to from a task's turn, writes in a working copy of its own on its own branch"
     ) {
       GitFixture.inRepository { repo =>
-        val d = deployment(RepositoryClone(GitFixture.repository, repo.source, repo.root, None))
+        val d = deployment(RepositoryWork(GitFixture.repository, None))
         val write = ujson.Obj("path" -> "hello.txt", "content" -> "hello\n")
         val task = s"Write the greeting.\n${StubProvider.calling("write")}${write.render()}\n"
-        delegated("served_repository", d, Map.empty, task) { _ =>
+        delegated("served_repository", d, holding(repo), task) { _ =>
           val copies = made(repo.root.resolve(GitFixture.repository.name))
           val seen = copies.map { copy =>
             val name = copy.getFileName.toString
