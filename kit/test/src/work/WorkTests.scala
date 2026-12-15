@@ -648,7 +648,7 @@ object WorkTests extends TestSuite {
         )
       (placed(Map.empty), placed(holding(Path.of("/nowhere/grit")))) ==> (
         Left(
-          "acme work --in grit: this machine holds no clone of grit: declare one in GRIT_REPOSITORIES"
+          "acme work --in grit: this machine holds no clone of grit: declare one in GRIT_REPOSITORIES or GRIT_OWNED"
         ),
         Left("acme work --in grit: its clone at /nowhere/grit is no directory")
       )

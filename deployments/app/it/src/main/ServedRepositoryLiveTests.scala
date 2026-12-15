@@ -37,6 +37,7 @@ import grit.core.visibility.{
 }
 import grit.dbos.engine.LiveEngine
 import grit.dbos.sql.{DbConfig, LiveDb, TestPostgres}
+import grit.host.checkout.Redaction
 import grit.host.git.GitFixture
 import grit.kit.deployment.{
   Assembly,
@@ -208,7 +209,9 @@ object ServedRepositoryLiveTests extends TestSuite {
       val secrets =
         Secrets.of(all, d, Right("test-machine")).fold(r => sys.error(r.message), identity)
       val hosted =
-        Kit.cloned(d, secrets.clones, d.machines.engine).fold(f => sys.error(f.message), identity)
+        Kit
+          .cloned(d, secrets.clones, d.machines.engine, Redaction.of(Map.empty))
+          .fold(f => sys.error(f.message), identity)
       val delegate = ujson.Obj("agent" -> "coder", "task" -> task)
       val turn = (for {
         turn <- engine.inbox.ingest(

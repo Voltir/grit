@@ -50,6 +50,7 @@ import grit.dbos.engine.{
   Unopened
 }
 import grit.dbos.sql.DbConfig
+import grit.host.checkout.Redaction
 import grit.host.machine.LocalMachine
 import grit.job.clock.ClockEdge
 import grit.kit.deployment.Deployment
@@ -93,7 +94,7 @@ enum KitFailure {
   /** The deployment hosts `repository` on this machine, and its clones hold none of it. */
   case Uncloned(repository: Repository, machine: MachineName)
 
-  /** An `Existing` clone is no directory: `why`. */
+  /** A clone is not ready for runs ([[LocalEdge.ready]]): `why`. */
   case CloneUnready(repository: Repository, why: String)
 
   /** A machine's executor would not open ([[Kit.serveMachine]]). */
@@ -116,7 +117,8 @@ enum KitFailure {
         s"${MachineName.value(engine)}: serve there, or run grit machine here"
     case Uncloned(repository, machine) =>
       s"the deployment hosts ${repository.name} on this machine, ${MachineName.value(machine)}, " +
-        s"and it holds no clone of it: declare one in ${MachineClones.RepositoriesVar}"
+        s"and it holds no clone of it: declare one in ${MachineClones.RepositoriesVar} or " +
+        MachineClones.OwnedVar
     case CloneUnready(repository, why) => s"${repository.name}: $why"
     case Refused(why) => why.message
     case Capacities(why) => s"this machine's admissions could not be opened: $why"
@@ -256,7 +258,7 @@ object Kit {
     if (deployment.machines.all.size > 1 && secrets.machine != engine)
       Left(KitFailure.NotEngineMachine(secrets.machine, engine))
     else
-      cloned(deployment, secrets.clones, engine).flatMap(hosted =>
+      cloned(deployment, secrets.clones, engine, Redaction.of(env)).flatMap(hosted =>
         Launch.serving(secrets, engine, env, clock, log) { admissions =>
           reopened(
             stopped,
@@ -312,7 +314,7 @@ object Kit {
     val turns = org.slf4j.LoggerFactory.getLogger(TurnLog)
     val named = MachineName.value(machine)
     hosting(deployment, machine)
-      .flatMap(_ => cloned(deployment, secrets.clones, machine))
+      .flatMap(_ => cloned(deployment, secrets.clones, machine, Redaction.of(env)))
       .flatMap(hosted =>
         Launch.serving(secrets, machine, env, clock, log) { admissions =>
           reopened(
@@ -656,13 +658,15 @@ object Kit {
     hosted.map((h, c) => LocalEdge.served(h, c, deployment, secrets, admissions))
 
   /** Each repository `deployment` hosts on `machine` ([[Deployment.hostedOn]]), with its clone
-    * among `clones`. Why not: the first of them `clones` lack ([[KitFailure.Uncloned]]), or
-    * whose clone is not ready ([[KitFailure.CloneUnready]]).
+    * among `clones`, made ready ([[LocalEdge.ready]]) with what git shows cleared by
+    * `redaction`. Why not: the first of them `clones` lack ([[KitFailure.Uncloned]]), or whose
+    * clone is not ready ([[KitFailure.CloneUnready]]).
     */
   private[grit] def cloned(
       deployment: Deployment,
       clones: MachineClones,
-      machine: MachineName
+      machine: MachineName,
+      redaction: Redaction
   ): Either[KitFailure, Vector[(Deployment.Hosted, HeldClone)]] =
     deployment
       .hostedOn(machine)
@@ -674,7 +678,7 @@ object Kit {
               case None => Left(KitFailure.Uncloned(repository, machine))
               case Some(clone) =>
                 LocalEdge
-                  .ready(clone)
+                  .ready(clone, redaction)
                   .map(c => made :+ (h, c))
                   .left
                   .map(KitFailure.CloneUnready(repository, _))

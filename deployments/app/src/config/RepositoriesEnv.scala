@@ -7,7 +7,7 @@ import grit.kit.environment.MachineClones
 object RepositoriesEnv {
 
   /** The variable declaring where declared repositories' runs are pushed and offered:
-    * `name=owner/repo` each, comma-separated, `name` one [[MachineClones.RepositoriesVar]] declares and
+    * `name=owner/repo` each, comma-separated, `name` one [[MachineClones.read]] declares a clone of and
     * `owner/repo` a GitHub repository. A repository it does not name offers nothing.
     */
   val RemoteRepositoriesVar = "GRIT_REMOTE_REPOSITORIES"
@@ -33,8 +33,8 @@ object RepositoriesEnv {
               declared.find(_.name == name.trim) match {
                 case None =>
                   Left(
-                    s"$RemoteRepositoriesVar names ${name.trim}, which ${MachineClones.RepositoriesVar} does not " +
-                      "declare"
+                    s"$RemoteRepositoriesVar names ${name.trim}, which neither " +
+                      s"${MachineClones.RepositoriesVar} nor ${MachineClones.OwnedVar} declares"
                   )
                 case Some(r) if named.contains(r) =>
                   Left(s"$RemoteRepositoriesVar names ${r.name} twice")

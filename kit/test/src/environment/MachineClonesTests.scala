@@ -3,6 +3,7 @@ package grit.kit.environment
 import java.nio.file.Path
 
 import grit.core.place.Repository
+import grit.host.git.{OriginUrl, SshKey}
 
 import utest.*
 
@@ -75,6 +76,56 @@ object MachineClonesTests extends TestSuite {
         Right(Path.of("/h/.local/share/grit/copies")),
         Left("working copies need a directory: set GRIT_COPIES, XDG_DATA_HOME or HOME"),
         Left("working copies need a directory: set GRIT_COPIES, XDG_DATA_HOME or HOME")
+      )
+    }
+
+    test(
+      "GRIT_OWNED's origins are Owned clones under GRIT_CLONES, else grit/clones in XDG data, " +
+        "each with GRIT_SSH_KEY"
+    ) {
+      val origin = OriginUrl.of("git@github.com:acme/grit.git").fold(sys.error, identity)
+      val key = SshKey.of(Path.of("/k/deploy")).fold(sys.error, identity)
+      (
+        MachineClones
+          .read(
+            Map(
+              "GRIT_OWNED" -> "grit=git@github.com:acme/grit.git",
+              "GRIT_SSH_KEY" -> "/k/deploy",
+              "GRIT_CLONES" -> "/clones",
+              "HOME" -> "/h"
+            )
+          )
+          .map(_.held.map(c => (c.source, c.at))),
+        MachineClones
+          .read(Map("GRIT_OWNED" -> "grit=git@github.com:acme/grit.git", "HOME" -> "/h"))
+          .map(_.held.map(_.source)),
+        MachineClones.read(Map("GRIT_OWNED" -> "grit=https://u:p@x/y", "HOME" -> "/h")).isLeft,
+        MachineClones
+          .read(Map("GRIT_SSH_KEY" -> "/k/my key", "HOME" -> "/h"))
+          .left
+          .map(_.take(13)),
+        MachineClones.read(
+          Map(
+            "GRIT_REPOSITORIES" -> "grit=/src/grit",
+            "GRIT_OWNED" -> "grit=/srv/grit.git",
+            "HOME" -> "/h"
+          )
+        )
+      ) ==> (
+        Right(
+          Vector(
+            (
+              CloneSource.Owned(origin, Path.of("/clones"), Some(key)),
+              Path.of("/clones/grit")
+            )
+          )
+        ),
+        Right(
+          Vector(CloneSource.Owned(origin, Path.of("/h/.local/share/grit/clones"), None))
+        ),
+        true,
+        Left("GRIT_SSH_KEY:"),
+        Left("GRIT_REPOSITORIES, GRIT_OWNED: grit is held twice")
       )
     }
   }

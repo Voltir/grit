@@ -22,6 +22,11 @@ object MachineClonesCaptureTests extends TestSuite {
       |  val _ = pure(held.source)
       |  val _ = pure(machine)
       |}
+      |def g(owned: CloneSource.Owned): Unit = {
+      |  val _ = pure(owned)
+      |  val _ = pure(owned.origin)
+      |  val _ = owned.key.map(pure)
+      |}
       |""".stripMargin
 
   private val processes =
@@ -30,7 +35,9 @@ object MachineClonesCaptureTests extends TestSuite {
   private lazy val compiled = Probes.batch(prelude, List(clones, processes))
 
   val tests = Tests {
-    test("1. control: a held clone, its source and a machine's clones are pure") {
+    test(
+      "1. control: a held clone, its source, an owned one's origin and key, and a machine's clones are pure"
+    ) {
       compiled.errors(clones) ==> Nil
     }
     test("2. processes are rejected where a pure value is demanded") {

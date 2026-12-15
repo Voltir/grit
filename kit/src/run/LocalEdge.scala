@@ -8,7 +8,7 @@ import grit.assembly.estimate.CharEstimate
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Desks, EdgeRefusal, EdgeStores, ServedEdge, Variable}
-import grit.core.host.{Admissions, Argv, Instructions}
+import grit.core.host.{Admissions, Argv, Instructions, Processes}
 import grit.core.id.{EdgeName, PrincipalId}
 import grit.core.place.{Directory, Place, Repository}
 import grit.core.prompt.Fragment
@@ -17,7 +17,7 @@ import grit.core.tool.{SetRefusal, ToolSet}
 import grit.core.visibility.Clearances
 import grit.edge.desk.{PlaceFragments, Server}
 import grit.host.checkout.{LocalInstructions, LocalProcesses, LocalShell, Redaction}
-import grit.host.git.{Branches, WorkingCopies}
+import grit.host.git.{Branches, OwnedClones, WorkingCopies}
 import grit.kit.deployment.{Deployment, Offered, RepositoryWork}
 import grit.kit.environment.Secrets
 import grit.kit.environment.{CloneSource, HeldClone}
@@ -122,16 +122,43 @@ object LocalEdge {
     finally tools.close()
   }
 
-  /** `clone`, ready for runs. Why not: an `Existing` clone that is no directory. */
-  private[kit] def ready(clone: HeldClone): Either[String, HeldClone] =
+  /** `clone`, ready for runs: an `Owned` one cloned when absent ([[OwnedClones.ready]]), git
+    * run in the process's own environment, what it shows cleared by `redaction`. Why not: an
+    * `Existing` clone that is no directory, or an `Owned` one [[OwnedClones.ready]] refuses.
+    */
+  private[kit] def ready(clone: HeldClone, redaction: Redaction): Either[String, HeldClone] =
     clone.source match {
       case CloneSource.Existing(at) =>
         Either.cond(Files.isDirectory(at), clone, s"its clone at $at is no directory")
+      case CloneSource.Owned(origin, under, key) =>
+        OwnedClones
+          .ready(
+            OwnedClones.processes(under, sys.env, redaction, key),
+            clone.repository,
+            origin,
+            under
+          )
+          .map(_ => clone)
+          .left
+          .map(_.message)
     }
 
-  /** `clone`'s working copies for `work`'s runs, git run in the process's own environment, the SSH agent's socket
-    * included so a fetch reaches an SSH origin ([[LocalShell.Agent]]), with what it shows cleared
-    * by `redaction`, their leftovers as `leftovers` says, deleting done branches on their
+  /** Git's processes in `clone`, run in the process's own environment: an `Existing` clone's
+    * seeing the SSH agent's socket so a fetch reaches an SSH origin ([[LocalShell.Agent]]); an
+    * `Owned` one's offering its key alone ([[OwnedClones.processes]]).
+    */
+  private def inClone(clone: HeldClone, redaction: Redaction): Processes^ =
+    clone.source match {
+      case CloneSource.Existing(_) =>
+        new LocalProcesses(clone.at, sys.env, redaction, LocalShell.Agent)
+      case CloneSource.Owned(_, _, key) =>
+        OwnedClones.processes(clone.at, sys.env, redaction, key)
+    }
+
+  /** `clone`'s working copies for `work`'s runs, git run in the process's own environment, an
+    * `Existing` clone's seeing the SSH agent's socket ([[LocalShell.Agent]]) and an `Owned` one's
+    * offering its key alone ([[OwnedClones.processes]]), with what it shows cleared by
+    * `redaction`, their leftovers as `leftovers` says, deleting done branches on their
     * remote with `branches` when given, saying what a sweep removes to `note`, and, when the
     * work declares one, its shutdown run in each copy through the environment's own processes
     * rooted where the copies are, and its set-up run in each copy made, the same way.
@@ -150,7 +177,7 @@ object LocalEdge {
       clone.at,
       clone.copies,
       work.branchPrefix,
-      new LocalProcesses(clone.at, sys.env, redaction, LocalShell.Agent),
+      inClone(clone, redaction),
       new LocalProcesses(clone.copies, sys.env, redaction),
       clock,
       branches,

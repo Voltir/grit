@@ -85,7 +85,9 @@ object WorksTests extends TestSuite {
           None
         )
       (of("web=acme/web"), of("app=acme")) ==> (
-        Left("GRIT_REMOTE_REPOSITORIES names web, which GRIT_REPOSITORIES does not declare"),
+        Left(
+          "GRIT_REMOTE_REPOSITORIES names web, which neither GRIT_REPOSITORIES nor GRIT_OWNED declares"
+        ),
         Left("GRIT_REMOTE_REPOSITORIES: a repository is {owner}/{name}, not 'acme'")
       )
     }

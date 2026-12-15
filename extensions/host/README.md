@@ -41,7 +41,8 @@ Its packages, in order, none importing another but `git`, `machine` and `blobs`,
   holding changes never committed is removed only once unused for `Unpublished`. Its sweep deletes the branches of runs done
   with, on their remote repository first, by lease. `Branches` — a clone's run branches
   (`LocalBranch`), pushed and offered from the clone alone. `LocalStashes` — a checkout's git
-  stash, read for the machine guard. `LocalUncommitted` — the files a commit in a checkout
+  stash, read for the machine guard. `OwnedClones` — a clone grit makes from its `OriginUrl`
+  when absent, its git offering only its `SshKey` over ssh, never the agent. `LocalUncommitted` — the files a commit in a checkout
   would leave out, read before a coding turn's `git commit`.
 - **`machine`**: `LocalMachine` — the name this host gives itself, read once per process
   (the kit's `Secrets` turns it into the machine's name), and this process's `ProcessIdentity`. `LocalAdmissions` — memory

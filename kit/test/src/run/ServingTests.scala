@@ -31,6 +31,7 @@ import grit.core.spend.Budget
 import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot}
 import grit.core.tool.{Outcome, ToolSet}
 import grit.core.visibility.{Cap, Compartments, Integrity, RoomLabels, Visibility}
+import grit.host.checkout.Redaction
 import grit.host.git.GitFixture
 import grit.kit.deployment.{Deployment, Deployments, PullRequests, RepositoryWork}
 import grit.kit.environment.{CloneSource, HeldClone, MachineClones, Secrets}
@@ -461,8 +462,12 @@ object ServingTests extends TestSuite {
         .of(Vector(HeldClone(scratch, CloneSource.Existing(here), here.resolve("copies"))))
         .fold(sys.error, identity)
       (
-        Kit.cloned(deployment, clones, desktop).map(_.map(_._1.work.repository)),
-        Kit.cloned(deployment, clones, laptop).map(_.map(_._1.work.repository))
+        Kit
+          .cloned(deployment, clones, desktop, Redaction.of(Map.empty))
+          .map(_.map(_._1.work.repository)),
+        Kit
+          .cloned(deployment, clones, laptop, Redaction.of(Map.empty))
+          .map(_.map(_._1.work.repository))
       ) ==> (Right(Vector.empty), Right(Vector(scratch)))
     }
 
@@ -520,10 +525,31 @@ object ServingTests extends TestSuite {
         Left(KitFailure.Uncloned(SubagentFixtures.scratch, MachineName.Local)),
         Left(
           "the deployment hosts scratch on this machine, local, and it holds no clone of it: " +
-            "declare one in GRIT_REPOSITORIES"
+            "declare one in GRIT_REPOSITORIES or GRIT_OWNED"
         ),
         false
       )
+    }
+
+    test("an owned clone that cannot be made refuses serve, naming it") {
+      val clones = java.nio.file.Files.createTempDirectory("serving-clones")
+      val (refused, opened) = servingScratch(
+        Map("GRIT_OWNED" -> "scratch=/nowhere/origin.git", "GRIT_CLONES" -> clones.toString)
+      )
+      (
+        refused.left.map {
+          case KitFailure.CloneUnready(repository, why) =>
+            (
+              repository,
+              why.startsWith(
+                s"`git clone --quiet -- /nowhere/origin.git ${clones.resolve("scratch")}` exited"
+              ),
+              why.endsWith("The origin must fetch with the key named, or with none.")
+            )
+          case other => other
+        },
+        opened
+      ) ==> (Left((SubagentFixtures.scratch, true, true)), false)
     }
 
     test("an Existing clone that is no directory refuses serve, naming it") {

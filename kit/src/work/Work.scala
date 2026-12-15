@@ -552,10 +552,11 @@ object Work {
               case None =>
                 Left(
                   s"$asked: this machine holds no clone of ${repository.name}: declare one in " +
-                    MachineClones.RepositoriesVar
+                    s"${MachineClones.RepositoriesVar} or ${MachineClones.OwnedVar}"
                 )
               case Some(held) =>
-                LocalEdge.ready(held).left.map(why => s"$asked: $why").flatMap { clone =>
+                val readied = LocalEdge.ready(held, under.redaction)
+                readied.left.map(why => s"$asked: $why").flatMap { clone =>
                   def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
                     val copies: WorkingCopies^ =
                       LocalEdge.copies(clone, work, under.redaction, clock, branches, print)

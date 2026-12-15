@@ -25,7 +25,9 @@ object RepositoriesEnvTests extends TestSuite {
       ) ==> (
         Right(Map.empty),
         Right(Map(repository("app") -> "acme/app", repository("site") -> "acme/site")),
-        Left("GRIT_REMOTE_REPOSITORIES names web, which GRIT_REPOSITORIES does not declare"),
+        Left(
+          "GRIT_REMOTE_REPOSITORIES names web, which neither GRIT_REPOSITORIES nor GRIT_OWNED declares"
+        ),
         Left("GRIT_REMOTE_REPOSITORIES names app twice"),
         Left("GRIT_REMOTE_REPOSITORIES: 'app' is not name=owner/repo")
       )
