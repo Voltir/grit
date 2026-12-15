@@ -22,6 +22,10 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
   @caps.unsafe.untrackedCaptures
   private var now: FiniteDuration = Duration.Zero
 
+  // When `release` ended the hold queued commands wait behind, as `kept`.
+  @caps.unsafe.untrackedCaptures
+  private var released: Option[FiniteDuration] = None
+
   // How many it has started, as `kept`: each id is made from the next.
   @caps.unsafe.untrackedCaptures
   private var started = 0
@@ -118,11 +122,22 @@ final class ScriptedRuns(scripts: Map[Argv, ScriptedRuns.Script]) extends Runs {
       run.script.lasts.fold(killed)(l => (begun + l).min(killed))
     }
 
-  /** When `run` is admitted and starts; `None` when never within [[Admissions.Within]]. */
+  /** When `run` is admitted and starts: at once, or for a queued one `after` it was started or
+    * once [[release]] ends the hold before it, the sooner; `None` when never within
+    * [[Admissions.Within]].
+    */
   private def begins(run: Run): Option[FiniteDuration] =
-    run.script.queued.fold(Some(run.from))(r =>
-      r.after.filter(_ < Admissions.Within).map(run.from + _)
-    )
+    run.script.queued.fold(Some(run.from)) { r =>
+      val freed = released.filter(at => run.stopped.forall(at < _)).map(_.max(run.from))
+      (r.after.map(run.from + _) ++ freed).minOption.filter(_ < run.from + Admissions.Within)
+    }
+
+  /** Ends the hold every queued command waits behind: one waiting is admitted now, and one
+    * started after, at once.
+    */
+  def release(): Unit = synchronized {
+    if (released.isEmpty) released = Some(now)
+  }
 
   /** Whether `run` started before it was stopped, or by now. */
   private def started(run: Run): Boolean =

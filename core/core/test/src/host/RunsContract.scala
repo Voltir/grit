@@ -32,6 +32,33 @@ abstract class RunsContract extends TestSuite {
   /** A program this machine does not have. */
   protected def missing: Argv
 
+  /** Runs where [[waiting]] waits to be admitted behind one hold of its request, the only one
+    * held, and how that hold ends.
+    */
+  protected trait Queue {
+
+    /** The runs under test. */
+    val runs: Runs^
+
+    /** Writes `second` and exits 0 once admitted. */
+    def waiting: Argv
+
+    /** What `waiting` asks to be admitted for, and what the hold before it holds. */
+    def request: ResourceRequest
+
+    /** How long `runs` wait to admit a command before it is `Unadmitted`. */
+    def bound: FiniteDuration
+
+    /** Ends the hold `waiting` waits behind. */
+    def release(): Unit
+  }
+
+  /** `body` over a [[Queue]], every run killed after. */
+  protected def queued[A](body: Queue^ => A): A
+
+  /** A wait a command admitted at once starts and ends within. */
+  private val admitting = 10.seconds
+
   /** A wait a quick command ends within. */
   private val ample = 5.seconds
 
@@ -229,6 +256,54 @@ abstract class RunsContract extends TestSuite {
         }
         val ids = (1 to Runs.Most).flatMap(_ => runs.start(slow, 10.seconds, brief).toOption)
         (failed, ids.size) ==> (true, Runs.Most)
+      }
+    }
+
+    test("past what is free it is queued with an id, and starts when the hold before it ends") {
+      queued { q =>
+        val waiting = q.runs.start(q.waiting, admitting, Duration.Zero)
+        q.release()
+        val after = waiting
+          .flatMap(w => q.runs.tail(w.id, admitting))
+          .map(_.status match {
+            case RunStatus.Ended(exit, out) => (exit, text(out))
+            case other => other
+          })
+        (
+          waiting.map(_.status match {
+            case RunStatus.Queued(r, _, totals) => (r, totals.all)
+            case other => other
+          }),
+          after
+        ) ==> (Right((q.request, q.request.amount)), Right((0, "second")))
+      }
+    }
+
+    test("one not admitted within its bound is Unadmitted ResourceLimit at tail, then Gone") {
+      queued { q =>
+        val id = q.runs.start(q.waiting, admitting, Duration.Zero).map(_.id)
+        val past = id.flatMap(q.runs.tail(_, q.bound + admitting)).left.map {
+          case HostError.Unadmitted(NotAdmitted.ResourceLimit(r, _, _)) => r
+          case other => other
+        }
+        val again =
+          id.flatMap(i => q.runs.tail(i, Duration.Zero).left.map(_ == HostError.Gone(i)))
+        (past.map(_ => ()), again.map(_ => ())) ==> (Left(q.request), Left(true))
+      }
+    }
+
+    test("one stopped while it waits is Stopped after no time, having written nothing, and stays") {
+      queued { q =>
+        def stood(got: Either[HostError, (argv: Argv, status: RunStatus)]) =
+          got.map(_.status match {
+            case RunStatus.Stopped(after, out) => (after, text(out))
+            case other => other
+          })
+        val id = q.runs.start(q.waiting, admitting, Duration.Zero).map(_.id)
+        val stopped = stood(id.flatMap(q.runs.stop))
+        q.release()
+        val after = stood(id.flatMap(q.runs.tail(_, brief)))
+        (stopped, after) ==> (Right((Duration.Zero, "")), Right((Duration.Zero, "")))
       }
     }
   }

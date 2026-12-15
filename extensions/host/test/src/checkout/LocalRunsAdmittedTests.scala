@@ -24,11 +24,11 @@ object LocalRunsAdmittedTests extends TestSuite {
   private val build = right(CapacityName.of("build"))
 
   /** A machine of 4Gi and 4 cores, `build` capped at 1Gi and 1. */
-  private val allocatable =
+  private[checkout] val allocatable =
     right(Allocatable.of(right(Amount.of("4Gi", "4")), Map(build -> right(Amount.of("1Gi", "1")))))
 
   /** 1Gi and 500m of `build`: one at a time. */
-  private val request = ResourceRequest(build, right(Amount.of("1Gi", "500m")))
+  private[checkout] val request = ResourceRequest(build, right(Amount.of("1Gi", "500m")))
 
   private val here = Place.of(right(Directory.of("/checkout")))
 
@@ -39,7 +39,11 @@ object LocalRunsAdmittedTests extends TestSuite {
     * `build`'s cap), and `printenv` none, admitted to
     * `admissions`, waiting at most `within`.
     */
-  private def over(root: Path, admissions: Admissions^, within: FiniteDuration): LocalRuns^ = {
+  private[checkout] def over(
+      root: Path,
+      admissions: Admissions^,
+      within: FiniteDuration
+  ): LocalRuns^ = {
     Files.createDirectories(root.resolve(".grit"))
     Files.writeString(root.resolve(".grit/requests"), "build 1Gi 500m sh\nbuild 8Gi 8 bash\n")
     new LocalRuns(
@@ -56,7 +60,7 @@ object LocalRunsAdmittedTests extends TestSuite {
   }
 
   /** `request` held by the test itself. */
-  private def holding(admissions: Admissions^): Admission^ =
+  private[checkout] def holding(admissions: Admissions^): Admission^ =
     admissions.admit(request, CapacityHolder.of("the test", here), 1.second) match {
       case Right(hold) => hold
       case Left(why) => throw new java.lang.AssertionError(why.message)
@@ -86,25 +90,6 @@ object LocalRunsAdmittedTests extends TestSuite {
       }
     }
 
-    test("past what is free it is queued with an id, and starts when the hold before it ends") {
-      inCheckout { root =>
-        val admissions = new InMemoryAdmissions(allocatable)
-        val runs = over(root, admissions, 5.seconds)
-        try {
-          val hold = holding(admissions)
-          val waiting = runs.start(sh("echo second"), 10.seconds, Duration.Zero)
-          hold.close()
-          val after = waiting.flatMap(w => runs.tail(w.id, 10.seconds)).map(t => text(t.status))
-          (
-            waiting.map(_.status match {
-              case RunStatus.Queued(r, _, totals) => (r, totals.all)
-              case other => other
-            }),
-            after
-          ) ==> (Right((request, request.amount)), Right("0 second\n"))
-        } finally runs.close()
-      }
-    }
     test("the hold ends when it ends, is stopped, or the runs close") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)
@@ -126,23 +111,6 @@ object LocalRunsAdmittedTests extends TestSuite {
           Right((1, Vector())),
           Right((1, Vector()))
         )
-      }
-    }
-    test("past within, tail is Unadmitted ResourceLimit and it is forgotten") {
-      inCheckout { root =>
-        val admissions = new InMemoryAdmissions(allocatable)
-        val runs = over(root, admissions, 300.millis)
-        try {
-          val hold = holding(admissions)
-          val id = runs.start(sh("echo never"), 10.seconds, Duration.Zero).map(_.id)
-          val past = id.flatMap(runs.tail(_, 10.seconds)).left.map {
-            case HostError.Unadmitted(NotAdmitted.ResourceLimit(r, _, _)) => r
-            case other => other
-          }
-          val again = id.flatMap(i => runs.tail(i, Duration.Zero).left.map(_ == HostError.Gone(i)))
-          hold.close()
-          (past.map(_ => ()), again.map(_ => ())) ==> (Left(request), Left(true))
-        } finally runs.close()
       }
     }
     test("over its cap: run cut to it, GRIT_ADMITTED_CPUS the cut's") {

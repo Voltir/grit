@@ -2,10 +2,34 @@ package grit.host.checkout
 
 import java.nio.file.Files
 
-import grit.core.host.{Argv, RelPath, Runs, RunsContract}
+import scala.concurrent.duration.*
+
+import grit.core.host.{Argv, InMemoryAdmissions, RelPath, ResourceRequest, Runs, RunsContract}
 
 /** The runs contract, kept by [[LocalRuns]] over real programs in a temporary checkout. */
 object LocalRunsTests extends RunsContract {
+
+  /** Over [[InMemoryAdmissions]], `sh` asking `LocalRunsAdmittedTests.request`, held by the test
+    * until released; admission waited for at most 2 s.
+    */
+  protected def queued[A](body: Queue^ => A): A =
+    LocalRunsFilesTests.inCheckout { root =>
+      val admissions = new InMemoryAdmissions(LocalRunsAdmittedTests.allocatable)
+      val local = LocalRunsAdmittedTests.over(root, admissions, 2.seconds)
+      val hold = LocalRunsAdmittedTests.holding(admissions)
+      try
+        body(new Queue {
+          val runs: Runs^ = local
+          def waiting: Argv = LocalRunsFilesTests.sh("echo second")
+          def request: ResourceRequest = LocalRunsAdmittedTests.request
+          def bound: FiniteDuration = 2.seconds
+          def release(): Unit = hold.close()
+        })
+      finally {
+        hold.close()
+        local.close()
+      }
+    }
 
   protected def reading[A](body: (Runs^, RelPath => Option[String]) => A): A =
     LocalRunsFilesTests.inCheckout { root =>
