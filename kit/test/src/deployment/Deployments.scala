@@ -115,14 +115,17 @@ object Deployments {
       runs = runs
     )
 
-  /** How runs work in `r`, with `compile`, `shutdown` and `setUp`, and no sources. */
+  /** How runs work in `r`, with `compile`, `shutdown`, `setUp` and `pullRequests`, and no
+    * sources.
+    */
   def work(
       r: grit.core.place.Repository,
       compile: Option[grit.core.host.Argv] = None,
       shutdown: Option[grit.core.host.Shutdown] = None,
-      setUp: Option[grit.core.host.SetUp] = None
+      setUp: Option[grit.core.host.SetUp] = None,
+      pullRequests: PullRequests = PullRequests.Off
   ): RepositoryWork =
-    RepositoryWork(r, compile, None, shutdown, setUp = setUp)
+    RepositoryWork(r, compile, None, shutdown, pullRequests, setUp)
 
   /** [[of]], which the test expects to be accepted. */
   def accepted(edges: Vector[ServedEdge] = Vector.empty, placer: Placer = Placer.Stub): Deployment =

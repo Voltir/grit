@@ -576,7 +576,7 @@ object WorkTests extends TestSuite {
     test(
       "work --in a repository the deployment declares no work in is refused, naming those it declares, and nothing is said"
     ) {
-      inRun(Vector(work(GitFixture.repository, None))) { (run, printed) =>
+      inRun(Vector(Deployments.work(GitFixture.repository))) { (run, printed) =>
         val other = Repository.of("other").fold(sys.error, identity)
         (run(Some(Work.InRepository(other, None))), printed()) ==> (
           Left(
@@ -593,7 +593,7 @@ object WorkTests extends TestSuite {
     test("work --in a repository held on a machine other than the engine's is refused") {
       val box = MachineName.of("box").fold(sys.error, identity)
       inRun(
-        Vector(work(GitFixture.repository, None)),
+        Vector(Deployments.work(GitFixture.repository)),
         holding = Vector(GitFixture.repository -> box),
         runs = Map(box -> 1)
       ) { (run, printed) =>
@@ -633,7 +633,7 @@ object WorkTests extends TestSuite {
 
     test("work --in a clone whose remote's token is unset is refused, naming the remote") {
       placing(
-        declaring(Some(declaring("/nowhere/origin.git"))),
+        declaring(PullRequests.FromWorkCommand(declaring("/nowhere/origin.git"))),
         holding(Files.createTempDirectory("work-clone")),
         Some(Work.InRepository(GitFixture.repository, None))
       )((_, _) => ()) ==> Left(
@@ -645,9 +645,11 @@ object WorkTests extends TestSuite {
       "work --in a repository this machine holds no clone of, or one that is no directory, is refused"
     ) {
       def placed(env: Map[String, String]) =
-        placing(declaring(None), env, Some(Work.InRepository(GitFixture.repository, None)))(
-          (_, _) => ()
-        )
+        placing(
+          declaring(PullRequests.Off),
+          env,
+          Some(Work.InRepository(GitFixture.repository, None))
+        )((_, _) => ())
       (placed(Map.empty), placed(holding(Path.of("/nowhere/grit")))) ==> (
         Left(
           "acme work --in grit: this machine holds no clone of grit: declare one in GRIT_REPOSITORIES or GRIT_OWNED"
@@ -659,7 +661,7 @@ object WorkTests extends TestSuite {
     test(
       "a run --in is admitted only on an engine this process runs, a run in the directory as the deployment admits it"
     ) {
-      val deployment = declaring(None)
+      val deployment = declaring(PullRequests.Off)
       val clone = holding(Files.createTempDirectory("work-clone"))
       def admitted(in: Option[Work.InRepository], runner: Console.Runner) =
         placing(deployment, clone, in)((_, at) => at.admit(runner))
@@ -686,9 +688,11 @@ object WorkTests extends TestSuite {
     ) {
       GitFixture.inRepository { repo =>
         val origin = repo.origin.toString
-        def stood(remote: Option[RemoteRepository.Declared]) = {
+        def stood(pullRequests: PullRequests) = {
           val deployment = Deployments
-            .of(repositories = Vector(work(GitFixture.repository, remote)))
+            .of(repositories =
+              Vector(Deployments.work(GitFixture.repository, pullRequests = pullRequests))
+            )
             .fold(r => sys.error(r.message), identity)
           Work
             .placed(
@@ -706,7 +710,7 @@ object WorkTests extends TestSuite {
             }
             .flatten
         }
-        (stood(Some(declaring(origin))), stood(None)) ==> (
+        (stood(PullRequests.FromWorkCommand(declaring(origin))), stood(PullRequests.Off)) ==> (
           Right(Some(Right(Branch.Stands.Unpushed))),
           Right(None)
         )
@@ -719,7 +723,11 @@ object WorkTests extends TestSuite {
       GitFixture.inRepository { repo =>
         val agent = BranchPrefix.of("agent").fold(sys.error, identity)
         val declared =
-          work(GitFixture.repository, Some(declaring(repo.origin.toString)))
+          Deployments
+            .work(
+              GitFixture.repository,
+              pullRequests = PullRequests.FromWorkCommand(declaring(repo.origin.toString))
+            )
             .copy(branchPrefix = agent)
         val deployment =
           Deployments.of(repositories = Vector(declared)).fold(r => sys.error(r.message), identity)
@@ -762,9 +770,11 @@ object WorkTests extends TestSuite {
     finally removed(dir)
   }
 
-  private def declaring(remote: Option[RemoteRepository.Declared]): Deployment =
+  private def declaring(pullRequests: PullRequests): Deployment =
     Deployments
-      .of(repositories = Vector(work(GitFixture.repository, remote)))
+      .of(repositories =
+        Vector(Deployments.work(GitFixture.repository, pullRequests = pullRequests))
+      )
       .fold(r => sys.error(r.message), identity)
 
   private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
@@ -772,16 +782,6 @@ object WorkTests extends TestSuite {
   /** A remote repository of `pushedTo`, each one opened new and holding no pull request. */
   private def declaring(pushedTo: String): RemoteRepository.Declared =
     GitFixture.declared(new GitFixture.FakeRemoteRepository(pushedTo))
-
-  private def work(
-      repository: Repository,
-      remote: Option[RemoteRepository.Declared]
-  ): RepositoryWork =
-    RepositoryWork(
-      repository,
-      None,
-      pullRequests = remote.fold(PullRequests.Off)(PullRequests.FromWorkCommand(_))
-    )
 
   /** The environment of a machine holding grit's clone at `at`, its copies beside it. */
   private def holding(at: Path): Map[String, String] =
