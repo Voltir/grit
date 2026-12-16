@@ -55,4 +55,8 @@ object SubagentFixtures {
       requires: Integrity
   ): Either[String, Subagent] =
     Subagent.of(agent, persona, ladder, tools, spendCap, requires)
+
+  /** One type declared: a [[coder]] offered `tools`, requiring `requires`. */
+  def coders(requires: Integrity, tools: Subagent.Tools = coding): Subagents =
+    ok(subagent(coder, tools, requires).flatMap(s => Subagents.of(Vector(s))))
 }

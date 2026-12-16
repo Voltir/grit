@@ -3,7 +3,7 @@ package grit.core.inbox
 import java.time.{Instant, ZoneOffset}
 
 import grit.core.act.Delegation
-import grit.core.agent.{SubagentFixtures, Subagents, WorkBrief}
+import grit.core.agent.{SubagentFixtures, WorkBrief}
 import grit.core.approval.Approval
 import grit.core.id.{
   AgentType,
@@ -1754,19 +1754,7 @@ abstract class InboxContract extends TestSuite {
       withInbox(Uncapped) { (_, store) =>
         val ana = TestAccounts.account("task:ana-started-again")
         val name = WorkName.of("w-started-again").fold(sys.error, identity)
-        val types = SubagentFixtures.ok(
-          Subagents.of(
-            Vector(
-              SubagentFixtures.ok(
-                SubagentFixtures.subagent(
-                  SubagentFixtures.coder,
-                  SubagentFixtures.coding,
-                  Integrity.WritesOut
-                )
-              )
-            )
-          )
-        )
+        val types = SubagentFixtures.coders(Integrity.WritesOut)
         def start(brief: String) =
           SpawnInbox
             .runOf(

@@ -326,14 +326,14 @@ object SpawningTests extends TestSuite {
     test(
       "a spawn whose parent's conversation is a direct message's is refused Direct at its narrowing, a coding child's repository hosted or not, making nothing"
     ) {
-      import grit.core.agent.SubagentFixtures.{coder, coding, scratch}
+      import grit.core.agent.SubagentFixtures.{coder, coders, scratch}
       val account = TestAccounts.sourced("slack:T1/U-ana")
       val dm = Origin.Direct(account, "t1")
       val plain = new World()
       val service = plain.parentAt(dm, account)
       val asked = request(service)
       val hosted = new World(
-        subagents = ok(Subagents.of(Vector(ok(subagent(coder, coding, Integrity.WritesOut))))),
+        subagents = coders(Integrity.WritesOut),
         hosts = Set(scratch)
       )
       val coded = request(hosted.parentAt(dm, account), agent = coder)

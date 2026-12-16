@@ -997,19 +997,7 @@ object RunFixtures {
   /** The types a world's jobs start runs of work of: `SubagentFixtures.coder`, a coding type in
     * `SubagentFixtures.scratch`, which its edges serve.
     */
-  val Coders: Subagents = SubagentFixtures.ok(
-    Subagents.of(
-      Vector(
-        SubagentFixtures.ok(
-          SubagentFixtures.subagent(
-            SubagentFixtures.coder,
-            SubagentFixtures.coding,
-            Integrity.WritesOut
-          )
-        )
-      )
-    )
-  )
+  val Coders: Subagents = SubagentFixtures.coders(Integrity.WritesOut)
 
   /** What a move came to, as a job's reply says it: an ask's text, a call's result, or the
     * error.

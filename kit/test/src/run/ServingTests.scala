@@ -3,7 +3,7 @@ package grit.kit.run
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import grit.core.admin.InMemoryAdministration
-import grit.core.agent.{SubagentFixtures, Subagents}
+import grit.core.agent.SubagentFixtures
 import grit.core.clock.{Clock, SetClock}
 import grit.core.document.InMemoryDocuments
 import grit.core.edge.InMemoryJoins
@@ -160,15 +160,7 @@ object ServingTests extends TestSuite {
     */
   private def served(pullRequests: PullRequests): Deployment = {
     val coding = SubagentFixtures.coding.copy(repository = GitFixture.repository)
-    val subagents = SubagentFixtures.ok(
-      Subagents.of(
-        Vector(
-          SubagentFixtures.ok(
-            SubagentFixtures.subagent(SubagentFixtures.coder, coding, Integrity.Member)
-          )
-        )
-      )
-    )
+    val subagents = SubagentFixtures.coders(Integrity.Member, coding)
     val work = RepositoryWork(GitFixture.repository, None, pullRequests = pullRequests)
     Deployments
       .of(subagents = subagents, repositories = Vector(work))
@@ -179,19 +171,7 @@ object ServingTests extends TestSuite {
     * `env` and a database never reached, and whether this machine's admissions were opened.
     */
   private def servingScratch(env: Map[String, String]): (Either[KitFailure, Unit], Boolean) = {
-    val subagents = SubagentFixtures.ok(
-      Subagents.of(
-        Vector(
-          SubagentFixtures.ok(
-            SubagentFixtures.subagent(
-              SubagentFixtures.coder,
-              SubagentFixtures.coding,
-              Integrity.Member
-            )
-          )
-        )
-      )
-    )
+    val subagents = SubagentFixtures.coders(Integrity.Member)
     val deployment = Deployments
       .of(
         subagents = subagents,
@@ -365,23 +345,10 @@ object ServingTests extends TestSuite {
       built.asScala.toVector ==> Vector("a", "b")
     }
     test("a served repository's edge, once closed, stops reading its adverts again") {
-      import grit.core.agent.{SubagentFixtures, Subagents}
       import grit.host.git.GitFixture
       GitFixture.inRepository { repo =>
         val coding = SubagentFixtures.coding.copy(repository = GitFixture.repository)
-        val subagents = SubagentFixtures.ok(
-          Subagents.of(
-            Vector(
-              SubagentFixtures.ok(
-                SubagentFixtures.subagent(
-                  SubagentFixtures.coder,
-                  coding,
-                  grit.core.visibility.Integrity.Member
-                )
-              )
-            )
-          )
-        )
+        val subagents = SubagentFixtures.coders(grit.core.visibility.Integrity.Member, coding)
         val deployment = grit.kit.deployment.Deployments
           .of(
             subagents = subagents,
@@ -430,25 +397,12 @@ object ServingTests extends TestSuite {
     test(
       "a repository held on another machine is served by that machine's edge, not the engine's"
     ) {
-      import grit.core.agent.{SubagentFixtures, Subagents}
       import grit.core.either.Got.got
       import grit.core.host.MachineName
       val desktop = got(MachineName.of("desktop"))
       val laptop = got(MachineName.of("laptop"))
       val scratch = SubagentFixtures.scratch
-      val subagents = SubagentFixtures.ok(
-        Subagents.of(
-          Vector(
-            SubagentFixtures.ok(
-              SubagentFixtures.subagent(
-                SubagentFixtures.coder,
-                SubagentFixtures.coding,
-                grit.core.visibility.Integrity.Member
-              )
-            )
-          )
-        )
-      )
+      val subagents = SubagentFixtures.coders(grit.core.visibility.Integrity.Member)
       val deployment = grit.kit.deployment.Deployments
         .of(
           subagents = subagents,
@@ -479,19 +433,7 @@ object ServingTests extends TestSuite {
       val desktop = got(MachineName.of("desktop"))
       val laptop = got(MachineName.of("laptop"))
       val scratch = SubagentFixtures.scratch
-      val subagents = SubagentFixtures.ok(
-        Subagents.of(
-          Vector(
-            SubagentFixtures.ok(
-              SubagentFixtures.subagent(
-                SubagentFixtures.coder,
-                SubagentFixtures.coding,
-                Integrity.Member
-              )
-            )
-          )
-        )
-      )
+      val subagents = SubagentFixtures.coders(Integrity.Member)
       val deployment = Deployments
         .of(
           subagents = subagents,

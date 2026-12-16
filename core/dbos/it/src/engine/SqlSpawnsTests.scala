@@ -8,7 +8,7 @@ import scala.concurrent.duration.*
 import scala.util.Using
 
 import grit.core.act.Delegated
-import grit.core.agent.SubagentFixtures.{coder, coding, ok, subagent}
+import grit.core.agent.SubagentFixtures.{coder, coding, ok}
 import grit.core.agent.{BranchState, Subagents, WorkBrief}
 import grit.core.durable.Durable
 import grit.core.edge.{BranchRequest, EdgeSpawns, EdgeWatch, OutcomeJson, Permit, ToolRequest}
@@ -37,11 +37,8 @@ object SqlSpawnsTests extends TestSuite {
 
   /** One coding type, `coder`, working in `repository`. */
   private def coders(repository: Repository): Subagents =
-    ok(
-      Subagents.of(
-        Vector(ok(subagent(coder, coding.copy(repository = repository), Integrity.WritesOut)))
-      )
-    )
+    grit.core.agent.SubagentFixtures
+      .coders(Integrity.WritesOut, coding.copy(repository = repository))
 
   /** The word of how each run ended, by its turn, as [[ending]] saw it. */
   private val endedAs = new java.util.concurrent.ConcurrentHashMap[TurnRef, String]()

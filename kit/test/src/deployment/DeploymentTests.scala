@@ -1145,7 +1145,7 @@ object DeploymentTests extends TestSuite {
     test("a coding type working in a repository not declared is refused, naming both") {
       import SubagentFixtures.{coder, coding, ok, scratch}
       val subagents =
-        ok(Subagents.of(Vector(ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)))))
+        SubagentFixtures.coders(Integrity.Member)
       val refused =
         Deployments.of(subagents = subagents, repositories = Vector(Deployments.work(other)))
       (refused.map(_ => ()), refused.left.map(_.message)) ==> (
@@ -1190,9 +1190,9 @@ object DeploymentTests extends TestSuite {
       "a hosted repository whose compile its allowlist does not permit is refused, naming both; " +
         "one it permits is hosted with it"
     ) {
-      import SubagentFixtures.{coder, coding, ok, scratch}
+      import SubagentFixtures.{ok, scratch}
       val subagents =
-        ok(Subagents.of(Vector(ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)))))
+        SubagentFixtures.coders(Integrity.Member)
       val build = ok(grit.core.host.Argv.of("./mill", "__.compile"))
       val status = ok(grit.core.host.Argv.of("git", "status"))
       val refused =
@@ -1223,23 +1223,14 @@ object DeploymentTests extends TestSuite {
       "a hosted repository whose shutdown no rule of its allowlist clears is refused, naming both; " +
         "one it clears is hosted with it"
     ) {
-      import SubagentFixtures.{coder, ok, scratch}
+      import SubagentFixtures.{ok, scratch}
       val status = ok(grit.core.host.Argv.of("git", "status"))
       val rule = grit.core.host.Allowlist.Rule.Exactly(status)
       val clears = ok(grit.core.host.Allowlist.of(Vector(rule), 1.minute, Vector(rule)))
       def hosted(allowlist: grit.core.host.Allowlist) =
-        ok(
-          Subagents.of(
-            Vector(
-              ok(
-                SubagentFixtures.subagent(
-                  coder,
-                  Subagent.Tools.Coding(Vector.empty, scratch, allowlist),
-                  Integrity.Member
-                )
-              )
-            )
-          )
+        SubagentFixtures.coders(
+          Integrity.Member,
+          Subagent.Tools.Coding(Vector.empty, scratch, allowlist)
         )
       val shutdown = grit.core.host.Shutdown(status, None)
       val unlisted = hosted(SubagentFixtures.coding.allowlist)
@@ -1270,23 +1261,14 @@ object DeploymentTests extends TestSuite {
       "a set-up is hosted with its repository only when a coding subagent hosts it and its " +
         "allowlist clears it; otherwise it is refused, saying why"
     ) {
-      import SubagentFixtures.{coder, ok, scratch}
+      import SubagentFixtures.{ok, scratch}
       val install = ok(grit.core.host.Argv.of("npm", "ci"))
       val rule = grit.core.host.Allowlist.Rule.Exactly(install)
       val clears = ok(grit.core.host.Allowlist.of(Vector(rule), 1.minute, Vector(rule)))
       def hosted(allowlist: grit.core.host.Allowlist) =
-        ok(
-          Subagents.of(
-            Vector(
-              ok(
-                SubagentFixtures.subagent(
-                  coder,
-                  Subagent.Tools.Coding(Vector.empty, scratch, allowlist),
-                  Integrity.Member
-                )
-              )
-            )
-          )
+        SubagentFixtures.coders(
+          Integrity.Member,
+          Subagent.Tools.Coding(Vector.empty, scratch, allowlist)
         )
       val setUp = ok(grit.core.host.SetUp.of(install, 5.minutes))
       val declaring = Vector(Deployments.work(scratch, setUp = Some(setUp)))
@@ -1328,9 +1310,9 @@ object DeploymentTests extends TestSuite {
     test(
       "a deployment hosts each repository a coding type works in, with its allowlist, and no other"
     ) {
-      import SubagentFixtures.{coder, coding, ok, scratch}
+      import SubagentFixtures.{coding, scratch}
       val subagents =
-        ok(Subagents.of(Vector(ok(SubagentFixtures.subagent(coder, coding, Integrity.Member)))))
+        SubagentFixtures.coders(Integrity.Member)
       Deployments
         .of(
           subagents = subagents,

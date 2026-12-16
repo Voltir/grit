@@ -2758,15 +2758,7 @@ object MovesContract {
   val Scratch: Repository = SubagentFixtures.scratch
 
   /** The types a delegating world declares: [[Coder]] alone, requiring `WritesOut` of a brief. */
-  val Coders: Subagents = SubagentFixtures.ok(
-    Subagents.of(
-      Vector(
-        SubagentFixtures.ok(
-          SubagentFixtures.subagent(Coder, SubagentFixtures.coding, Integrity.WritesOut)
-        )
-      )
-    )
-  )
+  val Coders: Subagents = SubagentFixtures.coders(Integrity.WritesOut)
 
   /** The run of work a delegate names. */
   val Work: WorkName =

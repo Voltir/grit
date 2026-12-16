@@ -1099,19 +1099,7 @@ object TurnFixtures {
 
   /** A coding type of [[grit.core.agent.SubagentFixtures]], its coding tools `fetch` alone. */
   val coders: Spawnable = Spawnable.of(
-    grit.core.agent.Subagents
-      .of(
-        Vector(
-          grit.core.agent.SubagentFixtures.ok(
-            grit.core.agent.SubagentFixtures.subagent(
-              grit.core.agent.SubagentFixtures.coder,
-              grit.core.agent.SubagentFixtures.coding,
-              Integrity.WritesOut
-            )
-          )
-        )
-      )
-      .fold(why => throw new java.lang.AssertionError(why), identity),
+    grit.core.agent.SubagentFixtures.coders(Integrity.WritesOut),
     (_, _) => Vector(hostedFetch),
     Set.empty
   )
