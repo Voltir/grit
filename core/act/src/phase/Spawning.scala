@@ -392,13 +392,13 @@ object Spawning {
     */
   private[act] final case class Begun(digest: String, came: Began) extends caps.Pure
 
-  /** A run of work's start: its first turn and its type's cap, or why no run was made; `Unread`
+  /** A run of work's start: its first turn and its type's cap, or why no run was made; `Unreadable`
     * when what it is started from could not be read.
     */
   private[act] enum Began extends caps.Pure {
     case Started(child: TurnRef, cap: SpendCap)
     case Unstarted(why: Delegated & Delegated.Unstarted)
-    case Unread(why: String)
+    case Unreadable(why: String)
   }
 
   /** The name of the run a call at `call` spawns: `s{round}-{index}-{h}`, `h` the first 16 hex
@@ -796,7 +796,7 @@ object Spawning {
           ujson.Obj("overLimit" -> ujson.Num(most.toDouble))
         case Began.Unstarted(Delegated.Unspawned(why)) => ujson.Obj("unspawned" -> why)
         case Began.Unstarted(Delegated.OverDailyCap) => ujson.Obj("overDailyCap" -> true)
-        case Began.Unread(why) => ujson.Obj("store" -> why)
+        case Began.Unreadable(why) => ujson.Obj("store" -> why)
       }
       came("digest") = b.digest
       came
@@ -818,7 +818,7 @@ object Spawning {
         .orElse(f.int("overLimit").map(n => Began.Unstarted(Delegated.OverLimit(n))))
         .orElse(f.str("unspawned").map(w => Began.Unstarted(Delegated.Unspawned(w))))
         .orElse(f.bool("overDailyCap").map(_ => Began.Unstarted(Delegated.OverDailyCap)))
-        .orElse(f.str("store").map(Began.Unread(_)))
+        .orElse(f.str("store").map(Began.Unreadable(_)))
         .left
         .map(_ => s"recorded: no run's start: $v")
       for {

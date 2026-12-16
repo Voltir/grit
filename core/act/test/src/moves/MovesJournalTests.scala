@@ -341,7 +341,7 @@ object MovesJournalTests extends TestSuite {
         """{"overDailyCap":true,"digest":"v1:dd"}"""
       )
       pinned(
-        Spawning.Begun("v1:dd", Spawning.Began.Unread("down")),
+        Spawning.Begun("v1:dd", Spawning.Began.Unreadable("down")),
         """{"store":"down","digest":"v1:dd"}"""
       )
     }

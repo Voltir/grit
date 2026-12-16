@@ -840,7 +840,7 @@ private[moves] object Act {
             case Spawning.Began.Started(child, cap) =>
               Right((db._1.copy(digest = db._2.digest), child, cap))
             case Spawning.Began.Unstarted(why) => Left(Delegating(db._2.digest, Right(why)))
-            case Spawning.Began.Unread(why) =>
+            case Spawning.Began.Unreadable(why) =>
               Left(Delegating(db._2.digest, Left(MoveError.Store(why))))
           }
         )(
@@ -866,7 +866,7 @@ private[moves] object Act {
       case Left(e) =>
         Spawning.Begun(
           d.digest,
-          Spawning.Began.Unread(s"the run's schedule could not be read: ${e.described}")
+          Spawning.Began.Unreadable(s"the run's schedule could not be read: ${e.described}")
         )
       case Right((principal, from)) =>
         Delegation.forGrit(principal) match {
