@@ -5,17 +5,12 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets.{ISO_8859_1, UTF_8}
 import java.time.Instant
 
-import scala.concurrent.duration.*
-
-import grit.core.clock.Clock
 import grit.core.either.Got.got
 import grit.core.host.{
   AbsPath,
   Admissions,
-  Allocatable,
   Amount,
   CapacityHolder,
-  CapacityName,
   CapacityStanding,
   InMemoryAdmissions,
   MachineName,
@@ -25,18 +20,14 @@ import grit.core.host.{
   ResourceRequests
 }
 import grit.core.place.Directory
-import grit.edge.http.{Listen, Listener}
+import grit.edge.http.Listener
 
 import utest.*
+import MachineFixtures.*
 
 /** [[MachineListener]] over a real loopback socket and [[InMemoryAdmissions]], its beat 50 ms. */
 object MachineListenerTests extends TestSuite {
 
-  private val Token = "t0ken-for-the-machine-listener-tests"
-  private val build = got(CapacityName.of("build"))
-  private val allocatable =
-    got(Allocatable.of(got(Amount.of("4Gi", "4")), Map(build -> got(Amount.of("2Gi", "2")))))
-  private val Requests = got(ResourceRequests.read("build 2Gi 2 ./mill\nbig 64Gi 8 hog\n"))
   private val Checkout = "/work/repo"
   private val Broken = "/work/broken"
 
@@ -45,22 +36,7 @@ object MachineListenerTests extends TestSuite {
     else Right(Requests)
 
   private def listening(admissions: Admissions^): Listener^ =
-    got(
-      MachineListener
-        .opened(
-          got(Listen.parse("127.0.0.1:0")),
-          admissions,
-          MachineName.Local,
-          requestsAt,
-          _.replace("sekret", "[redacted]"),
-          Token,
-          Clock.system(),
-          _ => (),
-          50.millis
-        )
-        .left
-        .map(_.toString)
-    )
+    MachineFixtures.listening(admissions, requestsAt, _.replace("sekret", "[redacted]"))
 
   private def connected(l: Listener^): Socket = {
     val s = new Socket("127.0.0.1", l.at.port)
@@ -131,20 +107,6 @@ object MachineListenerTests extends TestSuite {
     val s = status(in)
     if (s != 200) throw new java.lang.AssertionError(s"status $s")
     new Held(in)
-  }
-
-  private def holders(a: Admissions^): Vector[String] =
-    got(a.standing).held.flatMap(_.holder).map(_.command)
-
-  /** `p` of `a`'s holders, waited for up to 2 s. */
-  private def eventually(a: Admissions^)(p: Vector[String] => Boolean): Boolean = {
-    val until = System.nanoTime() + 2.seconds.toNanos
-    var met = p(holders(a))
-    while (!met && System.nanoTime() < until) {
-      Thread.sleep(10)
-      met = p(holders(a))
-    }
-    met
   }
 
   private def statusOf(l: Listener^, raw: String): Int = {

@@ -6,19 +6,15 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
 
-import grit.core.clock.Clock
 import grit.core.either.Got.got
 import grit.core.host.{
   AbsPath,
   Admissions,
-  Allocatable,
   Amount,
   Argv,
-  CapacityName,
   CapacityStanding,
   HostError,
   InMemoryAdmissions,
-  MachineName,
   NotAdmitted,
   RefusingAdmissions,
   RelPath,
@@ -30,6 +26,7 @@ import grit.edge.http.{Answer, Listen, Listener, Response, Status}
 import grit.host.checkout.{LocalProcesses, Redaction}
 
 import utest.*
+import MachineFixtures.*
 
 /** [[Client.script]] run by bash 5 against a real [[MachineListener]], its beat 50 ms: an
   * admissions directory holding the client, its token and a listening entry, and a checkout whose
@@ -37,11 +34,6 @@ import utest.*
   */
 object ClientTests extends TestSuite {
 
-  private val Token = "t0ken-for-the-machine-client-tests"
-  private val build = got(CapacityName.of("build"))
-  private val allocatable =
-    got(Allocatable.of(got(Amount.of("4Gi", "4")), Map(build -> got(Amount.of("2Gi", "2")))))
-  private val Requests = got(ResourceRequests.read("build 2Gi 2 ./mill\nbig 64Gi 8 hog\n"))
   private val SystemPath = "/usr/local/bin:/usr/bin:/bin"
 
   /** How a run ended: its exit code, its output's lines and its errors. */
@@ -88,22 +80,7 @@ object ClientTests extends TestSuite {
       broken: Option[Path] = None,
       beat: FiniteDuration = 50.millis
   ): Listener^ = {
-    val l = got(
-      MachineListener
-        .opened(
-          got(Listen.parse("127.0.0.1:0")),
-          admissions,
-          MachineName.Local,
-          requestsAt(broken),
-          identity,
-          Token,
-          Clock.system(),
-          _ => (),
-          beat
-        )
-        .left
-        .map(_.toString)
-    )
+    val l = MachineFixtures.listening(admissions, requestsAt(broken), beat = beat)
     listed(m, l)
     l
   }
@@ -146,19 +123,8 @@ object ClientTests extends TestSuite {
     }
   }
 
-  private def holders(a: Admissions^): Vector[String] =
-    got(a.standing).held.flatMap(_.holder).map(_.command)
-
   /** Whether `a` holds nothing, waited for up to 2 s. */
-  private def freed(a: Admissions^): Boolean = {
-    val until = System.nanoTime() + 2.seconds.toNanos
-    var met = holders(a).isEmpty
-    while (!met && System.nanoTime() < until) {
-      Thread.sleep(10)
-      met = holders(a).isEmpty
-    }
-    met
-  }
+  private def freed(a: Admissions^): Boolean = eventually(a)(_.isEmpty)
 
   private val Mill = "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\" --ticker false compile"
 
