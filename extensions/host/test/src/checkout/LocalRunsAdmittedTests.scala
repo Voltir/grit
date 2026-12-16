@@ -54,8 +54,7 @@ object LocalRunsAdmittedTests extends TestSuite {
       Fresh.random(),
       admissions,
       here,
-      within,
-      LocalRuns.Scratch
+      within
     )
   }
 
@@ -75,21 +74,6 @@ object LocalRunsAdmittedTests extends TestSuite {
   }
 
   val tests = Tests {
-    test(
-      "a run made once still waiting at its wait never starts: Unstarted, and it holds nothing"
-    ) {
-      inCheckout { root =>
-        val admissions = new InMemoryAdmissions(allocatable)
-        val runs = over(root, admissions, 5.seconds)
-        try {
-          val hold = holding(admissions)
-          val ran = runs.once(sh("echo second"), 10.seconds, 200.millis)
-          hold.close()
-          (ran, held(admissions)) ==> (Right(RanOnce.Unstarted), Vector.empty)
-        } finally runs.close()
-      }
-    }
-
     test("the hold ends when it ends, is stopped, or the runs close") {
       inCheckout { root =>
         val admissions = new InMemoryAdmissions(allocatable)

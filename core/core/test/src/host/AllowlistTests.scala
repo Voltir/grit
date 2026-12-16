@@ -35,14 +35,6 @@ object AllowlistTests extends TestSuite {
       runs.tail(id, wait)
 
     def stop(id: RunId): Either[HostError, (argv: Argv, status: RunStatus)] = runs.stop(id)
-    def once(
-        argv: Argv,
-        timeout: FiniteDuration,
-        wait: FiniteDuration
-    ): Either[HostError, RanOnce] = {
-      log = log :+ ((argv, timeout))
-      runs.once(argv, timeout, wait)
-    }
   }
 
   private val instant = ScriptedRuns.Script("", "", Some(Duration.Zero), 0)
@@ -138,25 +130,6 @@ object AllowlistTests extends TestSuite {
     }
 
     test(
-      "a command an outside rule permits is run once, kept nowhere; one a member rule permits is kept"
-    ) {
-      val noted = new Noting(Map(argv("git", "status") -> instant, argv("git", "diff") -> instant))
-      val runs = Allowlisted.over(
-        noted,
-        Allowlist
-          .of(Vector(gitStatus, gitDiff), 1.minute, outside = Vector(gitDiff))
-          .fold(e => throw new java.lang.AssertionError(e), identity)
-      )
-      (
-        runs.start(argv("git", "status"), 5.seconds, 1.second).map {
-          case Allowlisted.Started.Kept(_, RunStatus.Ended(exit, _)) => Some(exit)
-          case _ => None
-        },
-        runs.start(argv("git", "diff"), 5.seconds, 1.second)
-      ) ==> (Right(Some(0)), Right(Allowlisted.Started.Once(RanOnce.Ended(0, ""))))
-    }
-
-    test(
       "an unlisted command is refused and never reaches the runs; a listed one starts there"
     ) {
       val noted = new Noting(Map(argv("git", "diff", "--stat") -> instant))
@@ -167,10 +140,10 @@ object AllowlistTests extends TestSuite {
         runs.start(argv("git", "status", "--porcelain"), 5.seconds, 1.second),
         runs
           .start(argv("git", "diff", "--stat"), 5.seconds, 1.second)
-          .map {
-            case Allowlisted.Started.Kept(_, RunStatus.Ended(exit, out)) => Some((exit, out.text))
+          .map(_.status match {
+            case RunStatus.Ended(exit, out) => Some((exit, out.text))
             case _ => None
-          }
+          })
       ) ==> (
         Left(HostError.Unlisted(unlisted)),
         Left(HostError.Unlisted(argv("git", "status", "--porcelain"))),

@@ -1219,37 +1219,6 @@ object DeploymentTests extends TestSuite {
       )
     }
 
-    test("a hosted repository whose compile an outside rule of its allowlist permits is refused") {
-      import SubagentFixtures.{coder, ok, scratch}
-      val build = ok(grit.core.host.Argv.of("./mill", "__.compile"))
-      val rule = grit.core.host.Allowlist.Rule.Leading(ok(grit.core.host.Argv.of("./mill")))
-      val outside = ok(grit.core.host.Allowlist.of(Vector(rule), 1.minute, outside = Vector(rule)))
-      val refused = Deployments.of(
-        subagents = ok(
-          Subagents.of(
-            Vector(
-              ok(
-                SubagentFixtures.subagent(
-                  coder,
-                  Subagent.Tools.Coding(Vector.empty, scratch, outside),
-                  Integrity.Member
-                )
-              )
-            )
-          )
-        ),
-        repositories = Vector(Deployments.work(scratch, compile = Some(build)))
-      )
-      (refused.map(_ => ()), refused.left.map(_.message)) ==> (
-        Left(DeploymentRefusal.CompileOutside(scratch, build)),
-        Left(
-          "the repository scratch declares the compile `./mill __.compile`, which an outside " +
-            "rule of the allowlist its coding subagents run under permits: a compile's output " +
-            "gates commits, so it may not come from outside the repository"
-        )
-      )
-    }
-
     test(
       "a hosted repository whose shutdown no rule of its allowlist clears is refused, naming both; " +
         "one it clears is hosted with it"

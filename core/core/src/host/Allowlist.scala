@@ -124,17 +124,16 @@ sealed trait Allowlisted extends caps.SharedCapability {
   /** What it permits. */
   def allowlist: Allowlist
 
-  /** `argv` run for `timeout` but never past `allowlist.longest`: kept, as [[Runs.start]] starts
-    * it, when `allowlist` believes its output at member, else run [[Runs.once]], since what is
-    * kept is read at member. When `allowlist` does not permit it, nothing starts:
+  /** `argv` started as [[Runs.start]] starts it, for `timeout` but never past
+    * `allowlist.longest`. When `allowlist` does not permit it, nothing starts:
     * `Left(HostError.Unfinished)` when it is a following rule's command with nothing after it,
-    * else `Left(HostError.Unlisted)`. Otherwise `Left` as the run it would have been.
+    * else `Left(HostError.Unlisted)`. Otherwise as [[Runs.start]].
     */
   def start(
       argv: Argv,
       timeout: FiniteDuration,
       wait: FiniteDuration
-  ): Either[HostError, Allowlisted.Started]
+  ): Either[HostError, (id: RunId, status: RunStatus)]
 
   /** As [[Runs.tail]]. */
   def tail(id: RunId, wait: FiniteDuration): Either[HostError, (argv: Argv, status: RunStatus)]
@@ -155,12 +154,6 @@ object Allowlisted {
     */
   val CommitLead: String = "The commit was refused, and nothing was committed:"
 
-  /** A command [[Allowlisted.start]] ran: kept as `id`, or run once and kept nowhere. */
-  enum Started extends caps.Pure {
-    case Kept(id: RunId, status: RunStatus)
-    case Once(ran: RanOnce)
-  }
-
   /** `runs` narrowed to what `allowlist` permits. */
   def over(runs: Runs^, allowlist: Allowlist): Allowlisted^ = {
     val permitted = allowlist
@@ -170,16 +163,12 @@ object Allowlisted {
           argv: Argv,
           timeout: FiniteDuration,
           wait: FiniteDuration
-      ): Either[HostError, Started] = {
-        val most = timeout.min(permitted.longest)
+      ): Either[HostError, (id: RunId, status: RunStatus)] =
         if (!permitted.permits(argv))
           Left(
             permitted.wanting(argv).fold(HostError.Unlisted(argv))(HostError.Unfinished(argv, _))
           )
-        else if (permitted.believed(argv).dominates(Integrity.Member))
-          runs.start(argv, most, wait).map(s => Started.Kept(s.id, s.status))
-        else runs.once(argv, most, wait).map(Started.Once(_))
-      }
+        else runs.start(argv, timeout.min(permitted.longest), wait)
       def tail(
           id: RunId,
           wait: FiniteDuration

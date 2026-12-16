@@ -39,7 +39,7 @@ import grit.core.spend.Budget
 import grit.core.store.{StoreError, Tx}
 import grit.core.tool.{Tool, ToolName}
 import grit.core.triage.{Bound, Corpora, Earning, Gate, Reading}
-import grit.core.visibility.{Compartment, Integrity, Label, Visibility}
+import grit.core.visibility.{Compartment, Label, Visibility}
 import grit.lifecycle.shadow.ShadowVariant
 import grit.lifecycle.triage.TriageQuestions
 import grit.models.JevClassifier
@@ -403,12 +403,6 @@ enum DeploymentRefusal {
     */
   case CompileUnlisted(repository: Repository, compile: Argv)
 
-  /** `repository` declares `compile` for its commits, which an outside rule of the allowlist
-    * hosting it permits: its output would be run once and kept nowhere, below what a commit's
-    * gate reads.
-    */
-  case CompileOutside(repository: Repository, compile: Argv)
-
   /** `repository` declares the shutdown `shutdown`, which no rule of the allowlist hosting it
     * clears: it runs a script in a copy the run may edit.
     */
@@ -510,8 +504,6 @@ enum DeploymentRefusal {
       s"an edge is named ${EdgeName.value(name)}, as grit names the edge serving a repository"
     case CompileUnlisted(repository, compile) =>
       s"the repository ${repository.name} declares the compile `${compile.written}`, which the allowlist its coding subagents run under does not permit"
-    case CompileOutside(repository, compile) =>
-      s"the repository ${repository.name} declares the compile `${compile.written}`, which an outside rule of the allowlist its coding subagents run under permits: a compile's output gates commits, so it may not come from outside the repository"
     case ShutdownUncleared(repository, shutdown) =>
       s"the repository ${repository.name} declares the shutdown `${shutdown.written}`, which the allowlist its coding subagents run under does not clear"
     case SetUpUncleared(repository, setUp) =>
@@ -884,8 +876,7 @@ object Deployment {
     * machine `machines` gives its place; refused when an
     * edge takes a hosted edge's name, a repository is declared twice, a coding type's is not
     * declared, a machine is declared to hold a repository not declared, two types at one differ in
-    * allowlist, a hosted repository's compile is not on its allowlist or is on it as an outside
-    * command, or its shutdown is not a rule
+    * allowlist, a hosted repository's compile is not on its allowlist, or its shutdown is not a rule
     * its allowlist clears, or a repository's set-up is not a rule the allowlist hosting it clears
     * (a repository no coding type works in has none).
     */
@@ -946,14 +937,6 @@ object Deployment {
           h.work.compile
             .filterNot(h.allowlist.permits)
             .map(DeploymentRefusal.CompileUnlisted(h.work.repository, _))
-        )
-        .headOption
-        .toLeft(())
-      _ <- hosted
-        .flatMap(h =>
-          h.work.compile
-            .filterNot(h.allowlist.believed(_).dominates(Integrity.Member))
-            .map(DeploymentRefusal.CompileOutside(h.work.repository, _))
         )
         .headOption
         .toLeft(())
