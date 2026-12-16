@@ -11,7 +11,6 @@ import grit.core.clock.Clock
 import grit.core.either.Got.got
 import grit.core.host.{
   AbsPath,
-  Admission,
   Admissions,
   Allocatable,
   Amount,
@@ -21,6 +20,7 @@ import grit.core.host.{
   InMemoryAdmissions,
   MachineName,
   NotAdmitted,
+  RefusingAdmissions,
   ResourceRequest,
   ResourceRequests
 }
@@ -232,14 +232,7 @@ object MachineListenerTests extends TestSuite {
         Admissions.Within,
         CapacityStanding(allocatable, Vector.empty, Vector.empty).totals
       )
-      val a = new Admissions {
-        def admit(
-            r: ResourceRequest,
-            h: CapacityHolder,
-            w: FiniteDuration
-        ): Either[NotAdmitted, Admission^] = Left(why)
-        def standing: Either[String, CapacityStanding] = Left("not asked")
-      }
+      val a = new RefusingAdmissions(why, Left("not asked"))
       val l = listening(a)
       try {
         val s = connected(l)
@@ -294,15 +287,7 @@ object MachineListenerTests extends TestSuite {
         ),
         Vector.empty
       )
-      val a = new Admissions {
-        def admit(
-            r: ResourceRequest,
-            h: CapacityHolder,
-            w: FiniteDuration
-        ): Either[NotAdmitted, Admission^] =
-          Left(NotAdmitted.Unavailable("not asked"))
-        def standing: Either[String, CapacityStanding] = Right(stood)
-      }
+      val a = new RefusingAdmissions(NotAdmitted.Unavailable("not asked"), Right(stood))
       val l = listening(a)
       try {
         val s = connected(l)

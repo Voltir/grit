@@ -10,18 +10,17 @@ import grit.core.clock.Clock
 import grit.core.either.Got.got
 import grit.core.host.{
   AbsPath,
-  Admission,
   Admissions,
   Allocatable,
   Amount,
   Argv,
-  CapacityHolder,
   CapacityName,
   CapacityStanding,
   HostError,
   InMemoryAdmissions,
   MachineName,
   NotAdmitted,
+  RefusingAdmissions,
   RelPath,
   ResourceRequest,
   ResourceRequests,
@@ -163,17 +162,6 @@ object ClientTests extends TestSuite {
 
   private val Mill = "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\" --ticker false compile"
 
-  /** Admissions refusing every request as unavailable, for `why`. */
-  private def unavailable(why: String): Admissions = new Admissions {
-    def admit(
-        r: ResourceRequest,
-        h: CapacityHolder,
-        w: FiniteDuration
-    ): Either[NotAdmitted, Admission^] =
-      Left(NotAdmitted.Unavailable(why))
-    def standing: Either[String, CapacityStanding] = Left(why)
-  }
-
   val tests = Tests {
     test(
       "admit runs the command, its words as given, with GRIT_ADMITTED_CPUS and frees the hold when it exits"
@@ -205,7 +193,7 @@ object ClientTests extends TestSuite {
 
     test("unavailable: says why, runs unadmitted") {
       inMachine { m =>
-        val l = listening(m, unavailable("`/x/admissions` is closed"))
+        val l = listening(m, RefusingAdmissions.unavailable("`/x/admissions` is closed"))
         try {
           val done = bash(m, Mill)
           (done.exit, done.out, done.err) ==>
@@ -305,14 +293,7 @@ object ClientTests extends TestSuite {
           Admissions.Within,
           CapacityStanding(allocatable, Vector.empty, Vector.empty).totals
         )
-        val refusing = new Admissions {
-          def admit(
-              r: ResourceRequest,
-              h: CapacityHolder,
-              w: FiniteDuration
-          ): Either[NotAdmitted, Admission^] = Left(why)
-          def standing: Either[String, CapacityStanding] = Left("not asked")
-        }
+        val refusing = new RefusingAdmissions(why, Left("not asked"))
         val l = listening(m, refusing)
         try {
           val done = bash(m, "\"$GRIT\" machine admit --as ./mill -- \"$REPO/mill\"")
