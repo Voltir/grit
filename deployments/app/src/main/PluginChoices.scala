@@ -1,6 +1,5 @@
 package grit.app.main
 
-import grit.kit.environment.ListedSetting.csv
 import grit.core.files.Formats
 import grit.core.id.{CorpusName, PluginName, ScheduleKey}
 import grit.core.job.SlotRule
@@ -9,6 +8,7 @@ import grit.core.plugin.Plugin
 import grit.core.triage.Corpus
 import grit.core.visibility.{Label, Visibility}
 import grit.digest.Digest
+import grit.kit.environment.ListedSetting.csv
 import grit.knowledge.drive.DriveCards
 import grit.knowledge.github.GitHubCards
 import grit.knowledge.plugin.{CardSource, Knowledge, StandingDocuments, TopicDocuments}

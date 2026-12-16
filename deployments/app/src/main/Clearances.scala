@@ -1,6 +1,5 @@
 package grit.app.main
 
-import grit.kit.environment.ListedSetting.csv
 import grit.core.identity.Account
 import grit.core.model.{Ladder, Policy}
 import grit.core.place.{Place, Repository, Service}
@@ -18,6 +17,7 @@ import grit.core.visibility.{
   RoomLabels,
   Visibility
 }
+import grit.kit.environment.ListedSetting.csv
 import grit.mcp.github.GitHubItems
 import grit.models.{JevClassifier, ModelRole, StubClassifier, StubModels}
 import grit.slack.edge.{SlackAccounts, SlackEdge}

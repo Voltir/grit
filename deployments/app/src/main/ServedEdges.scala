@@ -1,12 +1,12 @@
 package grit.app.main
 
 import grit.app.config.Claimed
-import grit.kit.environment.ListedSetting.csv
 import grit.core.admin.PlaceNames
 import grit.core.edge.{ServedEdge, Variable}
 import grit.core.identity.{Domain, Email, Identities}
 import grit.core.place.{Namespace, Place, Reaches, Service, WorksIn}
 import grit.core.visibility.Integrity
+import grit.kit.environment.ListedSetting.csv
 import grit.mcp.analytics.{
   AnalyticsEdge,
   AnalyticsRest,
