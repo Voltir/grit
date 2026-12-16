@@ -50,8 +50,7 @@ object MoveLimits {
 
 /** What a move is: an ask a model answers (text or JSON), a judgment ([[Posed.Judgment]]), a
   * call, a keep, an occasion ([[Keeping.occasion]]), a booking ([[Keeping.later]]) or a run of
-  * work started or found ([[Moves.delegate]]). A run's limits count each but keeps
-  * ([[MoveLimits]]).
+  * work started or found ([[Moves.delegate]]).
   */
 enum MoveKind {
   case Ask, Judge, Call, Keep, Occasion, Later, Delegate

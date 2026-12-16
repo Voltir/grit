@@ -40,7 +40,6 @@ enum TurnEnding {
     */
   case Answered
 
-  /** It failed, as `kind`. */
   case Failed(kind: FailureKind)
 
   /** Any other way: it drafted or posted its answer, or failed as an outcome naming no kind

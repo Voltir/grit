@@ -64,10 +64,8 @@ enum Delegated extends caps.Pure {
 
 object Delegated {
 
-  /** A case in which no run was made: `Refused`, `OverLimit`, `Unspawned`, `OverDailyCap`. */
   sealed trait Unstarted
 
-  /** A case of a run that was made: every case [[Unstarted]] does not hold. */
   sealed trait Stands {
     def child: TurnRef
   }
