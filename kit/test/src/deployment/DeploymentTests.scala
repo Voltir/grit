@@ -1143,7 +1143,7 @@ object DeploymentTests extends TestSuite {
     }
 
     test("a coding type working in a repository not declared is refused, naming both") {
-      import SubagentFixtures.{coder, coding, ok, scratch}
+      import SubagentFixtures.{coder, scratch}
       val subagents =
         SubagentFixtures.coders(Integrity.Member)
       val refused =
