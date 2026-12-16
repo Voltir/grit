@@ -327,8 +327,7 @@ object Spawning {
   final case class Stand(child: TurnRef, cap: SpendCap, reader: Acting) extends caps.Pure
 
   /** How `asked`'s run stands now, never waited for: its newest turn's ending, then, once ended,
-    * its reply, spend and branch read in one transaction for its reader, recorded in a spawn's
-    * forms under `ended` and `read`; `Unanswered` while it runs.
+    * its reply, spend and branch. `Unanswered` while it runs.
     */
   def stands[I](
       ended: StepName[I],
