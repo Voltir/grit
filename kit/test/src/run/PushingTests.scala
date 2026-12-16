@@ -4,7 +4,6 @@ import java.nio.file.Files
 
 import grit.core.clock.Clock
 import grit.core.place.{Namespace, Place}
-import grit.core.secret.{TestSecrets, Variable}
 import grit.host.checkout.Redaction
 import grit.host.git.{GitFixture, WorkingCopies}
 
@@ -57,7 +56,7 @@ object PushingTests extends TestSuite {
           repo.source,
           grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(new GitFixture.FakeRemoteRepository(repo.origin.toString)),
-          TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+          GitFixture.secret,
           planted,
           Redaction.of(Map.empty),
           Place.under(Namespace.Service, Vector("github", "acme", "app")),
@@ -114,7 +113,7 @@ object PushingTests extends TestSuite {
           repo.source,
           grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(new GitFixture.FakeRemoteRepository(repo.origin.toString)),
-          TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+          GitFixture.secret,
           repo.environment,
           Redaction.of(Map.empty),
           Place.under(Namespace.Service, Vector("github", "acme", "app")),

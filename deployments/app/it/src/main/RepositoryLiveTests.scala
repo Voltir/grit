@@ -8,7 +8,6 @@ import grit.core.id.{ToolCallId, TurnRef}
 import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
 import grit.core.place.{Namespace, Place, Repository}
 import grit.core.provider.{ModelRequest, Provider, ProviderError}
-import grit.core.secret.{TestSecrets, Variable}
 import grit.core.store.{Entry, Payload, WentOn}
 import grit.core.visibility.{
   Cleared,
@@ -289,7 +288,7 @@ object RepositoryLiveTests extends TestSuite {
           clone,
           grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(remoteRepository),
-          TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+          GitFixture.secret,
           repo.environment,
           Redaction.of(Map.empty),
           Place.under(Namespace.Service, Vector("github", "acme", "app")),
@@ -413,7 +412,7 @@ object RepositoryLiveTests extends TestSuite {
           clone,
           grit.core.place.BranchPrefix.Grit,
           GitFixture.targetOf(remoteRepository),
-          TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+          GitFixture.secret,
           repo.environment,
           Redaction.of(Map.empty),
           remotePlace,

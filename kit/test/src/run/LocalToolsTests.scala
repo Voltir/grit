@@ -23,7 +23,6 @@ import grit.core.host.{
 }
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
 import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
-import grit.core.secret.{TestSecrets, Variable}
 import grit.core.store.{Acceptance, CheckoutState, Origin, WentOn}
 import grit.core.tool.{CallError, Outcome, Retry, ToolName}
 import grit.host.checkout.Redaction
@@ -289,7 +288,7 @@ object LocalToolsTests extends TestSuite {
         repo.source,
         BranchPrefix.Grit,
         GitFixture.targetOf(remoteRepository),
-        TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), "ghs_plantedRemoteToken123"),
+        GitFixture.secret,
         repo.environment,
         Redaction.of(Map.empty),
         remotePlace,
