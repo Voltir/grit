@@ -103,7 +103,7 @@ private[engine] final class Recorder(
         // No conversation yet: the message is new, and is refused over the cap before its
         // conversation is created.
         case None =>
-          overCapAt(at).flatMap {
+          overDailyCapAt(at).flatMap {
             case Some(refused) => Right(Left(refused))
             case None =>
               roomOf(origin).flatMap(label =>
@@ -193,14 +193,16 @@ private[engine] final class Recorder(
     } yield conversation.flatMap(Opening.of(_, all, turn))
 
   /** Why the day's spend at `now` refuses a new message; `None` when it does not. */
-  def overCapAt(now: Instant)(using Tx^): Either[StoreError, Option[InboxError.OverCap]] =
+  def overDailyCapAt(now: Instant)(using Tx^): Either[StoreError, Option[InboxError.OverDailyCap]] =
     budget.cap match {
       case None => Right(None)
       case Some(cap) =>
         val day = budget.today(now)
         spending
           .on(day)
-          .map(spent => Option.when(!budget.admits(spent))(InboxError.OverCap(spent, cap, day)))
+          .map(spent =>
+            Option.when(!budget.admits(spent))(InboxError.OverDailyCap(spent, cap, day))
+          )
     }
 
   /** The label a conversation an edge's message begins from `origin` is created at. */
@@ -253,7 +255,7 @@ private[engine] final class Recorder(
       )
       label <- known.fold(roomOf(origin))(c => Right(c.label))
       // Refused before its conversation is made, so a refusal records nothing.
-      over <- known.fold(overCapAt(at))(_ => Right(None))
+      over <- known.fold(overDailyCapAt(at))(_ => Right(None))
       turn <- (begun, label.dominates(classification.label), over) match {
         case (false, _, _) => Right(Left(InboxError.Invalid(InboxError.Taken)))
         case (true, false, _) =>
@@ -453,7 +455,7 @@ private[engine] final class Recorder(
             for {
               known <- conversations.find(origin)
               label <- known.fold(roomOf(origin))(c => Right(c.label))
-              over <- known.fold(overCapAt(at))(_ => Right(None))
+              over <- known.fold(overDailyCapAt(at))(_ => Right(None))
               turn <- (label.dominates(classification), over) match {
                 case (false, _) =>
                   Right(Left(InboxError.Above(Delegation.Refused.Above(classification, label))))
@@ -526,7 +528,7 @@ private[engine] final class Recorder(
       refused <- existing.fold(
         sealedOf(origin, conversation.label).flatMap(
           _.fold[Either[StoreError, Option[InboxError]]](
-            if (capped) overCapAt(at) else Right(None)
+            if (capped) overDailyCapAt(at) else Right(None)
           )(why => Right(Some(why)))
         )
       )(_ => Right(None))

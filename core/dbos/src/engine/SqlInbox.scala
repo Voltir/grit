@@ -194,9 +194,9 @@ final class SqlInbox(
       placed.flatMap(_ => triaged)
     }
 
-  def overCap(): Either[InboxError, Option[InboxError.OverCap]] = {
+  def overDailyCap(): Either[InboxError, Option[InboxError.OverDailyCap]] = {
     val now = clock.now()
-    inTransaction(recorder.overCapAt(now))
+    inTransaction(recorder.overDailyCapAt(now))
   }
 
   def posted(

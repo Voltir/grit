@@ -832,7 +832,7 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
-      "over the day's cap, a new message in a sealed thread is Sealed, not OverCap; one in a new thread is OverCap"
+      "over the day's cap, a new message in a sealed thread is Sealed, not OverDailyCap; one in a new thread is OverDailyCap"
     ) {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
       val dana = TestAccounts.sourced("slack:T/U-dana-capped")
@@ -846,7 +846,7 @@ abstract class InboxContract extends TestSuite {
         (
           inbox.ingest(old, SourceId("1.1"), said("more"), dana, None),
           inbox.ingest(next, SourceId("2.0"), said("two"), dana, None).left.map {
-            case InboxError.OverCap(_, c, _) => c
+            case InboxError.OverDailyCap(_, c, _) => c
             case other => other
           },
           store.exists(next)
@@ -1031,27 +1031,27 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
-      "once the day's spend reaches the cap a new message is refused, recording nothing, not even its conversation, as overCap says beforehand; one already recorded is still its turn; a heard one and a post are still recorded; with no cap, overCap names none"
+      "once the day's spend reaches the cap a new message is refused, recording nothing, not even its conversation, as overDailyCap says beforehand; one already recorded is still its turn; a heard one and a post are still recorded; with no cap, overDailyCap names none"
     ) {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
       withInbox(Budget(ZoneOffset.UTC, Some(cap))) { (inbox, store) =>
         val here = Origin.Task("inbox", "capped")
         val first = inbox.ingest(here, SourceId("m1"), said("one"), Account.Local, None)
         store.spend(BigDecimal("0.4"))
-        val under = inbox.overCap()
+        val under = inbox.overDailyCap()
         store.spend(BigDecimal("0.6"))
-        val over = inbox.overCap()
+        val over = inbox.overDailyCap()
         inbox.ingest(here, SourceId("m1"), said("one"), Account.Local, None) ==> first
         val refused = inbox.ingest(here, SourceId("m2"), said("two"), Account.Local, None)
         refused.left.map {
-          case InboxError.OverCap(spent, c, _) => (spent.calls, spent.cost, c)
+          case InboxError.OverDailyCap(spent, c, _) => (spent.calls, spent.cost, c)
           case other => other
         } ==> Left((2, Cost.Exact(BigDecimal("1.0")), cap))
         (under, over.map(_.toLeft(()))) ==> (Right(None), Right(refused.map(_ => ())))
         inbox.ingested(here, SourceId("m2")) ==> Right(None)
         val fresh = Origin.Task("inbox", "capped-first")
         inbox.ingest(fresh, SourceId("m1"), said("one"), Account.Local, None).left.map {
-          case InboxError.OverCap(_, c, _) => c
+          case InboxError.OverDailyCap(_, c, _) => c
           case other => other
         } ==> Left(cap)
         store.exists(fresh) ==> false
@@ -1073,7 +1073,7 @@ abstract class InboxContract extends TestSuite {
       }
       withInbox(Uncapped) { (inbox, store) =>
         store.spend(BigDecimal("2"))
-        inbox.overCap()
+        inbox.overDailyCap()
       } ==> Right(None)
     }
 
@@ -1369,7 +1369,9 @@ abstract class InboxContract extends TestSuite {
       }
     }
 
-    test("a child is refused OverCap once the day's spend reaches the cap, recording nothing") {
+    test(
+      "a child is refused OverDailyCap once the day's spend reaches the cap, recording nothing"
+    ) {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
       withInbox(Budget(ZoneOffset.UTC, Some(cap))) { (inbox, store) =>
         val here = Origin.Task("inbox", "spawned-capped")
@@ -1391,7 +1393,7 @@ abstract class InboxContract extends TestSuite {
             )
             .left
             .map {
-              case InboxError.OverCap(_, c, _) => c
+              case InboxError.OverDailyCap(_, c, _) => c
               case other => other
             },
           store.exists(child)
@@ -1520,7 +1522,7 @@ abstract class InboxContract extends TestSuite {
     }
 
     test(
-      "a run of work is refused OverCap once the day's spend reaches the cap, recording nothing"
+      "a run of work is refused OverDailyCap once the day's spend reaches the cap, recording nothing"
     ) {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
       withInbox(Budget(ZoneOffset.UTC, Some(cap))) { (_, store) =>
@@ -1541,7 +1543,7 @@ abstract class InboxContract extends TestSuite {
             )
             .left
             .map {
-              case InboxError.OverCap(_, c, _) => c
+              case InboxError.OverDailyCap(_, c, _) => c
               case other => other
             },
           store.exists(work)

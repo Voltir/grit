@@ -15,7 +15,9 @@ object InboxErrorTests extends TestSuite {
     test("a message over the day's cap is told the one refusal, naming no cost; others why") {
       val cap = DailyCap.of("1").fold(e => throw new java.lang.AssertionError(e), identity)
       val day = Day(LocalDate.of(2026, 9, 28), ZoneOffset.UTC)
-      InboxError.told(InboxError.OverCap(Spend(3, Cost.Exact(BigDecimal("1.2"))), cap, day)) ==>
+      InboxError.told(
+        InboxError.OverDailyCap(Spend(3, Cost.Exact(BigDecimal("1.2"))), cap, day)
+      ) ==>
         Budget.Refusal
       InboxError.told(InboxError.Unavailable("the database is down")) ==>
         "not sent: Unavailable(the database is down)"

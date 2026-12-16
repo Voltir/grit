@@ -60,7 +60,7 @@ trait SpawnInbox extends caps.SharedCapability {
     * parent's asker; the conversation made at its room's label, the brief believed at
     * `believed`. A rerun returns the same turn, recorded once, and starts it, so a rerun after a
     * failed start starts it: `origin`'s place is the key. [[InboxError.Above]] when the room's
-    * label does not dominate `classification`, the parent's; [[InboxError.OverCap]] as
+    * label does not dominate `classification`, the parent's; [[InboxError.OverDailyCap]] as
     * [[Inbox.ingest]] refuses a new message; [[InboxError.Invalid]] when no account wrote the
     * parent's first entry (it has none, or grit wrote it), or `origin` is within a direct
     * message's room. A refusal records nothing.
@@ -82,7 +82,7 @@ trait SpawnInbox extends caps.SharedCapability {
     * Refused, recording nothing, by the first that holds: [[InboxError.Invalid]] of
     * [[InboxError.Taken]] when `origin`'s conversation was begun otherwise, or through another
     * account; [[InboxError.Above]] when its label does not dominate `classification`, what it is
-    * started from; [[InboxError.OverCap]] as [[Inbox.ingest]] refuses.
+    * started from; [[InboxError.OverDailyCap]] as [[Inbox.ingest]] refuses.
     */
   def spawned(
       origin: Origin.Work,
@@ -218,11 +218,11 @@ object SpawnInbox {
         }
     }
 
-  /** What a run of work's starter is told of `refused`: `OverDailyCap` for `OverCap`,
-    * `Refused(Above)` for `Above`, else `Unspawned` saying why.
+  /** What a run of work's starter is told of `refused`: `OverDailyCap` as itself, `Above` as
+    * `Refused(Above)`, anything else as `Unspawned` saying why.
     */
   def unstarted(refused: InboxError): Delegated & Delegated.Unstarted = refused match {
-    case _: InboxError.OverCap => Delegated.OverDailyCap
+    case _: InboxError.OverDailyCap => Delegated.OverDailyCap
     case InboxError.Above(why) => new Delegated.Refused(why)
     case InboxError.Invalid(why) => new Delegated.Unspawned(why)
     case e => new Delegated.Unspawned(InboxError.told(e))
@@ -272,7 +272,7 @@ trait Inbox extends OccasionInbox {
     * message whose `source` id was already recorded for `origin` is not recorded again: its
     * existing turn is returned, with its first author, whatever was spent. A new message once the
     * day's recorded spend has reached the inbox's cap ([[grit.core.spend.Budget]]) is
-    * [[InboxError.OverCap]]: nothing is recorded, its conversation not even created.
+    * [[InboxError.OverDailyCap]]: nothing is recorded, its conversation not even created.
     * [[InboxError.Invalid]] for an [[grit.core.store.Origin.Direct]] whose account is not `by`: a
     * person writes only their own direct message; and for a spawned child's, whatever `source`
     * is ([[InboxError.unspawned]]). [[InboxError.Sealed]] for a new message in a
@@ -297,7 +297,7 @@ trait Inbox extends OccasionInbox {
     * message, so the turn answers the task's asker at the task's clearance (ADR 0058); it is
     * believed no higher than that message, and no higher than
     * [[grit.core.store.WentOn.believed]] allows `reason` and `checkout`. A
-    * `source` already recorded for `origin` returns its turn. [[InboxError.OverCap]] as
+    * `source` already recorded for `origin` returns its turn. [[InboxError.OverDailyCap]] as
     * [[ingest]] refuses a new message; [[InboxError.Invalid]] when `origin` is a spawned
     * child's ([[InboxError.unspawned]]) or has no conversation, `task` has no first entry in it,
     * or `by` did not write that entry. A
@@ -313,10 +313,10 @@ trait Inbox extends OccasionInbox {
       by: Account
   ): Either[InboxError, TurnRef]
 
-  /** The refusal a new message would get now over the day's cap ([[InboxError.OverCap]]), by
+  /** The refusal a new message would get now over the day's cap ([[InboxError.OverDailyCap]]), by
     * the rule [[ingest]] applies; `None` under it, or with no cap.
     */
-  def overCap(): Either[InboxError, Option[InboxError.OverCap]]
+  def overDailyCap(): Either[InboxError, Option[InboxError.OverDailyCap]]
 
   /** Records `text` from `origin`'s conversation, written through `by`, as heard: said where grit
     * listens, not to it ([[grit.core.store.Payload.Heard]]), as the first entry of a turn of
@@ -448,7 +448,7 @@ enum InboxError {
     * before the next day. A person is told [[grit.core.spend.Budget.Refusal]], which names
     * neither.
     */
-  case OverCap(spent: Spend, cap: DailyCap, day: Day)
+  case OverDailyCap(spent: Spend, cap: DailyCap, day: Day)
 
   /** Refused as nothing an edge should ask, `why` saying what: retrying does not help. */
   case Invalid(why: String)
@@ -544,7 +544,7 @@ object InboxError {
     * names no cost; otherwise that it was not sent, and why.
     */
   def told(error: InboxError): String = error match {
-    case OverCap(_, _, _) => Budget.Refusal
+    case OverDailyCap(_, _, _) => Budget.Refusal
     case other => s"not sent: $other"
   }
 }

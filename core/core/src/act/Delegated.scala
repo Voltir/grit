@@ -41,7 +41,7 @@ enum Delegated extends caps.Pure {
   case Unspawned(why: String) extends Delegated, Delegated.Unstarted
 
   /** No run was made: the deployment's spend today reached its daily cap
-    * ([[grit.core.inbox.InboxError.OverCap]]).
+    * ([[grit.core.inbox.InboxError.OverDailyCap]]).
     */
   case OverDailyCap extends Delegated, Delegated.Unstarted
 

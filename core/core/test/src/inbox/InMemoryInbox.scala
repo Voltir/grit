@@ -375,7 +375,7 @@ final class InMemoryInbox(
           )
           refused <- before.fold(
             sealedOf(origin, known).fold[Either[StoreError, Option[InboxError]]](
-              if (capped) overCapNow else Right(None)
+              if (capped) overDailyCapNow else Right(None)
             )(w => Right(Some(w)))
           )(_ => Right(None))
           turn <- (before, refused) match {
@@ -423,20 +423,22 @@ final class InMemoryInbox(
       None
   }
 
-  def overCap(): Either[InboxError, Option[InboxError.OverCap]] =
-    if (down) unavailable else inTx(overCapNow.left.map(InboxError.stored))
+  def overDailyCap(): Either[InboxError, Option[InboxError.OverDailyCap]] =
+    if (down) unavailable else inTx(overDailyCapNow.left.map(InboxError.stored))
 
   /** Why the spend on the day `ledger.now` falls on refuses a new message; `None` when it
     * does not.
     */
-  private def overCapNow(using Tx^): Either[StoreError, Option[InboxError.OverCap]] =
+  private def overDailyCapNow(using Tx^): Either[StoreError, Option[InboxError.OverDailyCap]] =
     budget.cap match {
       case None => Right(None)
       case Some(cap) =>
         val day = budget.today(ledger.now)
         ledger
           .on(day)
-          .map(spent => Option.when(!budget.admits(spent))(InboxError.OverCap(spent, cap, day)))
+          .map(spent =>
+            Option.when(!budget.admits(spent))(InboxError.OverDailyCap(spent, cap, day))
+          )
     }
 
   def posted(

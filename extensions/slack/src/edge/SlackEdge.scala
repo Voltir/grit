@@ -363,7 +363,7 @@ final class SlackEdge(
     * recorded, each heard as [[backfill]] hears one, at its own time and never answered; then
     * the join is marked done ([[grit.core.edge.Joins.backfilled]]) and how many were heard is
     * said. A join is instead marked done unheard, and why said, while the day's spend is over
-    * the inbox's cap ([[grit.core.inbox.Inbox.overCap]]), or when `bounds.joinsPerDay` joins
+    * the inbox's cap ([[grit.core.inbox.Inbox.overDailyCap]]), or when `bounds.joinsPerDay` joins
     * had their backfill done or skipped in the day before it. `stopping` is asked before each
     * message: once it says so, nothing more is heard and the join stays pending, to be heard
     * from where it stopped. How many joins it marked done; why not, naming the channel, when
@@ -395,7 +395,7 @@ final class SlackEdge(
         )
         true
       }
-    stores.inbox.overCap().left.map(_.toString).flatMap {
+    stores.inbox.overDailyCap().left.map(_.toString).flatMap {
       case Some(over) =>
         skipped(
           s"the day's spend, ${over.spent.cost.written}, has reached its cap, $$${over.cap.usd}"
@@ -638,7 +638,7 @@ final class SlackEdge(
         author,
         linkTo(at.channel, at.under, at.answered)
       ) match {
-      case Left(over @ InboxError.OverCap(_, _, _)) =>
+      case Left(over @ InboxError.OverDailyCap(_, _, _)) =>
         said(
           s"slack: message ${Ts.value(at.answered)} refused: ${over.spent.cost.written} spent on ${over.day.date}, the cap is $$${over.cap.usd}"
         )

@@ -463,7 +463,7 @@ object Spawning {
     ) match {
       case Right(child) => Made.Child(child)
       case Left(InboxError.Above(why)) => Made.Above(why)
-      case Left(e: InboxError.OverCap) => Made.OverDailyCap(InboxError.told(e))
+      case Left(e: InboxError.OverDailyCap) => Made.OverDailyCap(InboxError.told(e))
       case Left(e) => Made.Unmade(InboxError.told(e))
     }
 
