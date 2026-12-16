@@ -6,7 +6,16 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.SetClock
-import grit.core.host.{Argv, Branch, Handing, HostError, RelPath, Started, Variables}
+import grit.core.host.{
+  Argv,
+  Branch,
+  Handing,
+  HostError,
+  RelPath,
+  RemoteRepository,
+  Started,
+  Variables
+}
 import grit.core.secret.Secret
 import grit.host.checkout.{LocalHanding, Redaction}
 import grit.host.git.GitFixture.*
@@ -64,7 +73,7 @@ object LocalBranchTests extends TestSuite {
 
   /** The address an offer that opened a pull request, or found one open, answers. */
   private def opened(e: Either[HostError, Branch.OfferAnswer]): URI = e match {
-    case Right(Branch.OfferAnswer.Open(at)) => at
+    case Right(Branch.OfferAnswer.Requested(RemoteRepository.PullRequest.Open(at))) => at
     case other => throw new java.lang.AssertionError(s"not open: $other")
   }
 
@@ -86,7 +95,12 @@ object LocalBranchTests extends TestSuite {
           at(repo, repo.origin, "refs/heads/grit/w1") == at(repo, repo.source, "grit/w1"),
           remoteRepository.opens.asScala.toVector
         ) ==> (
-          Right(Branch.OfferAnswer.Open(URI.create("https://remote.invalid/pull/1"))),
+          Right(
+            Branch.OfferAnswer
+              .Requested(
+                RemoteRepository.PullRequest.Open(URI.create("https://remote.invalid/pull/1"))
+              )
+          ),
           Vector("refs/heads/grit/w1", "refs/heads/main"),
           true,
           Vector(("grit/w1", "Fix it", "Fixed."))
@@ -171,7 +185,12 @@ object LocalBranchTests extends TestSuite {
           at(repo, repo.origin, "refs/heads/grit/w1") == pushed,
           remoteRepository.opens.size
         ) ==> (
-          Right(Branch.OfferAnswer.Closed(URI.create("https://remote.invalid/pull/1"))),
+          Right(
+            Branch.OfferAnswer.Requested(
+              RemoteRepository.PullRequest
+                .Closed(URI.create("https://remote.invalid/pull/1"), pushed)
+            )
+          ),
           true,
           1
         )

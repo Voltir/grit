@@ -5,6 +5,7 @@ import java.net.URI
 import scala.collection.immutable.VectorMap
 
 import grit.core.host.Branch
+import grit.core.host.RemoteRepository.PullRequest
 import grit.core.place.Place
 import grit.core.tool.{
   Args,
@@ -83,10 +84,12 @@ object Versioning {
   ): Either[SetRefusal, Toolbox[caps.CapSet^{branch}]] =
     Toolbox.of(described.over { (a, _) =>
       branch.offer(a.title, a.body) match {
-        case Right(Branch.OfferAnswer.Open(at)) =>
+        case Right(Branch.OfferAnswer.Requested(PullRequest.Open(at))) =>
           Outcome.Done(s"The branch is pushed; its pull request is open at $at.")
-        case Right(Branch.OfferAnswer.Merged(at)) => Outcome.Done(ended(at, "merged"))
-        case Right(Branch.OfferAnswer.Closed(at)) => Outcome.Done(ended(at, "closed"))
+        case Right(Branch.OfferAnswer.Requested(PullRequest.Merged(at, _))) =>
+          Outcome.Done(ended(at, "merged"))
+        case Right(Branch.OfferAnswer.Requested(PullRequest.Closed(at, _))) =>
+          Outcome.Done(ended(at, "closed"))
         case Right(Branch.OfferAnswer.NothingAhead) =>
           Outcome.Done(
             "Nothing was pushed and no pull request was opened: this run's branch holds " +

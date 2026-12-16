@@ -21,14 +21,10 @@ object Branch {
   /** What offering a run's branch came to. */
   enum OfferAnswer derives CanEqual {
 
-    /** Pushed; its pull request open at `at`. */
-    case Open(at: URI)
-
-    /** Nothing pushed: its pull request at `at` was merged; grit opens no other. */
-    case Merged(at: URI)
-
-    /** Nothing pushed: its pull request at `at` was closed unmerged; grit opens no other. */
-    case Closed(at: URI)
+    /** The branch has a pull request, standing as `pull`: pushed as it stands when open; nothing
+      * pushed, and no other opened, when merged or closed.
+      */
+    case Requested(pull: RemoteRepository.PullRequest)
 
     /** Nothing pushed or opened: the branch holds nothing origin's default branch lacks. */
     case NothingAhead

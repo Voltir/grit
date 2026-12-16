@@ -39,16 +39,13 @@ final class LocalBranch(
       if (!a) Right(Branch.OfferAnswer.NothingAhead)
       else
         remoteRepository.pullRequest(branch).flatMap {
-          case Some(RemoteRepository.PullRequest.Merged(at, _)) =>
-            Right(Branch.OfferAnswer.Merged(at))
-          case Some(RemoteRepository.PullRequest.Closed(at, _)) =>
-            Right(Branch.OfferAnswer.Closed(at))
-          case Some(RemoteRepository.PullRequest.Open(at)) =>
-            pushed().map(_ => Branch.OfferAnswer.Open(at))
+          case Some(open: RemoteRepository.PullRequest.Open) =>
+            pushed().map(_ => Branch.OfferAnswer.Requested(open))
+          case Some(ended) => Right(Branch.OfferAnswer.Requested(ended))
           case None =>
             pushed()
               .flatMap(_ => remoteRepository.open(branch, title, body))
-              .map(Branch.OfferAnswer.Open(_))
+              .map(at => Branch.OfferAnswer.Requested(RemoteRepository.PullRequest.Open(at)))
         }
     }
 
