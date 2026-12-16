@@ -3,7 +3,7 @@ package grit.core.inbox
 import java.time.Instant
 
 import grit.core.act.Delegation
-import grit.core.agent.BranchState
+import grit.core.agent.{BranchState, Subagents, WorkBrief}
 import grit.core.approval.Approval
 import grit.core.edge.{BranchRequest, InMemoryEdges, ToolRequests}
 import grit.core.id.{
@@ -23,9 +23,9 @@ import grit.core.id.{
 }
 import grit.core.identity.{Account, Membership, Principal, TestAccounts}
 import grit.core.job.{InFlight, InMemorySchedules, LastRun, Slot, Starting}
-import grit.core.message.{AssistantBlock, Cost, Message, SpendCap, Tokens, Usage}
+import grit.core.message.{AssistantBlock, Cost, Message, SpendCap, StopReason, Tokens, Usage}
 import grit.core.occasion.{Occasion, OccasionKey}
-import grit.core.place.{Place, WorkName}
+import grit.core.place.{Place, Repository, WorkName}
 import grit.core.speech.{InMemorySpeechStore, Reach}
 import grit.core.spend.Budget
 import grit.core.store.{
@@ -1043,5 +1043,31 @@ object InMemoryInbox {
       records,
       requests
     )
+  }
+
+  /** `asked` started in `inbox` as grit's own, believed at `WritesOut`, from `from`, as
+    * [[SpawnInbox.runOf]] reads it among `types` and `hosted`; its first turn ended replying
+    * `reply`: that turn.
+    */
+  def ranBefore(
+      inbox: InMemoryInbox,
+      types: Subagents,
+      hosted: Set[Repository],
+      asked: WorkBrief,
+      from: Classification,
+      reply: String
+  ): TurnRef = {
+    val turn = SpawnInbox
+      .runOf(types, hosted, Integrity.WritesOut, asked)
+      .flatMap(SpawnInbox.started(inbox, _, Account.Grit, from))
+      .fold(e => throw new java.lang.AssertionError(s"$e"), _.turn)
+    val said: Message.Assistant = Message.Assistant(
+      Vector(AssistantBlock.Text(reply)),
+      StopReason.EndTurn,
+      Usage.Zero,
+      "m"
+    )
+    inbox.finish(turn, Some(said), s"${TurnEnding.Replied}: $reply")
+    turn
   }
 }

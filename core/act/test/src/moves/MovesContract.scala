@@ -87,9 +87,9 @@ import grit.core.id.{
   TurnRef
 }
 import grit.core.identity.{Account, TestAccounts}
-import grit.core.inbox.{InMemoryInbox, SpawnInbox, TurnEnding}
+import grit.core.inbox.InMemoryInbox
 import grit.core.job.{Declared, Grace, Report, Schedule, ScheduleStore, Slot, SlotRule}
-import grit.core.message.{AssistantBlock, Message, StopReason, Tokens, Usage}
+import grit.core.message.{AssistantBlock, Message, StopReason}
 import grit.core.need.{Needs, PluginReads}
 import grit.core.occasion.{Occasion, OccasionKey, TestOccasions}
 import grit.core.period.Probability
@@ -2774,20 +2774,15 @@ object MovesContract {
   /** [[fix]] of `brief` started in `inbox` as grit's own, its first turn ended replying `reply`;
     * that turn.
     */
-  def ranBefore(inbox: InMemoryInbox, brief: String, reply: String): TurnRef = {
-    val turn = SpawnInbox
-      .runOf(Coders, Set(Scratch), Integrity.WritesOut, Trusted.asIs(fix(brief)).extract)
-      .flatMap(SpawnInbox.started(inbox, _, Account.Grit, FromPublic))
-      .fold(e => throw new java.lang.AssertionError(s"$e"), _.turn)
-    val said: Message.Assistant = Message.Assistant(
-      Vector(AssistantBlock.Text(reply)),
-      StopReason.EndTurn,
-      Usage(Tokens.Zero, Tokens.Zero, Tokens.Zero, None),
-      "m"
+  def ranBefore(inbox: InMemoryInbox, brief: String, reply: String): TurnRef =
+    InMemoryInbox.ranBefore(
+      inbox,
+      Coders,
+      Set(Scratch),
+      Trusted.asIs(fix(brief)).extract,
+      FromPublic,
+      reply
     )
-    inbox.finish(turn, Some(said), s"${TurnEnding.Replied}: $reply")
-    turn
-  }
 
   /** Each spawn note `inbox` holds: who wrote it, its brief, and what it is believed at. */
   def notes(inbox: InMemoryInbox): Vector[(Option[Account], String, Integrity)] =
