@@ -12,8 +12,9 @@ import grit.host.checkout.{LocalProcesses, Redaction}
 object OwnedClones {
 
   /** Git's processes for an owned clone, rooted at `root`, seeing what `LocalShell.passed` keeps of
-    * `environment`, never `SSH_AUTH_SOCK`. ssh offers `key` alone (the user's own files with none)
-    * and asks nothing.
+    * `environment`, never `SSH_AUTH_SOCK`, and `GIT_SSH_COMMAND`, `ssh -o IdentityAgent=none -o
+    * BatchMode=yes`, with `-i <key> -o IdentitiesOnly=yes` before them when `key` is given: ssh
+    * offers that key alone, or the user's own files with none, and asks nothing.
     */
   def processes(
       root: Path,

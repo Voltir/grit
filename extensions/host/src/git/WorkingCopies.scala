@@ -34,16 +34,30 @@ import grit.host.checkout.LocalTree
 
 /** Working copies of `repository`'s clone at `clone`, each at `root/{repository}/{work}` on the
   * branch `{branchPrefix}/{work}`, git run through `processes`. A copy's builds are stopped by
-  * `shutdown` through `inCopies`, and each is readied by `setUp` before it is given ([[opened]]).
+  * `shutdown` through `inCopies` before grit removes it or a hold on it ends, once a turn's
+  * `branch_state` has read it, and, at a sweep, for one unused past [[Abandoned]] that it keeps and
+  * no process holds (a failure said through `note`, nothing else changed). Each copy is readied by
+  * `setUp` through `inCopies` before it is given ([[opened]]).
   *
-  * Its first call sweeps, and so does its first after [[SweepEvery]]: a copy unused for [[Unused]],
-  * neither held nor holding changes never committed, is removed, its branch kept. A copy with
-  * changes goes once unused for [[Unpublished]] (changes discarded), or, with `leftovers`
-  * [[Leftovers.Committed]], once unused for [[Abandoned]] (changes committed first, and also when
-  * room is wanted at [[Most]]). A branch whose work origin's default branch holds, or whose pull
-  * request was merged or closed at its tip, is deleted with its copy. Each sweep makes at most
-  * [[SweepAsks]] calls to the remote. With `branches`, a new branch is cut only when the clone's
-  * origin is their target's remote ([[Remote.fetchedBy]]); `Failed` otherwise, naming both.
+  * Its first call sweeps, and so does its first after [[SweepEvery]]. A held copy is never removed.
+  * A copy unused for [[Unused]] holding no changes never committed is removed, its branch kept, and
+  * so is every directory there without its lock. A copy holding such changes goes only when unheld,
+  * said through `note` first: with `leftovers` [[Leftovers.Committed]], once unused for
+  * [[Abandoned]] or when room is wanted at [[Most]], its changes committed to its branch first (kept
+  * when they cannot be); else once unused for [[Unpublished]], its changes discarded. A copy unused
+  * past [[Abandoned]] that no process holds and that holds nothing never committed goes once its
+  * branch is done with: origin's default branch, as last fetched, holds all of it, or, with
+  * `branches`, its pull request was merged or closed with its tip its head. A branch nothing was
+  * committed to is never done with. A branch so left with no copy is deleted.
+  *
+  * With no `branches`, each `{branchPrefix}/{work}` branch with no copy, checked out in no worktree
+  * of the clone (none, when its worktrees cannot be listed), is deleted here when origin's default
+  * branch, as last fetched, holds all of it or its tip was committed past [[Unpublished]] ago, said
+  * through `note` first. With `branches`, a new branch is cut only when the clone's origin is their
+  * target's remote ([[Remote.fetchedBy]]), `Failed` otherwise, naming both, no copy or branch made;
+  * and each such branch that is done with is deleted on the remote first, then here once it is gone
+  * there, at most [[SweepAsks]] calls to the remote a sweep. A branch the remote moved or refused to
+  * delete is kept, said through `note`.
   */
 final class WorkingCopies(
     val repository: Repository,
@@ -66,16 +80,22 @@ final class WorkingCopies(
   // When this instance last swept, in epoch milliseconds; never, at first.
   private val lastSwept = new AtomicLong(Long.MinValue)
 
-  /** `work`'s copy, made on `{branchPrefix}/{work}` when it has none, never cut from HEAD: a new
-    * branch comes from origin's default branch, fetched first. [[HostError.NoCopyFree]] when [[Most]]
-    * copies exist and none is free to remove. `Failed`, nothing made, when that branch cannot be
-    * cut (no origin, no fetch, no default branch), or when its branch is checked out in a worktree
-    * elsewhere (a copy left under another root); also `Failed`, nothing run in it, when the copy is
-    * on another branch or none.
+  /** `work`'s copy, made on `{branchPrefix}/{work}` when it has none: an existing branch used as it
+    * stands, else a new one cut from origin's default branch, fetched first (with no tags), never
+    * from HEAD. At [[Most]] copies, the least recently used one neither held nor holding changes
+    * never committed is removed first, its branch kept; [[HostError.NoCopyFree]] when there is none.
+    * `Failed`, nothing made, when a new branch is wanted and the clone has no origin, it cannot be
+    * fetched, or its default branch cannot be read; `Failed`, naming the path, when its branch is
+    * checked out in a worktree elsewhere (a copy left under another root); `Failed`, nothing run in
+    * it, when the copy is on another branch or none, as one made under an earlier prefix is.
     *
-    * With `setUp`, a copy is given only once set up ([[SetUp.ran]]); a copy that fails set-up has its
-    * builds stopped and, if made now, is removed (its branch kept), else is kept as it was. Either is
-    * set up again at its next open. Another process's open of it is refused while set-up runs.
+    * With `setUp`, a copy is given only once it has passed ([[SetUp.ran]] through `inCopies`): one
+    * made now is set up first, and so is one that never passed (its process killed mid-way, or made
+    * before a set-up was declared). Another open of the same run in this process waits for that
+    * set-up, and other runs' opens do not wait on it; another process's open of it, bare or held, is
+    * refused while it runs (a bare one when that process declares a set-up too). When it fails,
+    * `Failed` says why: a copy made now has its builds stopped and is removed, its branch kept; one
+    * that was there is kept as it was. Either is set up again at its next open.
     */
   def opened(work: WorkName): Either[HostError, Path] = {
     val name = WorkName.value(work)

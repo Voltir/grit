@@ -47,8 +47,9 @@ object LocalListening {
   }
 
   /** This process's listener at `host:port` named in `dir`'s `listening/`, in place of the one it
-    * named before, until [[closed]]; `client` written as `dir/grit`, executable by this user alone.
-    * Why not, naming the file.
+    * named before, held until [[closed]] or the process ends; every entry no process holds is
+    * swept; and `client` written as `dir/grit`, executable by this user alone. Why not, naming the
+    * file.
     */
   def serving(dir: Path, host: String, port: Int, client: String): Either[String, Unit] = {
     val listening = dir.resolve(Listening)

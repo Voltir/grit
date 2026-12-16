@@ -30,13 +30,15 @@ import grit.core.host.{
 import grit.core.place.Place
 import grit.host.checkout.Checkout.attempt
 
-/** [[Runs]] under `root` on this machine, each command started as [[LocalProcesses]] starts one,
-  * its output in a file under `.grit/runs` in the checkout, which git ignores, removed when the run
-  * is forgotten or this is closed. Its first start kills what a dead one left running.
+/** [[Runs]] under `root` on this machine, each command started as [[LocalProcesses]] starts one
+  * (the passed environment, `redaction` over what it shows), its output and errors in a file under
+  * `.grit/runs` in the checkout, which git ignores, removed when the run is forgotten or this is
+  * closed. Its first start in the checkout kills, with what it started, each run a process that
+  * ended without [[close]] left going, and removes its files.
   *
-  * Each command waits at most [[Admissions.Within]] to be admitted ([[LocalResourceRequests.at]]),
-  * holding its capacity until it ends. All see `GRIT_ADMITTED=1`; an admitted one also
-  * `GRIT_ADMITTED_CPUS`, [[Admission.cores]].
+  * Each command waits at most [[Admissions.Within]] to be admitted for its request
+  * ([[LocalResourceRequests.at]]), as `CapacityHolder.of(<argv, redacted>, at)`, holding it until it
+  * ends. All see `GRIT_ADMITTED=1`; an admitted one also `GRIT_ADMITTED_CPUS`, [[Admission.cores]].
   */
 final class LocalRuns private[checkout] (
     root: Path,

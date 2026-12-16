@@ -17,8 +17,9 @@ import grit.core.host.*
 import grit.core.place.Place
 import grit.host.checkout.{LocalMemory, LocalTree}
 
-/** [[Admissions]] kept in a directory of this machine, shared by every process opening it; a hold is
-  * freed when it is closed or its process ends. Holders of another scope are `None`.
+/** [[Admissions]] kept in a directory of this machine, its holds and waiters shared by every
+  * process opening it; each is freed when it is closed or its process ends. Holders of another
+  * scope are `None`.
   */
 final class LocalAdmissions private (
     dir: Path,
