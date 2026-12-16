@@ -22,8 +22,19 @@ import grit.core.host.{
 import grit.core.place.Directory
 import grit.edge.http.{Answer, Challenge, Lines, Listen, Listener, Response, Status, Verb}
 
-/** The machine's capacity admitted to builds started outside grit, over loopback HTTP. Its wire
-  * grammar is in `core/edge/README.md` (`grit.edge.machine`).
+/** The machine's capacity admitted to builds started outside grit, over loopback HTTP, every
+  * request bearing `Authorization: Bearer <token>` (401 otherwise):
+  *
+  *   - `POST /command/machine_admit`, a body `{"v": 1, "dir": "<absolute checkout root>",
+  *     "argv": ["<program>", "<arg>", …]}` (400 for any other `v` or shape), held open and
+  *     answered a line at a time: `unrequested` when no line of `dir`'s requests begins `argv`;
+  *     `unavailable <why>` when they or the capacity cannot be read; `refused <why>` when it is
+  *     not admitted to its capacity in time; else `waiting <totals>` each [[Beat]] while it waits,
+  *     then `admitted <cores>` ([[Admission.cores]]), then `beat` each [[Beat]]. Its share is held,
+  *     for `argv` redacted by `redact` at `dir` on `machine`, until a line cannot be sent (the
+  *     client has gone) or the listener closes.
+  *   - `GET /command/machine_capacity`: the standing, naming this deployment's holders, every
+  *     other as "another run"; 503 with why when it cannot be read.
   */
 object MachineListener {
 

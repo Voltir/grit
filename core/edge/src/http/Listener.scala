@@ -106,9 +106,12 @@ object Listener {
     * Answered without `answer`: a body over [[BodyMost]], 413; a body not UTF-8, or a target
     * [[Request.of]] refuses, 400 (`*` 404); a request once closing has begun, 503. An `answer` that
     * throws, short of a `VirtualMachineError`, is answered 500, its throwable's class and message
-    * logged, never the request's query, headers or body. `Refused` when `at` cannot be listened on:
-    * its port is taken, its host does not resolve, or it is [[Listen.loopback]] and resolves to an
-    * address that is not. A `Right` dropped without [[Listener.close]] goes on answering.
+    * and the request's verb and path logged, never its query, headers or body. A response the
+    * client has gone before is dropped, `answer` having run. A HEAD is answered with no body. A held
+    * answer's body runs on the request's own thread, and `close` interrupts it as it does any
+    * answer. `Refused` when `at` cannot be listened on: its port is taken, its host does not
+    * resolve, or it is [[Listen.loopback]] and resolves to an address that is not. A `Right`
+    * dropped without [[Listener.close]] goes on answering.
     */
   def open(
       at: Listen,

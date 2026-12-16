@@ -74,16 +74,3 @@ builds started outside grit: a person's, Claude Code's, another repository's.
 
 What the code cannot say: a hold ends when the client's connection does, but the listener learns
 that only when a line it sends fails, so a closed client's hold is freed within two beats (`MachineListener.Beat`).
-
-### `MachineListener`'s wire grammar
-
-Every request bears `Authorization: Bearer <token>`, and is refused `401` otherwise.
-
-- `POST /command/machine_admit`, a body `{"v": 1, "dir": "<absolute checkout root>", "argv": ["<program>", "<arg>", …]}`
-  (`400` for any other `v` or shape), held open and answered a line at a time: `unrequested` when no
-  line of `dir`'s requests begins `argv`; `unavailable <why>` when they or the capacity cannot be
-  read; `refused <why>` when it is not admitted to its capacity in time; else `waiting <totals>` each
-  beat while it waits, then `admitted <cores>`, then `beat` each beat. Its share is held, for `argv`
-  redacted at `dir` on the machine, until a line cannot be sent or the listener closes.
-- `GET /command/machine_capacity`: the standing, naming this deployment's holders and every other as
-  "another run"; `503` with why when it cannot be read.
