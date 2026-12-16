@@ -194,23 +194,16 @@ object LocalEdge {
       work.setUp
     )
 
-  /** The edge that serves `hosted`'s repository at its place from `held`, named
-    * [[Deployment.edgeOf]] it: registered for grit, it offers there the coding tools
-    * `hosted.allowlist` permits, run in the working copy of the run each request is routed to (a
-    * spawned child's, by its name) on `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of `deployment` and
-    * `secrets`), each commit compiled first with the clone's `compile` when it declares one, each
-    * allowlisted command waiting to be admitted in `admissions`, each
-    * shell read of its sources answering after the line naming the clone's `sources` when it
-    * declares them, the repository's instruction file read again every `every`, as [[over]]'s is,
-    * and `offer_pull_request` when every run in the clone pushes
-    * ([[grit.kit.deployment.PullRequests.FromEveryRun]]), opened at open with the token its
-    * environment file holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to
-    * its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its
-    * copies' sweeps remove, and any advert that later fails, is logged under `grit.serve`.
-    * Refused at open when its served runs' token is refused as
-    * [[grit.core.secret.Secret.read]] refuses it, or its place cannot be registered or first
-    * advertised. Closing it stops its server, its adverts, and every command its tools left
-    * running.
+  /** The edge that serves `hosted`'s repository at its place from `held` ([[Deployment.edgeOf]]):
+    * registered for grit, it offers the coding tools `hosted.allowlist` permits, each run in the
+    * working copy its request is routed to, each `run` judged by a machine guard ([[Launch.guarding]])
+    * and admitted in `admissions`, and `offer_pull_request` when every run in the clone pushes
+    * ([[grit.kit.deployment.PullRequests.FromEveryRun]]), opened with the token its environment file
+    * holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to its branch once its
+    * copy is abandoned ([[WorkingCopies.Leftovers.Committed]]). Refused at open when its served runs'
+    * token is refused as [[grit.core.secret.Secret.read]] refuses it, or its place cannot be
+    * registered or first advertised. Closing it stops its server, its adverts, and every command its
+    * tools left running.
     */
   private[run] def served(
       hosted: Deployment.Hosted,

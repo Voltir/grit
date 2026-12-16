@@ -516,27 +516,16 @@ enum DeploymentRefusal {
   }
 }
 
-/** A deployment of grit, declared in code. Of its fields, those their names and types leave
-  * open: `worksIn`, which conversations with no directory work in a service one of its edges
-  * hosts; `reaches`, which conversations' addressed turns also reach one; `plugins`, those it
-  * posts to; `policy`, the model policy its calls are made under, laid over by the model
-  * settings the database keeps; `placer`, how messages are placed on the agenda; `speaking`,
-  * whether and within what it speaks where it was not addressed (ADR 0022); `shadows`, the
-  * variants of triage's question it records beside live triage; `knowledge`, the corpora its
-  * shadows' question sets ask about, and its turns' offering by the services they supply;
-  * `review`, the review of one of those it picks heard messages for; `recipe`, what shapes
-  * each turn by what it answers; `persona`, the name its turns are told
-  * ([[grit.turn.TurnPrompt.called]]) and `about` reports; `jobs` and `schedules`, those it
-  * declares itself beside its plugins' (ADR 0029), and `allJobs` every job, its plugins' and
-  * its own, by name, as its runs find them; `visibility`, who may see what (ADR 0030);
-  * `identities`, the attester it trusts for each realm and the email domains it claims (ADR
-  * 0071); `files`, how long its file area keeps a file and how much (ADR 0045); `formats`,
-  * what every file kept there is read with, by an edge that puts it and by `file_read` alike
-  * (ADR 0044); `repositories`, how runs work in each repository its coding subagents work in, and `hosted`, those
-  * a coding type works in, each on its machine; `machines`, which machine runs each
-  * conversation's workflows. The database and the model's keys come from the environment
-  * ([[grit.kit.environment.Secrets]]), and each edge's credentials from its own
-  * [[ServedEdge.needs]].
+/** A deployment of grit, declared in code. `worksIn` links conversations with no directory to the
+  * services one of its edges hosts; `reaches` links conversations' addressed turns to one more;
+  * `speaking` is whether and within what it speaks unaddressed (ADR 0022); `allJobs` is every job
+  * by name, its plugins' and its own (`jobs` and `schedules` its own, beside its plugins', ADR
+  * 0029); `identities` is the attester it trusts for each realm (ADR 0071); `files` and `formats`
+  * are its file area's bounds and its reading (ADRs 0045, 0044); `repositories` is how runs work in
+  * each repository its coding subagents work in, `hosted` those a coding type works in, each on its
+  * machine; `machines` says which machine runs each conversation's workflows. The database and the
+  * model's keys come from the environment ([[grit.kit.environment.Secrets]]), and each edge's
+  * credentials from its own [[ServedEdge.needs]].
   */
 final case class Deployment private (
     edges: Vector[ServedEdge],

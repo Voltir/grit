@@ -425,21 +425,16 @@ object Work {
   )
 
   /** `asked` run as `under` supplies it and `here` serves it, through the console of the
-    * deployment's engine ([[Kit.console]]), the coding tools served with `beside` when given,
-    * each model call printed through `print` as it goes and once answered, the task given at most
-    * `cap` turns. Dry: the first model call the file's text would make is shown ([[shown]]) and
-    * nothing is said. Otherwise the text is said and its turns awaited ([[said]]), `asked.check`
-    * run after each that answers. The run goes on in `here`'s directory, or with `asked.in` as a
-    * run of work in that repository's clone on this machine (`under.secrets.clones`), worked in
-    * as `under.deployment.repositories` declares, in its own working copy, held while it runs
-    * and removed once its pull request is open or merged. Its branch is pushed and offered as the
-    * repository's pull requests say ([[grit.kit.deployment.PullRequests]]).
+    * deployment's engine ([[Kit.console]]), the coding tools served with `beside` when given, each
+    * model call printed through `print`, the task given at most `cap` turns. Dry: the first model
+    * call is shown ([[shown]]) and nothing is said. Otherwise the text is said and its turns awaited
+    * ([[said]]). With `asked.in`, the run works in that repository's clone on this machine, in its
+    * own working copy, held while it runs and removed once its pull request is open or merged.
     * [[Stopped.Refused]]: the file unread or blank ([[text]]); dry while a model key is set
-    * ([[keyed]]); the repository undeclared, held on a machine other than the engine's, with no
-    * clone here or one that is no directory, or its remote's token unset or refused; a tool `here` offers that cannot be served; the database
-    * unreachable; `under.admit` refuses, or, for a run `--in`, another process runs the engine (a
-    * lock taken here is held until the process ends); the copy cannot be held; or, dry, as
-    * [[shown]] refuses. [[Stopped.Failed]]: as [[said]] fails.
+    * ([[keyed]]); the repository undeclared, held on another machine, with no usable clone here, or
+    * its remote's token unset or refused; a tool `here` offers that cannot be served; the database
+    * unreachable; `under.admit` refuses; the copy cannot be held; or, dry, as [[shown]] refuses.
+    * [[Stopped.Failed]]: as [[said]] fails.
     */
   def run(
       asked: Asked,
@@ -599,15 +594,11 @@ object Work {
     }
 
   /** `asked` run as `under` supplies it, through the console of the deployment's engine
-    * ([[Kit.console]]), `here` served first and each model call printed through `print` as it
-    * goes and once answered, once `admit` allows who runs the engine: dry, the first model call
-    * `text` said would make, shown ([[shown]]) and nothing said; otherwise `text` said and its
-    * turns awaited, up to `cap` ([[said]]), `asked.check` run among runs where `where` says
-    * ([[checked]]); a run in a working copy holds it while it runs. [[Stopped.Refused]]: the
-    * database cannot be reached, `admit` refuses (the console is never opened, and an engine lock
-    * taken here is held until the process ends), the copy cannot be held (as
-    * [[HostError.message]] says, [[HostError.NoCopyFree]] among them), or, dry, as [[shown]]
-    * refuses. [[Stopped.Failed]]: as [[said]] fails.
+    * ([[Kit.console]]), with `here` served first, once `admit` allows who runs the engine. Dry:
+    * `text`'s first model call is shown ([[shown]]) and nothing said. [[Stopped.Refused]]: the
+    * database cannot be reached, `admit` refuses, the copy cannot be held ([[HostError.message]],
+    * [[HostError.NoCopyFree]] among them), or, dry, as [[shown]] refuses. [[Stopped.Failed]]: as
+    * [[said]] fails.
     */
   private def served(
       asked: Asked,
