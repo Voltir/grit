@@ -147,14 +147,21 @@ object AnalyticsTypesTests extends TestSuite {
       )
     }
 
-    test("a report names each field its property does not offer, the filter's among them") {
+    test(
+      "a report names each field its property does not offer, matched by case, the filter's among them"
+    ) {
       val filter = Filter.of(dimension("browser"), Filter.Test.Contains, "Chrome")
       (
-        asked(dimensions = Vector("pagePath", "fooBar"), metrics = Vector("barBaz"))
+        asked(dimensions = Vector("pagePath", "pagepath", "fooBar"), metrics = Vector("barBaz"))
           .map(_ => ()),
         asked(filter = filter.toOption).map(_ => ())
       ) ==> (
-        Left(Asked.Fault.Unoffered(Vector(dimension("fooBar")), Vector(metric("barBaz")))),
+        Left(
+          Asked.Fault.Unoffered(
+            Vector(dimension("pagepath"), dimension("fooBar")),
+            Vector(metric("barBaz"))
+          )
+        ),
         Left(Asked.Fault.Unoffered(Vector(dimension("browser")), Vector.empty))
       )
     }

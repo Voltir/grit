@@ -1054,16 +1054,16 @@ object RunFixtures {
     None
   )
 
-  /** `remind` at `version`, within one delegate: it delegates [[Fixing]] as `d` and replies
-    * what came of it (a reply's text, else the case), telling `seen`.
+  /** `remind` at `version`, within one delegate: it delegates [[Fixing]], briefed `brief`, as
+    * `d` and replies what came of it (a reply's text, else the case), telling `seen`.
     */
-  def delegating(version: Int, seen: Seen = new Seen): Moving =
+  def delegating(version: Int, seen: Seen = new Seen, brief: String = Fixing.brief): Moving =
     new Moving(
       version,
       MoveLimits.of(0, 0, 0, delegates = 1).fold(sys.error, identity),
       (n, m) => {
         val r = m
-          .delegate(move("d"), n.map(_ => Fixing))
+          .delegate(move("d"), n.map(_ => Fixing.copy(brief = brief)))
           .fold(
             _.toString,
             {

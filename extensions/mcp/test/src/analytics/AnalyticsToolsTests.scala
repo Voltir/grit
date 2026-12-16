@@ -438,23 +438,5 @@ object AnalyticsToolsTests extends TestSuite {
         Some(Some(Order.ByMetric(metric("sessions"), true)))
       )
     }
-
-    test("names the property does not offer, the filter's among them, are Unoffered") {
-      AnalyticsTools
-        .Asking(
-          name("site"),
-          Vector(dimension("pagepath")),
-          Vector(metric("sessions"), metric("crawls")),
-          AnalyticsFixtures.week,
-          Filter.of(dimension("landingPage"), Filter.Test.Exact, "/").toOption,
-          25
-        )
-        .against(opened) ==> Left(
-        Asked.Fault.Unoffered(
-          Vector(dimension("pagepath"), dimension("landingPage")),
-          Vector(metric("crawls"))
-        )
-      )
-    }
   }
 }

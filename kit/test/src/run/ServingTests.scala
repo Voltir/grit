@@ -120,8 +120,13 @@ object ServingTests extends TestSuite {
   private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
 
   /** `repo`'s origin as a remote repository, its token in [[TokenVar]]. */
-  private def remoteOf(repo: GitFixture.Repo^): RemoteRepository.Declared = {
-    val origin = repo.origin.toString
+  private def remoteOf(repo: GitFixture.Repo^): RemoteRepository.Declared =
+    remoteAt(repo.origin.toString)
+
+  /** The remote repository whose pull requests are opened at `origin`, its token in
+    * [[TokenVar]].
+    */
+  private def remoteAt(origin: String): RemoteRepository.Declared = {
     new RemoteRepository.Declared(
       "acme/app",
       Place.under(Namespace.Service, Vector("github", "acme", "app")),
@@ -638,36 +643,36 @@ object ServingTests extends TestSuite {
     test(
       "a coding child at a repository whose every run pushes reads its pull request at member where the repository is capped at member; one whose grit work alone pushes is offered no offer_pull_request"
     ) {
-      GitFixture.inRepository { repo =>
-        val capped = Visibility
-          .of(
-            Compartments.Shipped,
-            RoomLabels.Public,
-            Vector.empty,
-            Vector.empty,
-            caps = Vector(Cap(GitFixture.repository.place, Integrity.Member))
-          )
-          .fold(e => sys.error(e.toString), identity)
-        val answer = Outcome.Done(
-          "The branch is pushed; its pull request is open at https://github.com/acme/app/pull/7."
+      // Its tools are described, never run: no clone or origin is reached.
+      val remote = remoteAt("/nowhere/origin.git")
+      val capped = Visibility
+        .of(
+          Compartments.Shipped,
+          RoomLabels.Public,
+          Vector.empty,
+          Vector.empty,
+          caps = Vector(Cap(GitFixture.repository.place, Integrity.Member))
         )
-        // What a child's turn believes the answer of its offer_pull_request at, as the engine
-        // describes the tool to it.
-        def believed(pullRequests: PullRequests): Option[Integrity] =
-          Launch
-            .spawnable(served(pullRequests), hosts = true)(SubagentFixtures.coder)
-            .flatMap(_.hosted.find(_.name == Versioning.Name))
-            .map(t =>
-              capped.believedAt(
-                GitFixture.repository.place,
-                t.output.at(Integrity.Authority, answer)
-              )
+        .fold(e => sys.error(e.toString), identity)
+      val answer = Outcome.Done(
+        "The branch is pushed; its pull request is open at https://github.com/acme/app/pull/7."
+      )
+      // What a child's turn believes the answer of its offer_pull_request at, as the engine
+      // describes the tool to it.
+      def believed(pullRequests: PullRequests): Option[Integrity] =
+        Launch
+          .spawnable(served(pullRequests), hosts = true)(SubagentFixtures.coder)
+          .flatMap(_.hosted.find(_.name == Versioning.Name))
+          .map(t =>
+            capped.believedAt(
+              GitFixture.repository.place,
+              t.output.at(Integrity.Authority, answer)
             )
-        (
-          believed(PullRequests.FromEveryRun(remoteOf(repo))),
-          believed(PullRequests.FromWorkCommand(remoteOf(repo)))
-        ) ==> (Some(Integrity.Member), None)
-      }
+          )
+      (
+        believed(PullRequests.FromEveryRun(remote)),
+        believed(PullRequests.FromWorkCommand(remote))
+      ) ==> (Some(Integrity.Member), None)
     }
 
     test(

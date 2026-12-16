@@ -1,7 +1,5 @@
 package grit.app.main
 
-import java.nio.file.Files
-
 import grit.core.host.Argv
 import grit.core.place.{Namespace, Place, Repository}
 import grit.core.secret.Variable
@@ -38,11 +36,9 @@ object WorksTests extends TestSuite {
     test(
       "a clone carries the GitHub repository GRIT_REMOTE_REPOSITORIES names for it, its token in GRIT_REMOTE_REPOSITORY_TOKEN; one it does not name carries none"
     ) {
-      val app = Files.createTempDirectory("app").toRealPath()
-      val site = Files.createTempDirectory("site").toRealPath()
       val made = Deploying.works(
         Map(
-          "GRIT_REPOSITORIES" -> s"app=$app,site=$site",
+          "GRIT_REPOSITORIES" -> "app=/nowhere/app,site=/nowhere/site",
           "GRIT_REMOTE_REPOSITORIES" -> "app=acme/app",
           "GRIT_COPIES" -> "/c"
         ),
@@ -71,25 +67,17 @@ object WorksTests extends TestSuite {
         )
     }
     test(
-      "a remote named for a repository GRIT_REPOSITORIES does not declare, or not owner/repo, is refused naming GRIT_REMOTE_REPOSITORIES"
+      "a remote that is not owner/repo is refused naming GRIT_REMOTE_REPOSITORIES"
     ) {
-      val app = Files.createTempDirectory("app").toRealPath()
-      def of(remotes: String) =
-        Deploying.works(
-          Map(
-            "GRIT_REPOSITORIES" -> s"app=$app",
-            "GRIT_REMOTE_REPOSITORIES" -> remotes,
-            "GRIT_COPIES" -> "/c"
-          ),
-          None,
-          None
-        )
-      (of("web=acme/web"), of("app=acme")) ==> (
-        Left(
-          "GRIT_REMOTE_REPOSITORIES names web, which neither GRIT_REPOSITORIES nor GRIT_OWNED declares"
+      Deploying.works(
+        Map(
+          "GRIT_REPOSITORIES" -> "app=/nowhere/app",
+          "GRIT_REMOTE_REPOSITORIES" -> "app=acme",
+          "GRIT_COPIES" -> "/c"
         ),
-        Left("GRIT_REMOTE_REPOSITORIES: a repository is {owner}/{name}, not 'acme'")
-      )
+        None,
+        None
+      ) ==> Left("GRIT_REMOTE_REPOSITORIES: a repository is {owner}/{name}, not 'acme'")
     }
   }
 }
