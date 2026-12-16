@@ -211,7 +211,7 @@ object WorkLiveTests extends TestSuite {
                   r,
                   g,
                   Clock.system(),
-                  () => None,
+                  _ => None,
                   first += _
                 )
                 .map(_ => ())
@@ -229,7 +229,7 @@ object WorkLiveTests extends TestSuite {
                   r,
                   g,
                   Clock.system(),
-                  () => None,
+                  _ => None,
                   second += _
                 )
                 .map(_ => ())
@@ -303,7 +303,7 @@ object WorkLiveTests extends TestSuite {
                   r,
                   g,
                   Clock.system(),
-                  () => None,
+                  _ => None,
                   lines += _
                 )
                 .map(_ => ())

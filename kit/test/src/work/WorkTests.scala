@@ -349,7 +349,7 @@ object WorkTests extends TestSuite {
           TurnEnding.Answered,
           turn,
           8,
-          Some(Work.Verdict.Passed(Some(Right(stands)))),
+          Some(Work.Verdict.Passed(Some(Work.Stood(Right(stands), Vector.empty)))),
           last
         )
       (
@@ -366,12 +366,22 @@ object WorkTests extends TestSuite {
           TurnEnding.Answered,
           2,
           8,
-          Some(Work.Verdict.Passed(Some(Left(HostError.Failed("unreachable"))))),
+          Some(
+            Work.Verdict.Passed(
+              Some(Work.Stood(Left(HostError.Failed("unreachable")), Vector.empty))
+            )
+          ),
           None
         )
       ) ==> (
-        Work.After.Offered(at, s"[main] w2: the check passed; its pull request is open: $at"),
-        Work.After.Offered(at, s"[main] w2: the check passed; its pull request was merged: $at"),
+        Work.After.Offered(
+          Work.Offering.Own(at),
+          s"[main] w2: the check passed; its pull request is open: $at"
+        ),
+        Work.After.Offered(
+          Work.Offering.Own(at),
+          s"[main] w2: the check passed; its pull request was merged: $at"
+        ),
         Work.After.Fail(
           s"w2: the check passed, but its pull request $at was closed; grit does not open " +
             "another. Run the task under a new --run name to offer the change again."
@@ -418,7 +428,7 @@ object WorkTests extends TestSuite {
           TurnEnding.Answered,
           2,
           8,
-          Some(Work.Verdict.Unchecked(Right(stands))),
+          Some(Work.Verdict.Unchecked(Work.Stood(Right(stands), Vector.empty))),
           None
         )
       (
@@ -427,7 +437,10 @@ object WorkTests extends TestSuite {
         unchecked(Branch.Stands.Unpushed),
         unchecked(Branch.Stands.Pushed)
       ) ==> (
-        Work.After.Offered(at, s"[main] w2: it answered; its pull request is open: $at"),
+        Work.After.Offered(
+          Work.Offering.Own(at),
+          s"[main] w2: it answered; its pull request is open: $at"
+        ),
         Work.After.Fail(
           s"w2: it answered, but its pull request $at was closed; grit does not open another. " +
             "Run the task under a new --run name to offer the change again."
@@ -438,6 +451,127 @@ object WorkTests extends TestSuite {
         Work.After.Fail(
           "w2: it answered, but no pull request is open for its branch; the run ends with nothing offered"
         )
+      )
+    }
+
+    test(
+      "with no check, a turn that answered with its own branch not offered stops offered, naming each pull request open or merged from a run it delegated to"
+    ) {
+      def unchecked(own: Branch.Stands) =
+        Work.after(
+          "w2",
+          TurnEnding.Answered,
+          2,
+          8,
+          Some(Work.Verdict.Unchecked(Work.Stood(Right(own), Delegated.offering))),
+          None
+        )
+      (unchecked(Branch.Stands.Unpushed), unchecked(Branch.Stands.Pushed)) ==> (
+        Work.After.Offered(
+          Work.Offering.Delegates(Delegated.parser),
+          "[main] w2: it answered; its own branch is not pushed, but work it delegated is offered\n" +
+            Delegated.lines
+        ),
+        Work.After.Offered(
+          Work.Offering.Delegates(Delegated.parser),
+          "[main] w2: it answered; no pull request is open for its own branch, but work it " +
+            "delegated is offered\n" + Delegated.lines
+        )
+      )
+    }
+
+    test(
+      "a passed check with its own branch not offered stops offered on a delegate's pull request, and goes on as before with none"
+    ) {
+      def passed(delegated: Vector[Work.DelegatedBranch]) =
+        Work.after(
+          "w2",
+          TurnEnding.Answered,
+          2,
+          8,
+          Some(Work.Verdict.Passed(Some(Work.Stood(Right(Branch.Stands.Unpushed), delegated)))),
+          None
+        )
+      (passed(Delegated.offering), passed(Vector.empty)) ==> (
+        Work.After.Offered(
+          Work.Offering.Delegates(Delegated.parser),
+          "[main] w2: the check passed in its own copy; its own branch is not pushed, but work " +
+            "it delegated is offered\n" + Delegated.lines
+        ),
+        Work.After.GoOn(
+          3,
+          WentOn.Unpushed,
+          "[main] w2: the check passed, but its branch is not pushed; going on in a fresh turn " +
+            "(turn 3 of at most 8)"
+        )
+      )
+    }
+
+    test("an offered run names each delegate's pull request after its own") {
+      val own = URI.create("https://remote.invalid/pull/3")
+      Work.after(
+        "w2",
+        TurnEnding.Answered,
+        2,
+        8,
+        Some(
+          Work.Verdict.Unchecked(
+            Work.Stood(Right(Branch.Stands.Requested(PullRequest.Open(own))), Delegated.offering)
+          )
+        ),
+        None
+      ) ==> Work.After.Offered(
+        Work.Offering.Own(own),
+        s"[main] w2: it answered; its pull request is open: $own\n" + Delegated.lines
+      )
+    }
+
+    test(
+      "a delegate's pull request closed, its branch unpushed or pushed, or how it stands unread offers nothing, the run failing or going on as before; its own pull request closed or its branch unread fails it whatever its delegates opened"
+    ) {
+      val own = URI.create("https://remote.invalid/pull/3")
+      val nothing = Vector(
+        Work.DelegatedBranch(
+          Delegated.named("fix-a"),
+          Right(Branch.Stands.Requested(PullRequest.Closed(Delegated.parser, "c")))
+        ),
+        Work.DelegatedBranch(Delegated.named("fix-b"), Right(Branch.Stands.Unpushed)),
+        Work.DelegatedBranch(Delegated.named("fix-c"), Right(Branch.Stands.Pushed)),
+        Work.DelegatedBranch(Delegated.named("fix-d"), Left(HostError.Failed("no such branch")))
+      )
+      def after(verdict: Work.Verdict) =
+        Work.after("w2", TurnEnding.Answered, 2, 8, Some(verdict), None)
+      (
+        after(Work.Verdict.Unchecked(Work.Stood(Right(Branch.Stands.Unpushed), nothing))),
+        after(Work.Verdict.Passed(Some(Work.Stood(Right(Branch.Stands.Pushed), nothing)))),
+        after(
+          Work.Verdict.Unchecked(
+            Work.Stood(
+              Right(Branch.Stands.Requested(PullRequest.Closed(own, "c"))),
+              Delegated.offering
+            )
+          )
+        ),
+        after(
+          Work.Verdict.Unchecked(
+            Work.Stood(Left(HostError.Failed("unreachable")), Delegated.offering)
+          )
+        )
+      ) ==> (
+        Work.After.Fail(
+          "w2: it answered, but its branch is not pushed; the run ends with nothing offered"
+        ),
+        Work.After.GoOn(
+          3,
+          WentOn.Unopened,
+          "[main] w2: the check passed, but no pull request is open for its branch; going on in " +
+            "a fresh turn (turn 3 of at most 8)"
+        ),
+        Work.After.Fail(
+          s"w2: it answered, but its pull request $own was closed; grit does not open another. " +
+            "Run the task under a new --run name to offer the change again."
+        ),
+        Work.After.Fail("w2: it answered, but how its branch stands cannot be read: unreachable")
       )
     }
 
@@ -703,7 +837,7 @@ object WorkTests extends TestSuite {
               Clock.system(),
               _ => ()
             ) { (where, _, _, _) =>
-              where.within((_, stands) => stands()) match {
+              where.within((_, stands) => stands(Vector.empty)) match {
                 case Right(s) => Right(s)
                 case Left(e) => Left(e.message)
               }
@@ -711,8 +845,48 @@ object WorkTests extends TestSuite {
             .flatten
         }
         (stood(PullRequests.FromWorkCommand(declaring(origin))), stood(PullRequests.Off)) ==> (
-          Right(Some(Right(Branch.Stands.Unpushed))),
+          Right(Some(Work.Stood(Right(Branch.Stands.Unpushed), Vector.empty))),
           Right(None)
+        )
+      }
+    }
+
+    test(
+      "a run in a clone that declares a remote reads how the branch of each run it delegated to stands, a run the clone holds no branch for as Left"
+    ) {
+      GitFixture.inRepository { repo =>
+        val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+        val open = remote.openedBefore("grit/fix-parser")
+        val deployment = declaring(PullRequests.FromWorkCommand(GitFixture.declared(remote)))
+        Work
+          .placed(
+            Some(Work.InRepository(GitFixture.repository, Some(GitFixture.work("w1")))),
+            "say hello",
+            supplied(deployment, holding(repo.source) + (TokenVar -> GitFixture.token)),
+            here(repo.root),
+            Clock.system(),
+            _ => ()
+          ) { (where, _, _, _) =>
+            where
+              .within { (_, stands) =>
+                // A delegate's branch in the clone, pushed. Holding a copy sweeps a branch holding
+                // nothing past main, so it is made once the run's copy is held.
+                val _ = GitFixture.git(repo, repo.source, "branch", "grit/fix-parser")
+                val _ = GitFixture.git(repo, repo.source, "push", "origin", "grit/fix-parser")
+                stands(Vector(Delegated.named("fix-parser"), Delegated.named("fix-absent")))
+                  .map(_.delegated.map(d => (WorkName.value(d.run), d.stands.left.map(_.message))))
+              }
+              .left
+              .map(_.message)
+          } ==> Right(
+          Right(
+            Some(
+              Vector(
+                ("fix-parser", Right(Branch.Stands.Requested(PullRequest.Open(open)))),
+                ("fix-absent", Left("The clone has no branch grit/fix-absent."))
+              )
+            )
+          )
         )
       }
     }
@@ -744,14 +918,38 @@ object WorkTests extends TestSuite {
               .within((copy, stands) =>
                 (
                   GitFixture.git(repo, copy, "rev-parse", "--abbrev-ref", "HEAD").output.text.trim,
-                  stands()
+                  stands(Vector.empty)
                 )
               )
               .left
               .map(_.message)
-          } ==> Right(Right(("agent/w1", Some(Right(Branch.Stands.Unpushed)))))
+          } ==> Right(
+          Right(("agent/w1", Some(Work.Stood(Right(Branch.Stands.Unpushed), Vector.empty))))
+        )
       }
     }
+  }
+
+  /** Two runs a task delegated to, `fix-parser`'s pull request open at `parser` and `fix-docs`'
+    * merged, and the lines `grit work` names them in after its own.
+    */
+  private object Delegated {
+    val parser: URI = URI.create("https://remote.invalid/pull/1")
+    val docs: URI = URI.create("https://remote.invalid/pull/2")
+    def named(run: String): WorkName = WorkName.of(run).fold(sys.error, identity)
+    val offering: Vector[Work.DelegatedBranch] = Vector(
+      Work.DelegatedBranch(
+        named("fix-parser"),
+        Right(Branch.Stands.Requested(PullRequest.Open(parser)))
+      ),
+      Work.DelegatedBranch(
+        named("fix-docs"),
+        Right(Branch.Stands.Requested(PullRequest.Merged(docs, "m")))
+      )
+    )
+    val lines: String =
+      s"[main] w2: the run fix-parser it delegated to: its pull request is open: $parser\n" +
+        s"[main] w2: the run fix-docs it delegated to: its pull request was merged: $docs"
   }
 
   /** What [[Work.placed]] answers for a run of `in` under `deployment` and `env`, `use` given

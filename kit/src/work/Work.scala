@@ -11,7 +11,17 @@ import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Reply, TurnStatus}
 import grit.core.host.Branch.Stands.{Pushed, Requested, Unpushed}
 import grit.core.host.RemoteRepository.PullRequest.{Closed, Merged, Open}
-import grit.core.host.{Admissions, Argv, Branch, Clipped, HostError, MachineName, Processes, Runs}
+import grit.core.host.{
+  Admissions,
+  Argv,
+  Branch,
+  Clipped,
+  HostError,
+  MachineName,
+  Processes,
+  RemoteRepository,
+  Runs
+}
 import grit.core.id.{Sha256, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
 import grit.core.inbox.{InboxError, TurnEnding}
@@ -27,7 +37,7 @@ import grit.kit.environment.{MachineClones, Secrets}
 import grit.kit.rehearse.{RehearsalRunner, Rehearse, Rehearsed, Situation, StandIns}
 import grit.kit.run.{Checks, Kit, Launch, LocalEdge, Pushing}
 import grit.tools.{FailedRuns, SourceTools}
-import grit.turn.TurnStream
+import grit.turn.{TurnRecord, TurnStream}
 
 /** `work`: one text said to a deployment in a directory's session and its turns awaited, or
   * the turn's first model call shown dry, over the console of the deployment's engine; `grit
@@ -114,8 +124,31 @@ object Work {
   def source(text: String, turn: Int): SourceId =
     if (turn <= 1) source(text) else SourceId(s"${SourceId.value(source(text))}:$turn")
 
-  /** How a run's branch stood once its turn answered, or why that could not be read. */
-  type Stood = Either[HostError, Branch.Stands]
+  /** The run `run`, which one of this run's turns delegated to, its branch standing as `stands`
+    * says.
+    */
+  final case class DelegatedBranch(run: WorkName, stands: Either[HostError, Branch.Stands])
+      extends caps.Pure
+
+  /** How a run's branch stood once its turn answered (`own`), or why that could not be read; and
+    * how the branch of each run its turns delegated to stood in its clone (`delegated`), a branch
+    * the clone lacks a `Left`.
+    */
+  final case class Stood(own: Either[HostError, Branch.Stands], delegated: Vector[DelegatedBranch])
+      extends caps.Pure
+
+  /** The pull request a task ended offering, open or merged at `at`. */
+  enum Offering extends caps.Pure {
+    def at: URI
+
+    /** The run's own. */
+    case Own(at: URI)
+
+    /** The first named of those the runs it delegated to opened, its own branch offering none:
+      * its own commits may be unpushed.
+      */
+    case Delegates(at: URI)
+  }
 
   /** What a turn that answered came to: its task's acceptance command run, or, with none, how
     * its run's branch stands.
@@ -149,10 +182,10 @@ object Work {
     /** Stop and fail: `grit work` ends with `why`, its status 1. */
     case Fail(why: String)
 
-    /** Stop, after printing `line`: the task's pull request is open or merged at `at`, and its
-      * working copy is done with.
+    /** Stop, after printing `line`, one line or several: a pull request is open or merged, as
+      * `offering` says.
       */
-    case Offered(at: URI, line: String)
+    case Offered(offering: Offering, line: String)
   }
 
   /** [[After]] the turn `turn`, named `named`, ended as `ended`, of at most `cap`; `verdict`
@@ -160,8 +193,10 @@ object Work {
     * when it did. A turn that answered goes on only below `cap`, for a reason other than
     * `last`'s: when its check failed, or when its check passed with its branch unpushed or no
     * pull request opened. With its pull request open or merged, it stops with that address;
-    * closed, or how its branch stands unread, it fails. With no check, it never goes on: its
-    * branch not offered, it fails.
+    * closed, or how its branch stands unread, it fails. Its own branch unpushed or with no pull
+    * request, a pull request open or merged from a run it delegated to stops it as its own
+    * would, each such pull request named; one closed, or a delegate's branch unread, offers
+    * nothing. With no check, it never goes on: its branch not offered, it fails.
     */
   def after(
       named: String,
@@ -176,9 +211,9 @@ object Work {
     case (TurnEnding.Answered, Some(Verdict.Passed(None))) =>
       After.Stop(Some(s"[main] $named: the check passed; the task is done"))
     case (TurnEnding.Answered, Some(Verdict.Passed(Some(stood)))) =>
-      offered(named, "the check passed", stood, turn, cap, last)
+      offered(named, "the check passed", "the check passed in its own copy", stood, turn, cap, last)
     case (TurnEnding.Answered, Some(Verdict.Unchecked(stood))) =>
-      offered(named, "it answered", stood, turn, cap, last) match {
+      offered(named, "it answered", "it answered", stood, turn, cap, last) match {
         case After.GoOn(_, reason, _) =>
           val how =
             if (reason == WentOn.Unpushed) "its branch is not pushed"
@@ -215,38 +250,74 @@ object Work {
       )
   }
 
-  /** [[after]] a turn that answered, `so` what it came to, given its branch `stood`. */
+  /** [[after]] a turn that answered, `so` what it came to (`besides` when a delegate's pull
+    * request is offered in place of its own), given its branch and its delegates' `stood`.
+    */
   private def offered(
       named: String,
       so: String,
+      besides: String,
       stood: Stood,
       turn: Int,
       cap: Int,
       last: Option[WentOn]
-  ): After = stood match {
-    case Right(Requested(Open(at))) =>
-      After.Offered(at, s"[main] $named: $so; its pull request is open: $at")
-    case Right(Requested(Merged(at, _))) =>
-      After.Offered(at, s"[main] $named: $so; its pull request was merged: $at")
-    case Right(Requested(Closed(at, _))) =>
-      After.Fail(
-        s"$named: $so, but its pull request $at was closed; grit does not open another. Run " +
-          "the task under a new --run name to offer the change again."
-      )
-    case Right(stands @ (Unpushed | Pushed)) =>
-      val (reason, how) =
-        if (stands == Unpushed) (WentOn.Unpushed, "its branch is not pushed")
-        else (WentOn.Unopened, "no pull request is open for its branch")
-      if (last.contains(reason))
-        After.Fail(
-          s"$named: $so, but $how again after grit went on to ask for it; stopping, since " +
-            "another turn is unlikely to change it"
-        )
-      else if (turn >= cap)
-        After.Fail(s"$named: $so, but $how at turn $turn, the most $TurnsVar allows")
-      else After.GoOn(turn + 1, reason, unoffered(named, so, how, turn + 1, cap))
-    case Left(why) =>
-      After.Fail(s"$named: $so, but how its branch stands cannot be read: ${why.message}")
+  ): After = {
+    val delegates = stood.delegated.flatMap {
+      case DelegatedBranch(run, Right(Requested(pull))) =>
+        val (at, words) = pulled(pull)
+        words.map(w => (run, (at, w)))
+      case _ => None
+    }
+    def offering(first: String): String =
+      (first +: delegates.map { case (run, (_, words)) =>
+        s"[main] $named: the run ${WorkName.value(run)} it delegated to: $words"
+      }).mkString("\n")
+    stood.own match {
+      case Right(Requested(pull)) =>
+        pulled(pull) match {
+          case (at, Some(words)) =>
+            After.Offered(Offering.Own(at), offering(s"[main] $named: $so; $words"))
+          case (at, None) =>
+            After.Fail(
+              s"$named: $so, but its pull request $at was closed; grit does not open another. " +
+                "Run the task under a new --run name to offer the change again."
+            )
+        }
+      case Right(stands @ (Unpushed | Pushed)) =>
+        val (reason, how, own) =
+          if (stands == Unpushed)
+            (WentOn.Unpushed, "its branch is not pushed", "its own branch is not pushed")
+          else
+            (
+              WentOn.Unopened,
+              "no pull request is open for its branch",
+              "no pull request is open for its own branch"
+            )
+        delegates.headOption match {
+          case Some((_, (first, _))) =>
+            After.Offered(
+              Offering.Delegates(first),
+              offering(s"[main] $named: $besides; $own, but work it delegated is offered")
+            )
+          case None if last.contains(reason) =>
+            After.Fail(
+              s"$named: $so, but $how again after grit went on to ask for it; stopping, since " +
+                "another turn is unlikely to change it"
+            )
+          case None if turn >= cap =>
+            After.Fail(s"$named: $so, but $how at turn $turn, the most $TurnsVar allows")
+          case None => After.GoOn(turn + 1, reason, unoffered(named, so, how, turn + 1, cap))
+        }
+      case Left(why) =>
+        After.Fail(s"$named: $so, but how its branch stands cannot be read: ${why.message}")
+    }
+  }
+
+  /** Where `pull` is, and how `grit work` words it as offered; `None` when it was closed. */
+  private def pulled(pull: RemoteRepository.PullRequest): (URI, Option[String]) = pull match {
+    case Open(at) => (at, Some(s"its pull request is open: $at"))
+    case Merged(at, _) => (at, Some(s"its pull request was merged: $at"))
+    case Closed(at, _) => (at, None)
   }
 
   /** What `grit work` prints when the turn named `named` came to `so` with its branch not
@@ -366,23 +437,31 @@ object Work {
       case Copy(copies, work, _) => Origin.Work(copies.repository, work)
     }
 
-    /** How the run's branch stands, read when called; `None` when the run offers no branch,
-      * as one at a directory, or in a working copy that does not push.
+    /** How the run's branch, and the branch in its clone of each of the runs `delegated`, stand,
+      * read when called; `None` when the run offers no branch, as one at a directory, or in a
+      * working copy that does not push.
       */
-    private def stands(): Option[Stood] = this match {
-      case Copy(_, work, Some(pushing)) => Some(pushing.branch(work).stands)
+    private def stands(delegated: Vector[WorkName]): Option[Stood] = this match {
+      case Copy(_, work, Some(pushing)) =>
+        Some(
+          Stood(
+            pushing.branch(work).stands,
+            delegated.map(run => DelegatedBranch(run, pushing.branch(run).stands))
+          )
+        )
       case _ => None
     }
 
     /** `body` given the directory the check runs in, `root` or the run's working copy, held
-      * while `body` runs, and how the run's branch stands, read when called (`None` when the run
-      * offers no branch: at a directory, or in a copy that does not push); why not when the copy
-      * cannot be held.
+      * while `body` runs, and how the run's branch, and the branch in its clone of each run it is
+      * given, stand, read when called (`None` when the run offers no branch: at a directory, or in
+      * a copy that does not push); why not when the copy cannot be held.
       */
-    def within[A](body: (Path, () => Option[Stood]) => A): Either[HostError, A] = this match {
-      case At(_, root) => Right(body(root, () => stands()))
-      case Copy(copies, work, _) => copies.held(work)(body(_, () => stands()))
-    }
+    def within[A](body: (Path, Vector[WorkName] => Option[Stood]) => A): Either[HostError, A] =
+      this match {
+        case At(_, root) => Right(body(root, stands(_)))
+        case Copy(copies, work, _) => copies.held(work)(body(_, stands(_)))
+      }
   }
 
   /** What a deployment supplies a work run: its program's name `program` (`grit`), the
@@ -626,8 +705,8 @@ object Work {
     def saidIn(
         console: Console^,
         root: Path,
-        stands: () => Option[Stood]
-    ): Either[String, Option[URI]] = {
+        stands: Vector[WorkName] => Option[Stood]
+    ): Either[String, Option[Offering]] = {
       val checks: LocalRuns^ = new LocalRuns(
         root,
         under.env,
@@ -652,9 +731,10 @@ object Work {
           .map(held => Stopped.Refused(held.message))
           .flatten
           .map { offered =>
-            // Its pull request open or merged, the run's copy is done with; its branch stays.
+            // Its own pull request open or merged, the run's copy is done with; its branch stays.
+            // A delegate's alone leaves it, since the run's own commits may be unpushed.
             (where, offered) match {
-              case (Where.Copy(copies, work, _), Some(_)) =>
+              case (Where.Copy(copies, work, _), Some(Offering.Own(_))) =>
                 copies.removed(work) match {
                   case WorkingCopies.Removed.Gone => ()
                   case WorkingCopies.Removed.Uncommitted(at) =>
@@ -696,10 +776,11 @@ object Work {
     * under [[source]] of its number, so a rerun walks the chain to where it stopped: a turn
     * that answered and was followed by a recorded turn is not checked again, its failure
     * printed as recorded. A turn that answered, once its check passes or with no check, reads
-    * how the run's branch stands from `stands` (`None` when it offers no branch); `stands`
-    * captures the run's push capability, the remote repository and its secret, and is called
-    * only while `said` runs, never kept. The answer is the address of the pull request the task
-    * ended with open or merged, `None` when it ended with none. Why not: the inbox refused the
+    * how the run's branch, and the branches of the runs the task's turns delegated to
+    * ([[TurnRecord.delegatedBranches]]), stand from `stands` (`None` when it offers no branch);
+    * `stands` captures the run's push capability, the remote repository and its secret, and is
+    * called only while `said` runs, never kept. The answer is the pull request the task ended
+    * offering open or merged, `None` when it ended with none. Why not: the inbox refused the
     * text or a continuation, a turn left no reply, or as [[After.Fail]] says.
     */
   def said(
@@ -711,9 +792,9 @@ object Work {
       work: Runs^,
       git: Processes^,
       clock: Clock^,
-      stands: () => Option[Stood],
+      stands: Vector[WorkName] => Option[Stood],
       print: String -> Unit
-  ): Either[String, Option[URI]] =
+  ): Either[String, Option[Offering]] =
     console.inbox
       .ingest(origin, source(text), Message.User(text), Account.Local, None)
       .flatMap(turn => console.inbox.startTurn(turn).map(_ => turn)) match {
@@ -721,10 +802,16 @@ object Work {
       case Right(task) =>
         def started(next: Either[grit.core.inbox.InboxError, TurnRef]) =
           next.flatMap(t => console.inbox.startTurn(t).map(_ => t)).left.map(InboxError.told)
-        def go(turn: TurnRef, n: Int, last: Option[WentOn]): Either[String, Option[URI]] =
+        def go(
+            turn: TurnRef,
+            n: Int,
+            last: Option[WentOn],
+            before: Vector[WorkName]
+        ): Either[String, Option[Offering]] =
           awaited(console, turn, print).flatMap { outcome =>
             val named = WorkflowId.value(turn.workflowId)
             val ended = TurnEnding.of(outcome)
+            val delegated = (before ++ delegatedBy(console, turn, named, ended, print)).distinct
             val answered = ended == TurnEnding.Answered && check.nonEmpty
             val recorded =
               if (answered) checkedBefore(console, origin, source(text, n + 1))
@@ -732,7 +819,7 @@ object Work {
             recorded.flatMap {
               case Some((next, reason)) =>
                 print(wentOnAgain(named, reason, n + 1, cap))
-                started(Right(next)).flatMap(go(_, n + 1, Some(reason)))
+                started(Right(next)).flatMap(go(_, n + 1, Some(reason), delegated))
               case None =>
                 val verdict =
                   if (ended != TurnEnding.Answered) None
@@ -741,18 +828,18 @@ object Work {
                       case Some(c) =>
                         print(s"[main] $named ended its turn; checking: ${c.text}")
                         checked(work, c, clock) match {
-                          case Verdict.Passed(_) => Some(Verdict.Passed(stands()))
+                          case Verdict.Passed(_) => Some(Verdict.Passed(stands(delegated)))
                           case other => Some(other)
                         }
-                      case None => stands().map(Verdict.Unchecked(_))
+                      case None => stands(delegated).map(Verdict.Unchecked(_))
                     }
                 after(named, ended, n, cap, verdict, last) match {
                   case After.Stop(line) =>
                     line.foreach(print)
                     Right(None)
-                  case After.Offered(at, line) =>
+                  case After.Offered(offering, line) =>
                     print(line)
-                    Right(Some(at))
+                    Right(Some(offering))
                   case After.Fail(why) => Left(why)
                   case After.GoOn(next, reason, line) =>
                     print(line)
@@ -774,11 +861,11 @@ object Work {
                           )
                         )
                       )
-                      .flatMap(go(_, next, failed))
+                      .flatMap(go(_, next, failed, delegated))
                 }
             }
           }
-        go(task, 1, None)
+        go(task, 1, None, Vector.empty)
     }
 
   /** What `grit work` prints for a task that went on in turn `next` of at most `cap` for
@@ -847,6 +934,30 @@ object Work {
       case WentOn.Unpushed | WentOn.Unopened | _: WentOn.Findings => None
     }
     CheckoutState(diff, failed)
+  }
+
+  /** The runs `turn`, named `named`, delegated to and read a branch of
+    * ([[TurnRecord.delegatedBranches]]), in the order it recorded them; none, its reason printed
+    * through `print`, when its steps do not read, or when it `ended` answered and `console`
+    * shows none of its steps.
+    */
+  private def delegatedBy(
+      console: Console^,
+      turn: TurnRef,
+      named: String,
+      ended: TurnEnding,
+      print: String -> Unit
+  ): Vector[WorkName] = {
+    val steps = console.steps(turn).map(_.record)
+    val read =
+      if (steps.isEmpty && ended == TurnEnding.Answered) Left("no step it recorded can be read")
+      else TurnRecord.delegatedBranches(steps)
+    read match {
+      case Right(branches) => branches.map(_.run).distinct
+      case Left(why) =>
+        print(s"[main] $named: the branches of the runs it delegated to cannot be read: $why")
+        Vector.empty
+    }
   }
 
   /** `turn` waited for until its workflow ends, then its workflow id, what the workflow
