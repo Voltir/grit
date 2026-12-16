@@ -1,5 +1,6 @@
 package grit.host.git
 
+import grit.core.host.RemoteRepository.PullRequest
 import grit.core.host.{
   Argv,
   Branch,
@@ -39,13 +40,13 @@ final class LocalBranch(
       if (!a) Right(Branch.OfferAnswer.NothingAhead)
       else
         remoteRepository.pullRequest(branch).flatMap {
-          case Some(open: RemoteRepository.PullRequest.Open) =>
+          case Some(open: PullRequest.Open) =>
             pushed().map(_ => Branch.OfferAnswer.Requested(open))
           case Some(ended) => Right(Branch.OfferAnswer.Requested(ended))
           case None =>
             pushed()
               .flatMap(_ => remoteRepository.open(branch, title, body))
-              .map(at => Branch.OfferAnswer.Requested(RemoteRepository.PullRequest.Open(at)))
+              .map(at => Branch.OfferAnswer.Requested(PullRequest.Open(at)))
         }
     }
 
@@ -55,10 +56,10 @@ final class LocalBranch(
       remote <- remoteHead()
       pull <- remoteRepository.pullRequest(branch)
     } yield pull match {
-      case Some(RemoteRepository.PullRequest.Merged(at, _)) => Branch.Stands.Merged(at)
-      case Some(RemoteRepository.PullRequest.Closed(at, _)) => Branch.Stands.Closed(at)
+      case Some(ended @ (_: PullRequest.Merged | _: PullRequest.Closed)) =>
+        Branch.Stands.Requested(ended)
       case _ if !remote.contains(local) => Branch.Stands.Unpushed
-      case Some(RemoteRepository.PullRequest.Open(at)) => Branch.Stands.Open(at)
+      case Some(open) => Branch.Stands.Requested(open)
       case None => Branch.Stands.Pushed
     }
 

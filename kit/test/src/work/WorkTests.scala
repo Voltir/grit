@@ -8,6 +8,7 @@ import scala.jdk.CollectionConverters.*
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
+import grit.core.host.RemoteRepository.PullRequest
 import grit.core.host.{
   Admissions,
   Argv,
@@ -353,9 +354,9 @@ object WorkTests extends TestSuite {
           last
         )
       (
-        passed(Branch.Stands.Open(at)),
-        passed(Branch.Stands.Merged(at)),
-        passed(Branch.Stands.Closed(at)),
+        passed(Branch.Stands.Requested(PullRequest.Open(at))),
+        passed(Branch.Stands.Requested(PullRequest.Merged(at, "m"))),
+        passed(Branch.Stands.Requested(PullRequest.Closed(at, "c"))),
         passed(Branch.Stands.Unpushed),
         passed(Branch.Stands.Pushed),
         passed(Branch.Stands.Unpushed, Some(WentOn.Unpushed)),
@@ -422,8 +423,8 @@ object WorkTests extends TestSuite {
           None
         )
       (
-        unchecked(Branch.Stands.Open(at)),
-        unchecked(Branch.Stands.Closed(at)),
+        unchecked(Branch.Stands.Requested(PullRequest.Open(at))),
+        unchecked(Branch.Stands.Requested(PullRequest.Closed(at, "c"))),
         unchecked(Branch.Stands.Unpushed),
         unchecked(Branch.Stands.Pushed)
       ) ==> (

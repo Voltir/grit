@@ -41,13 +41,9 @@ object Branch {
     /** Pushed as it stands, with no pull request opened. */
     case Pushed
 
-    /** Pushed as it stands, its pull request open at `at`. */
-    case Open(at: URI)
-
-    /** Its pull request was merged, at `at`, whatever was committed since. */
-    case Merged(at: URI)
-
-    /** Its pull request was closed unmerged, at `at`, whatever was committed since. */
-    case Closed(at: URI)
+    /** The branch has a pull request, standing as `pull`: pushed as it stands when open; merged
+      * or closed whatever was committed since.
+      */
+    case Requested(pull: RemoteRepository.PullRequest)
   }
 }

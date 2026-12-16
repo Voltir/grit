@@ -197,7 +197,7 @@ object LocalBranchTests extends TestSuite {
       }
     }
     test(
-      "a branch stands Unpushed, Pushed with none opened, Open once offered, Closed or Merged whatever was committed since"
+      "a branch stands Unpushed, Pushed with none opened, its pull request open once offered, closed or merged whatever was committed since"
     ) {
       inRepository { repo =>
         onBranch(repo, "first")
@@ -218,14 +218,15 @@ object LocalBranchTests extends TestSuite {
         val merging = new FakeRemoteRepository(repo.origin.toString)
         val m = branch(repo, merging)
         val merged = opened(m.offer("Fix it", "Fixed."))
-        merging.merge("grit/w1", at(repo, repo.origin, "refs/heads/grit/w1"))
+        val mergedHead = at(repo, repo.origin, "refs/heads/grit/w1")
+        merging.merge("grit/w1", mergedHead)
         (before, pushed, open, unpushed, closed, m.stands) ==> (
           Right(Branch.Stands.Unpushed),
           Right(Branch.Stands.Pushed),
-          Right(Branch.Stands.Open(offered)),
+          Right(Branch.Stands.Requested(RemoteRepository.PullRequest.Open(offered))),
           Right(Branch.Stands.Unpushed),
-          Right(Branch.Stands.Closed(offered)),
-          Right(Branch.Stands.Merged(merged))
+          Right(Branch.Stands.Requested(RemoteRepository.PullRequest.Closed(offered, head))),
+          Right(Branch.Stands.Requested(RemoteRepository.PullRequest.Merged(merged, mergedHead)))
         )
       }
     }
