@@ -90,25 +90,20 @@ private[main] object Deploying {
       }
     } yield made
 
-  /** The reference deployment as `env` declares it, serving `edges` with the tools `offered`,
-    * the conversations `worksIn` links working in their services and `reaches` links reaching
-    * theirs, each turn shaped by `recipe`, its days beginning in `zone`.
-    * Serving any edge, it caps a day at [[Budgets.ServeDefault]] when
-    * `GRIT_DAILY_USD` is. When Slack is served from the workspace `slackIn`
-    * ([[SlackEdge.installedIn]]), it trusts the Slack attester for that workspace's accounts
-    * ([[SlackAccounts.realm]]), and refuses unless one of `edges` is that attester; its
-    * administrators are those `GRIT_ADMINS` names there ([[visibility]]). With
-    * [[DriveKeyVar]] set, `service:drive` is shared ([[visibility]]), its results are believed
-    * up to member, and Drive is cleared for the top label, since its files are already
-    * Google's. With [[ConsoleSiteVar]] set, `service:search_console` is shared and cleared for
-    * the top label as Drive is, and its rows believed at member, a row being Google's count over
-    * many searches with no one author. With [[AnalyticsPropertiesVar]] set, `service:analytics`
-    * is shared and cleared for the top label as Drive is, and its rows believed at member: a row
-    * may carry text a site's visitor wrote (a page's path or title, a session's source), and the
-    * tool writes each value as a JSON string. With [[ChatEdges.ScoutVar]] set, every conversation in a directory reaches
-    * `service:scout` and its results are believed up to member, since scout reports what the
-    * compiler read of that conversation's own checkout. It declares the work `repositories`.
-    * The first variable malformed, or the deployment refused, is the failure.
+  /** The reference deployment as `env` declares it, serving `edges` with the tools `offered`, the
+    * conversations `worksIn` links working in their services and `reaches` links reaching theirs,
+    * each turn shaped by `recipe`, its days beginning in `zone`, and declaring the work
+    * `repositories`. Serving any edge caps a day at [[Budgets.ServeDefault]] when `GRIT_DAILY_USD`
+    * is set. With Slack served from the workspace `slackIn` ([[SlackEdge.installedIn]]), it trusts
+    * the Slack attester for that workspace's accounts ([[SlackAccounts.realm]]), and refuses unless
+    * one of `edges` is that attester; its administrators are those `GRIT_ADMINS` names
+    * ([[visibility]]). With [[DriveKeyVar]] set, `service:drive` is shared, believed up to member,
+    * and cleared for the top label. With [[ConsoleSiteVar]] set, `service:search_console` is shared,
+    * cleared for the top label, and believed at member. With [[AnalyticsPropertiesVar]] set,
+    * `service:analytics` is shared, cleared for the top label, and believed at member: its rows may
+    * carry text a site's visitor wrote. With [[ChatEdges.ScoutVar]] set, every conversation in a
+    * directory reaches `service:scout`, believed up to member. The first variable malformed, or the
+    * deployment refused, is the failure.
     */
   private[main] def deployment(
       env: Map[String, String],
