@@ -161,21 +161,7 @@ object GitFixture {
           new LocalProcesses(copies, environment, Redaction.of(Map.empty))
         )
       val _ = git(repo, clone, "init", "--quiet", "-b", "main")
-      val _ = git(
-        repo,
-        clone,
-        "-c",
-        "user.name=grit",
-        "-c",
-        "user.email=grit@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "first"
-      )
+      val _ = committed(repo, clone, "first", allowEmpty = true)
       val _ = git(repo, dir, "clone", "--quiet", "--bare", clone.toString, repo.origin.toString)
       val _ = git(repo, clone, "remote", "add", "origin", repo.origin.toString)
       val _ = git(repo, clone, "fetch", "--quiet", "origin")
@@ -195,6 +181,25 @@ object GitFixture {
     }
   }
 
+  /** What `in` has staged committed as `message`, by the fixture's own identity, unsigned; with
+    * `allowEmpty`, a commit changing nothing.
+    */
+  def committed(repo: Repo^, in: Path, message: String, allowEmpty: Boolean = false): Ran =
+    git(
+      repo,
+      in,
+      (Seq(
+        "-c",
+        "user.name=grit",
+        "-c",
+        "user.email=grit@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet"
+      ) ++ Option.when(allowEmpty)("--allow-empty") ++ Seq("-m", message))*
+    )
+
   /** `repo`'s clone left as a person's checkout may be: `tracked.txt` committed and then changed,
     * `staged.txt` staged, and `untracked.txt` neither.
     */
@@ -202,20 +207,7 @@ object GitFixture {
     val clone = repo.source
     Files.writeString(clone.resolve("tracked.txt"), "committed\n")
     val _ = git(repo, clone, "add", "tracked.txt")
-    val _ = git(
-      repo,
-      clone,
-      "-c",
-      "user.name=grit",
-      "-c",
-      "user.email=grit@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "--quiet",
-      "-m",
-      "tracked"
-    )
+    val _ = committed(repo, clone, "tracked")
     Files.writeString(clone.resolve("tracked.txt"), "changed\n")
     Files.writeString(clone.resolve("staged.txt"), "staged\n")
     val _ = git(repo, clone, "add", "staged.txt")

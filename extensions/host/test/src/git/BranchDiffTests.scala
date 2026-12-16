@@ -14,16 +14,6 @@ object BranchDiffTests extends TestSuite {
   private def read(repo: Repo^) =
     BranchDiff.read(new LocalProcesses(repo.source, repo.environment, Redaction.of(Map.empty)))
 
-  private val commit =
-    Seq(
-      "-c",
-      "user.name=grit",
-      "-c",
-      "user.email=grit@example.invalid",
-      "-c",
-      "commit.gpgsign=false"
-    )
-
   val tests = Tests {
     test(
       "a checkout's diff is its changes since origin's default branch, committed or not, and its untracked files, ignored ones left out"
@@ -32,7 +22,7 @@ object BranchDiffTests extends TestSuite {
         Files.writeString(repo.source.resolve("a.txt"), "one\n")
         Files.writeString(repo.source.resolve(".gitignore"), "*.log\n")
         val _ = git(repo, repo.source, "add", "a.txt", ".gitignore")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--quiet", "-m", "a"))*)
+        val _ = committed(repo, repo.source, "a")
         Files.writeString(repo.source.resolve("a.txt"), "one\ntwo\n")
         Files.writeString(repo.source.resolve("new.txt"), "new\n")
         Files.writeString(repo.source.resolve("run.log"), "noise\n")

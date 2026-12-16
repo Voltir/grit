@@ -339,18 +339,7 @@ object LocalToolsTests extends TestSuite {
   /** `branch` of `repo`'s clone made one commit past main, as a run that committed leaves it. */
   private def ahead(repo: GitFixture.Repo^, branch: String): Unit = {
     val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", branch)
-    val _ = GitFixture.git(
-      repo,
-      repo.source,
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.com",
-      "commit",
-      "--allow-empty",
-      "-qm",
-      "fix"
-    )
+    val _ = GitFixture.committed(repo, repo.source, "fix", allowEmpty = true)
     val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
   }
 
@@ -399,18 +388,7 @@ object LocalToolsTests extends TestSuite {
         val w1 = GitFixture.work("w1")
         // The run's branch, one commit past main, as a run that committed its change leaves it.
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", "grit/w1")
-        val _ = GitFixture.git(
-          repo,
-          repo.source,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--allow-empty",
-          "-qm",
-          "fix"
-        )
+        val _ = GitFixture.committed(repo, repo.source, "fix", allowEmpty = true)
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
         val said = pushingIn(repo, remoteRepository) { (tools, copies) =>
           copies
@@ -486,18 +464,7 @@ object LocalToolsTests extends TestSuite {
         val w1 = GitFixture.work("w1")
         // The run's branch, one commit past main, so a push it were let make would reach origin.
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", "grit/w1")
-        val _ = GitFixture.git(
-          repo,
-          repo.source,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--allow-empty",
-          "-qm",
-          "fix"
-        )
+        val _ = GitFixture.committed(repo, repo.source, "fix", allowEmpty = true)
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
         val said = pushingIn(repo, remoteRepository) { (tools, copies) =>
           copies

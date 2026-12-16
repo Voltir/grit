@@ -297,19 +297,7 @@ object ServedRepositoryLiveTests extends TestSuite {
       GitFixture.inRepository { repo =>
         val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "-B", "grit/done", "main")
-        val _ = GitFixture.git(
-          repo,
-          repo.source,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--quiet",
-          "--allow-empty",
-          "-m",
-          "done"
-        )
+        val _ = GitFixture.committed(repo, repo.source, "done", allowEmpty = true)
         val tip = GitFixture.git(repo, repo.source, "rev-parse", "HEAD").output.text.trim
         val _ = GitFixture.git(repo, repo.source, "checkout", "--quiet", "main")
         val _ =

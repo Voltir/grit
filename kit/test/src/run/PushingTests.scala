@@ -30,18 +30,7 @@ object PushingTests extends TestSuite {
         val work = GitFixture.work("w1")
         val copy =
           copies.opened(work).fold(e => throw new java.lang.AssertionError(e.message), identity)
-        val _ = GitFixture.git(
-          repo,
-          copy,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--allow-empty",
-          "-qm",
-          "in copy"
-        )
+        val _ = GitFixture.committed(repo, copy, "in copy", allowEmpty = true)
         // The bare origin's own hook sees what its receiving git inherited from the push.
         val seen = repo.root.resolveSibling("seen.txt")
         val hook = repo.origin.resolve("hooks").resolve("pre-receive")
@@ -95,18 +84,7 @@ object PushingTests extends TestSuite {
         val work = GitFixture.work("w1")
         val copy =
           copies.opened(work).fold(e => throw new java.lang.AssertionError(e.message), identity)
-        val _ = GitFixture.git(
-          repo,
-          copy,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--allow-empty",
-          "-qm",
-          "in copy"
-        )
+        val _ = GitFixture.committed(repo, copy, "in copy", allowEmpty = true)
         val planted = Files.createDirectories(repo.root.resolveSibling("planted"))
         Files.writeString(copy.resolve(".git"), s"gitdir: $planted\n")
         val pushing = Pushing.of(

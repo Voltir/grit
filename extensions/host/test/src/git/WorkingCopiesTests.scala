@@ -61,19 +61,7 @@ object WorkingCopiesTests extends TestSuite {
   private def branched(repo: Repo^, name: String, commits: Int): String = {
     val _ = git(repo, repo.source, "checkout", "--quiet", "-B", s"grit/$name", "main")
     for (_ <- 1 to commits) {
-      val _ = git(
-        repo,
-        repo.source,
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        name
-      )
+      val _ = committed(repo, repo.source, name, allowEmpty = true)
     }
     val tip = git(repo, repo.source, "rev-parse", "HEAD").output.text.trim
     val _ = git(repo, repo.source, "checkout", "--quiet", "main")
@@ -174,8 +162,7 @@ object WorkingCopiesTests extends TestSuite {
       val _ = Files.writeString(repo.source.resolve(name), text)
       val _ = git(repo, repo.source, "add", name)
     }
-    val commit = Seq("-c", "user.name=g", "-c", "user.email=g@example.invalid")
-    val _ = git(repo, repo.source, (commit ++ Seq("commit", "-qm", "instructions"))*)
+    val _ = committed(repo, repo.source, "instructions")
     val _ = git(repo, repo.source, "push", "--quiet", "origin", "main")
     val _ = git(repo, repo.source, "fetch", "--quiet", "origin")
   }
@@ -278,19 +265,7 @@ object WorkingCopiesTests extends TestSuite {
         val clock = new SetClock(start)
         val earlier = over(repo, clock)
         // A commit on old's branch, so the sweep keeps the branch as work of its own.
-        val _ = git(
-          repo,
-          made(earlier, "old"),
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--quiet",
-          "--allow-empty",
-          "-m",
-          "old"
-        )
+        val _ = committed(repo, made(earlier, "old"), "old", allowEmpty = true)
         Files.writeString(made(earlier, "draft").resolve("draft.txt"), "unsaved")
         clock.at = start.plusSeconds(6 * 86400)
         val _ = made(earlier, "recent")
@@ -414,9 +389,9 @@ object WorkingCopiesTests extends TestSuite {
     ) {
       inRepository { repo =>
         published(repo, "AGENTS.md" -> "committed\n")
-        val commit = Seq("-c", "user.name=g", "-c", "user.email=g@example.invalid")
         Files.writeString(repo.source.resolve("AGENTS.md"), "unpushed\n")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "-qam", "mine"))*)
+        val _ = git(repo, repo.source, "add", "AGENTS.md")
+        val _ = committed(repo, repo.source, "mine")
         Files.writeString(repo.source.resolve("AGENTS.md"), "uncommitted\n")
         instructed(repo) ==> Right(Some(("AGENTS.md", "committed\n", false)))
       }
@@ -488,13 +463,12 @@ object WorkingCopiesTests extends TestSuite {
       "a new copy is cut from origin's default branch as fetched, never the clone's unpushed commits"
     ) {
       inRepository { repo =>
-        val commit = Seq("-c", "user.name=g", "-c", "user.email=g@example.invalid")
         // Upstream moved on since the clone last fetched; the clone holds a commit never pushed.
         val upstream = Files.createDirectories(repo.source.resolveSibling("upstream"))
         val _ = git(repo, upstream.getParent, "clone", "--quiet", repo.origin.toString, "upstream")
-        val _ = git(repo, upstream, (commit ++ Seq("commit", "--allow-empty", "-qm", "theirs"))*)
+        val _ = committed(repo, upstream, "theirs", allowEmpty = true)
         val _ = git(repo, upstream, "push", "--quiet", "origin", "main")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "mine"))*)
+        val _ = committed(repo, repo.source, "mine", allowEmpty = true)
         val copy = made(over(repo, new SetClock(start)), "fix-a")
         val subject = git(repo, copy, "log", "-1", "--format=%s").output.text.trim
         val mine = git(repo, copy, "log", "--format=%s").output.text.linesIterator.toVector
@@ -512,20 +486,7 @@ object WorkingCopiesTests extends TestSuite {
         val copy = made(over(repo, new SetClock(now)), "fix-a")
         Files.writeString(copy.resolve("note.txt"), "run\n")
         val _ = git(repo, copy, "add", "note.txt")
-        val _ = git(
-          repo,
-          copy,
-          "-c",
-          "user.name=grit",
-          "-c",
-          "user.email=grit@example.invalid",
-          "-c",
-          "commit.gpgsign=false",
-          "commit",
-          "--quiet",
-          "-m",
-          "run"
-        )
+        val _ = committed(repo, copy, "run")
         val removed = over(repo, new SetClock(now)).removed(work("fix-a"))
         val later = new SetClock(now.plusSeconds(WorkingCopies.Unpublished.toSeconds + 3600))
         val _ = made(over(repo, later), "fix-b")
@@ -1512,21 +1473,8 @@ object WorkingCopiesTests extends TestSuite {
         val first = made(copies, "fix-a")
         Files.writeString(first.resolve("note.txt"), "kept")
         val _ = git(repo, first, "add", "note.txt")
-        val _ = git(
-          repo,
-          first,
-          "-c",
-          "user.name=grit",
-          "-c",
-          "user.email=grit@example.invalid",
-          "-c",
-          "commit.gpgsign=false",
-          "commit",
-          "--quiet",
-          "-m",
-          "note"
-        )
-        val committed = git(repo, first, "rev-parse", "HEAD").output.text.trim
+        val _ = committed(repo, first, "note")
+        val tip = git(repo, first, "rev-parse", "HEAD").output.text.trim
         val _ = git(repo, repo.source, "worktree", "remove", "--force", first.toString)
         copies.held(work("fix-a")) { copy =>
           (
@@ -1534,7 +1482,7 @@ object WorkingCopiesTests extends TestSuite {
             git(repo, copy, "rev-parse", "HEAD").output.text.trim,
             Files.exists(copy.resolve("note.txt"))
           )
-        } ==> Right(("grit/fix-a", committed, true))
+        } ==> Right(("grit/fix-a", tip, true))
       }
     }
     test(

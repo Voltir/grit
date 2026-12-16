@@ -56,12 +56,10 @@ object LocalBranchTests extends TestSuite {
       by: Handing^
   ): LocalBranch^ = GitFixture.handedBy(repo, remoteRepository, by).of(work("w1"))
 
-  private val commit = Seq("-c", "user.name=g", "-c", "user.email=g@example.invalid")
-
   /** `grit/w1` in the clone, one commit `subject` past main, the clone left on main. */
   private def onBranch(repo: Repo^, subject: String): Unit = {
     val _ = git(repo, repo.source, "checkout", "--quiet", "-B", "grit/w1")
-    val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", subject))*)
+    val _ = committed(repo, repo.source, subject, allowEmpty = true)
     val _ = git(repo, repo.source, "checkout", "--quiet", "main")
   }
 
@@ -160,7 +158,7 @@ object LocalBranchTests extends TestSuite {
         val remoteRepository = new FakeRemoteRepository(repo.origin.toString)
         val first = branch(repo, remoteRepository).offer("Fix it", "Fixed.")
         val _ = git(repo, repo.source, "checkout", "--quiet", "grit/w1")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "more"))*)
+        val _ = committed(repo, repo.source, "more", allowEmpty = true)
         val second = branch(repo, remoteRepository).offer("Fix it again", "Again.")
         (
           first == second,
@@ -178,7 +176,7 @@ object LocalBranchTests extends TestSuite {
         val pushed = at(repo, repo.origin, "refs/heads/grit/w1")
         remoteRepository.close("grit/w1", pushed)
         val _ = git(repo, repo.source, "checkout", "--quiet", "grit/w1")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "more"))*)
+        val _ = committed(repo, repo.source, "more", allowEmpty = true)
         val again = b.offer("Fix it again", "Again.")
         (
           again,
@@ -210,7 +208,7 @@ object LocalBranchTests extends TestSuite {
         val open = b.stands
         val head = at(repo, repo.origin, "refs/heads/grit/w1")
         val _ = git(repo, repo.source, "checkout", "--quiet", "grit/w1")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "more"))*)
+        val _ = committed(repo, repo.source, "more", allowEmpty = true)
         val _ = git(repo, repo.source, "checkout", "--quiet", "main")
         val unpushed = b.stands
         remoteRepository.close("grit/w1", head)
@@ -364,7 +362,7 @@ object LocalBranchTests extends TestSuite {
           new SetClock(java.time.Instant.EPOCH)
         )
         val copy = right(copies.opened(work("w1")))
-        val _ = git(repo, copy, (commit ++ Seq("commit", "--allow-empty", "-qm", "in copy"))*)
+        val _ = committed(repo, copy, "in copy", allowEmpty = true)
         val elsewhere = Files.createDirectories(repo.root.resolveSibling("planted"))
         Files.writeString(copy.resolve(".git"), s"gitdir: $elsewhere\n")
         val _ = right(
@@ -398,7 +396,7 @@ object LocalBranchTests extends TestSuite {
         val afterDeleted = refs(repo, repo.origin)
         val gone = b.retired(tip)
         val _ = git(repo, repo.source, "checkout", "--quiet", "-b", "theirs", "grit/w1")
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "theirs"))*)
+        val _ = committed(repo, repo.source, "theirs", allowEmpty = true)
         val _ = git(repo, repo.source, "checkout", "--quiet", "main")
         val theirs = at(repo, repo.source, "theirs")
         val _ =
@@ -483,7 +481,7 @@ object LocalBranchTests extends TestSuite {
         val gone = b.retiredThere(tip)
         val noBranch = b.retired(tip)
         val _ = git(repo, repo.source, "checkout", "--quiet", "-b", "theirs", tip)
-        val _ = git(repo, repo.source, (commit ++ Seq("commit", "--allow-empty", "-qm", "theirs"))*)
+        val _ = committed(repo, repo.source, "theirs", allowEmpty = true)
         val _ = git(repo, repo.source, "checkout", "--quiet", "main")
         val theirs = at(repo, repo.source, "theirs")
         val _ =

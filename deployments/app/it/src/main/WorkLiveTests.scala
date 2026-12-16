@@ -634,18 +634,7 @@ object WorkLiveTests extends TestSuite {
     if (offerFirst) {
       val copy =
         copies.opened(run).fold(e => throw new java.lang.AssertionError(e.message), identity)
-      val _ = GitFixture.git(
-        repo,
-        copy,
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "fix"
-      )
+      val _ = GitFixture.committed(repo, copy, "fix", allowEmpty = true)
       val _ = pushing.branch(run).offer("Fix", "Fixed.")
     }
     val check = right(WentOn.Command.of("test \"$(git rev-parse --abbrev-ref HEAD)\" = grit/w1"))
