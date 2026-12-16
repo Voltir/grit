@@ -7,6 +7,9 @@ enum FailureKind extends caps.Pure {
 
 object FailureKind {
 
+  /** `kind` as written: `assembly`, `model`, `store`, `tools-changed`, `uncleared`,
+    * `out-of-output`, `undeclared` or `over-cap`.
+    */
   def word(kind: FailureKind): String = kind match {
     case Assembly => "assembly"
     case Model => "model"
@@ -18,5 +21,6 @@ object FailureKind {
     case OverCap => "over-cap"
   }
 
+  /** The kind [[word]] writes as `text`. */
   def read(text: String): Option[FailureKind] = values.find(word(_) == text)
 }

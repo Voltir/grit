@@ -20,7 +20,9 @@ object CapacityHolder {
   def of(command: String, at: Place): CapacityHolder = new CapacityHolder(command.take(Most), at)
 }
 
-/** What a machine allows, what is held and what waits, in arrival order. */
+/** What a machine allows, what is held and what waits, in arrival order. Never shown itself: text
+  * is made only from a [[CapacityStanding.Seen]] or its [[CapacityStanding.Totals]].
+  */
 final case class CapacityStanding(
     allocatable: Allocatable,
     held: Vector[CapacityStanding.Hold],
