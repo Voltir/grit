@@ -6,12 +6,11 @@ import grit.commands.caller.Callers
 import grit.commands.declare.OwnCommand
 import grit.core.act.{Delegated, Delegation}
 import grit.core.agent.WorkBrief
-import grit.core.edge.{CommandError, ScriptedCommands}
+import grit.core.edge.{CommandError, EdgeContracts, ScriptedCommands}
 import grit.core.either.Got.got
 import grit.core.flow.TestTainted
 import grit.core.host.Argv
 import grit.core.id.{AgentType, ConversationId, TurnRef, TurnSeq}
-import grit.core.identity.Account
 import grit.core.inbox.{InboxError, NextTurn}
 import grit.core.message.Cost
 import grit.core.place.{Repository, WorkName}
@@ -285,19 +284,21 @@ object McpRouteTests extends TestSuite {
     }
 
     test(
-      "delegate with no run names it for its caller's account and task, so the same task again is the same run"
+      "delegate with no run names it for its caller's account and task: the same task again is the same run, another task or another account's another"
     ) {
       val spawns = spawning()
       val r = routed(spawns = spawns)
+      val stranger = Owner.copy(account = EdgeContracts.Stranger)
+      val theirs = routed(spawns = spawns, callers = Callers.owner(stranger))
       val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix it."))
       val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> " Fix it. "))
       val _ = delegated(r, ujson.Obj("agent" -> "coder", "task" -> "Fix that."))
-      val named = WorkName.named(s"${Account.written(Owner.account)}\nFix it.")
-      spawns.started.map(_.asked.name) ==> Vector(
-        named,
-        named,
-        WorkName.named(s"${Account.written(Owner.account)}\nFix that.")
-      )
+      val _ = delegated(theirs, ujson.Obj("agent" -> "coder", "task" -> "Fix it."))
+      spawns.started.map(_.asked.name) match {
+        case Vector(first, again, other, strangers) =>
+          (first == again, Set(first, other, strangers).size) ==> (true, 3)
+        case names => names ==> Vector("four runs")
+      }
     }
 
     test("delegate's arguments that do not read are refused unrun, saying why") {

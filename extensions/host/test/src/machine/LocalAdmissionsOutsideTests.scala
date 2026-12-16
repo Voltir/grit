@@ -101,9 +101,16 @@ object LocalAdmissionsOutsideTests extends TestSuite {
           val _ = child.destroyForcibly().waitFor()
           val freed =
             admissions.admitted(build("2Gi"), CapacityHolder.of("b", here), 100.millis)(_ => ())
-          (counted, refused.isLeft, freed) ==> (
+          val limit = refused match {
+            case Left(NotAdmitted.ResourceLimit(request, _, totals)) =>
+              Right((request, totals.held, totals.all))
+            case other => Left(other)
+          }
+          (counted, limit, freed) ==> (
             Right(Vector((Some(CapacityHolder.of("./mill __.compile", here)), build("3Gi")))),
-            true,
+            Right(
+              (build("2Gi"), Map(build("3Gi").capacity -> amount("3Gi", "1")), amount("3Gi", "1"))
+            ),
             Right(())
           )
         }

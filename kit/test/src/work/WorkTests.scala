@@ -658,13 +658,19 @@ object WorkTests extends TestSuite {
     }
 
     test(
-      "a run --in is admitted on an engine another process runs never, a run in the directory as the deployment admits it"
+      "a run --in is admitted only on an engine this process runs, a run in the directory as the deployment admits it"
     ) {
       val deployment = declaring(None)
       val clone = holding(Files.createTempDirectory("work-clone"))
-      def admitted(in: Option[Work.InRepository]) =
-        placing(deployment, clone, in)((_, at) => at.admit(Console.Runner.Elsewhere(None)))
-      (admitted(Some(Work.InRepository(GitFixture.repository, None))), admitted(None)) ==> (
+      def admitted(in: Option[Work.InRepository], runner: Console.Runner) =
+        placing(deployment, clone, in)((_, at) => at.admit(runner))
+      val in = Some(Work.InRepository(GitFixture.repository, None))
+      (
+        admitted(in, Console.Runner.Here),
+        admitted(in, Console.Runner.Elsewhere(None)),
+        admitted(None, Console.Runner.Elsewhere(None))
+      ) ==> (
+        Right(Right(())),
         Right(
           Left(
             "acme work --in runs only on an engine it starts, and another process runs this " +
@@ -673,20 +679,6 @@ object WorkTests extends TestSuite {
           )
         ),
         Right(Right(()))
-      )
-    }
-
-    test("a run in a working copy goes on only on an engine this process runs") {
-      (
-        Work.startedHere("acme")(Console.Runner.Here),
-        Work.startedHere("acme")(Console.Runner.Elsewhere(None))
-      ) ==> (
-        Right(()),
-        Left(
-          "acme work --in runs only on an engine it starts, and another process runs this " +
-            "database's engine, which may not believe the repository's files as this one does: " +
-            "stop it, or run without --in"
-        )
       )
     }
 

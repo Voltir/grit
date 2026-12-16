@@ -16,10 +16,18 @@ object BranchPrefixTests extends TestSuite {
     ) {
       (
         Vector("grit", "agent", "a" * 16).map(s => BranchPrefix.of(s).map(BranchPrefix.value)),
-        Vector("", "Agent", "1agent", "a" * 17, "agent/x").map(BranchPrefix.of(_).isLeft)
+        Vector("", "Agent", "1agent", "a" * 17, "agent/x").map(
+          BranchPrefix.of(_).map(BranchPrefix.value)
+        )
       ) ==> (
         Vector(Right("grit"), Right("agent"), Right("a" * 16)),
-        Vector(true, true, true, true, true)
+        Vector(
+          Left("a branch prefix is empty"),
+          Left("a branch prefix holds 'A', not a lowercase letter, a digit or '-': Agent"),
+          Left("a branch prefix starts with a digit: 1agent"),
+          Left(s"a branch prefix is over 16 characters: ${"a" * 17}"),
+          Left("a branch prefix holds '/', not a lowercase letter, a digit or '-': agent/x")
+        )
       )
     }
 

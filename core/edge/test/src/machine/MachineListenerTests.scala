@@ -171,7 +171,7 @@ object MachineListenerTests extends TestSuite {
       } finally l.close()
     }
 
-    test("a second sees waiting lines, naming no holder, and is admitted when the first closes") {
+    test("a second sees waiting lines, and is admitted when the first closes") {
       val a = new InMemoryAdmissions(allocatable)
       val l = listening(a)
       try {
@@ -185,11 +185,7 @@ object MachineListenerTests extends TestSuite {
           val waiting = lines.until(_ => true)
           one.close()
           val admitted = lines.until(!_.startsWith("waiting "))
-          (
-            waiting.exists(_.startsWith("waiting Queued ")),
-            waiting.exists(_.contains("./mill")),
-            admitted
-          ) ==> (true, false, Some("admitted 2"))
+          (waiting.exists(_.startsWith("waiting Queued ")), admitted) ==> (true, Some("admitted 2"))
         } finally two.close()
       } finally l.close()
     }
@@ -282,8 +278,9 @@ object MachineListenerTests extends TestSuite {
       } finally l.close()
     }
 
-    test("capacity names this deployment's holders, and another scope's as another run") {
-      val now = Instant.now()
+    test("capacity is the standing written, each holder by its command and none as another run") {
+      // Ahead of the listener's clock, so every age is 0s however long the request takes.
+      val now = Instant.now().plusSeconds(60)
       val ours = CapacityHolder.of(
         "./mill compile",
         MachineName.place(MachineName.Local, got(Directory.of(Checkout)))
@@ -317,8 +314,14 @@ object MachineListenerTests extends TestSuite {
           val in = s.getInputStream
           val code = status(in)
           val body = new String(in.readAllBytes(), UTF_8)
-          (code, body.contains("by `./mill compile`"), body.contains("by another run")) ==>
-            (200, true, true)
+          (code, body) ==> (
+            200,
+            """Total 4Gi 4: 2Gi 2 held, 2Gi 2 free.
+              |`build`, capped at 2Gi 2: 2Gi 2 held, 0Gi 0 free.
+              |Held:
+              |- `build` 1Gi 1 for 0s, by `./mill compile`
+              |- `build` 1Gi 1 for 0s, by another run""".stripMargin
+          )
         } finally s.close()
       } finally l.close()
     }

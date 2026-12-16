@@ -56,8 +56,6 @@ object MachineClonesTests extends TestSuite {
         MachineClones.read(Map("GRIT_REPOSITORIES" -> "grit", "HOME" -> "/h")).map(_.held),
         MachineClones
           .read(Map("GRIT_REPOSITORIES" -> "my-app=/src/app", "HOME" -> "/h"))
-          .left
-          .map(_.take(18))
       ) ==> (
         Right(
           Vector(
@@ -71,7 +69,9 @@ object MachineClonesTests extends TestSuite {
         ),
         Right(Vector.empty),
         Left("GRIT_REPOSITORIES: 'grit' is not name=path"),
-        Left("GRIT_REPOSITORIES:")
+        Left(
+          "GRIT_REPOSITORIES: a repository's name is a lowercase letter, then lowercase letters, digits or _: my-app"
+        )
       )
     }
 
@@ -109,11 +109,9 @@ object MachineClonesTests extends TestSuite {
         MachineClones
           .read(Map("GRIT_OWNED" -> "grit=git@github.com:acme/grit.git", "HOME" -> "/h"))
           .map(_.held.map(_.source)),
-        MachineClones.read(Map("GRIT_OWNED" -> "grit=https://u:p@x/y", "HOME" -> "/h")).isLeft,
+        MachineClones.read(Map("GRIT_OWNED" -> "grit=https://u:p@x/y", "HOME" -> "/h")),
         MachineClones
-          .read(Map("GRIT_SSH_KEY" -> "/k/my key", "HOME" -> "/h"))
-          .left
-          .map(_.take(13)),
+          .read(Map("GRIT_SSH_KEY" -> "/k/my key", "HOME" -> "/h")),
         MachineClones.read(
           Map(
             "GRIT_REPOSITORIES" -> "grit=/src/grit",
@@ -133,8 +131,12 @@ object MachineClonesTests extends TestSuite {
         Right(
           Vector(CloneSource.Owned(origin, Path.of("/h/.local/share/grit/clones"), None))
         ),
-        true,
-        Left("GRIT_SSH_KEY:"),
+        Left(
+          "GRIT_OWNED: An origin is an https:// address with no user in it, an ssh:// address, user@host:path, or an absolute path, written in letters, digits and /._~:@- alone; not https://u:p@x/y."
+        ),
+        Left(
+          "GRIT_SSH_KEY: An ssh key is named by an absolute path written in letters, digits and /._~- alone; not /k/my key."
+        ),
         Left("GRIT_REPOSITORIES, GRIT_OWNED: grit is held twice")
       )
     }

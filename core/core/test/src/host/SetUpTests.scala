@@ -58,8 +58,12 @@ object SetUpTests extends TestSuite {
     test(
       "a longest above Runs.Longest, or under a second, is refused, and Runs.Longest itself is not"
     ) {
-      SetUp.of(install, Runs.Longest + 1.second).isLeft ==> true
-      SetUp.of(install, 500.millis).isLeft ==> true
+      SetUp.of(install, Runs.Longest + 1.second) ==> Left(
+        "a set-up's longest must be at least a second and at most 60 minutes, not 3601 seconds"
+      )
+      SetUp.of(install, 500.millis) ==> Left(
+        "a set-up's longest must be at least a second and at most 60 minutes, not 500 milliseconds"
+      )
       SetUp.of(install, Runs.Longest).map(_.longest) ==> Right(Runs.Longest)
     }
   }

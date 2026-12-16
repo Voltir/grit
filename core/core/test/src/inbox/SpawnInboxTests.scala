@@ -34,7 +34,6 @@ object SpawnInboxTests extends TestSuite {
       check: Option[Argv] = None
   ) = SpawnInbox
     .runOf(types, hosted, believed, WorkBrief(agent, fixA, "Fix the typo.", check))
-    .map(_.run)
 
   val tests = Tests {
     test("a type not declared, or one that is not a coding type, is Unspawned, saying which") {
@@ -62,14 +61,14 @@ object SpawnInboxTests extends TestSuite {
     ) {
       val listed = ok(Argv.of("git", "status"))
       val unlisted = ok(Argv.of("sh", "-c", "git status"))
-      (asked(check = Some(listed)).isRight, asked(check = Some(unlisted))) ==> (
-        true,
+      (asked(check = Some(listed)).map(_.asked.check), asked(check = Some(unlisted))) ==> (
+        Right(Some(listed)),
         Left(Delegated.Refused(Delegation.Refused.Unlisted(unlisted)))
       )
     }
 
     test("a run is in its type's repository, under the name asked") {
-      asked() ==> Right(Origin.Work(scratch, fixA))
+      asked().map(_.run) ==> Right(Origin.Work(scratch, fixA))
     }
   }
 }
