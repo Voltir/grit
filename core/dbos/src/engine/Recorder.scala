@@ -2,6 +2,7 @@ package grit.dbos.engine
 
 import java.time.Instant
 
+import grit.core.act.Delegation
 import grit.core.id.{
   AgentType,
   ConversationId,
@@ -255,7 +256,8 @@ private[engine] final class Recorder(
       over <- known.fold(overCapAt(at))(_ => Right(None))
       turn <- (begun, label.dominates(classification.label), over) match {
         case (false, _, _) => Right(Left(InboxError.Invalid(InboxError.Taken)))
-        case (true, false, _) => Right(Left(InboxError.Above(classification.label, label)))
+        case (true, false, _) =>
+          Right(Left(InboxError.Above(Delegation.Refused.Above(classification.label, label))))
         case (true, true, Some(refused)) => Right(Left(refused))
         case (true, true, None) =>
           recorded(
@@ -362,7 +364,7 @@ private[engine] final class Recorder(
         } yield (begun, newest) match {
           case (Recorder.Begun.Noted(note, _, Some(wrote)), Some(newest)) if wrote == by =>
             if (!c.label.dominates(classification))
-              Left(InboxError.Above(classification, c.label))
+              Left(InboxError.Above(Delegation.Refused.Above(classification, c.label)))
             else
               Right(
                 Recorder.SentBack(
@@ -453,7 +455,8 @@ private[engine] final class Recorder(
               label <- known.fold(roomOf(origin))(c => Right(c.label))
               over <- known.fold(overCapAt(at))(_ => Right(None))
               turn <- (label.dominates(classification), over) match {
-                case (false, _) => Right(Left(InboxError.Above(classification, label)))
+                case (false, _) =>
+                  Right(Left(InboxError.Above(Delegation.Refused.Above(classification, label))))
                 case (true, Some(refused)) => Right(Left(refused))
                 case (true, None) =>
                   recorded(

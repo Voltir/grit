@@ -2,6 +2,7 @@ package grit.core.inbox
 
 import java.time.Instant
 
+import grit.core.act.Delegation
 import grit.core.agent.BranchState
 import grit.core.approval.Approval
 import grit.core.edge.{BranchRequest, InMemoryEdges, ToolRequests}
@@ -673,7 +674,7 @@ final class InMemoryInbox(
         .flatMap {
           case (false, _) => Left(InboxError.Invalid(InboxError.Taken))
           case (true, label) if !label.dominates(classification.label) =>
-            Left(InboxError.Above(classification.label, label))
+            Left(InboxError.Above(Delegation.Refused.Above(classification.label, label)))
           case (true, label) =>
             recorded(
               origin,
@@ -713,7 +714,8 @@ final class InMemoryInbox(
         .flatMap {
           case (Some(by), known) =>
             val label = known.fold(labelOf(origin))(_.label)
-            if (!label.dominates(classification)) Left(InboxError.Above(classification, label))
+            if (!label.dominates(classification))
+              Left(InboxError.Above(Delegation.Refused.Above(classification, label)))
             else
               recorded(
                 origin,
@@ -783,7 +785,8 @@ final class InMemoryInbox(
     } yield (known, note, newest) match {
       case (Some(c), Some(note), Some(newest)) if isRun(c.id, note) =>
         if (!principals.author(note.id).contains(by)) Left(InboxError.NotAsker(by))
-        else if (!c.label.dominates(classification)) Left(InboxError.Above(classification, c.label))
+        else if (!c.label.dominates(classification))
+          Left(InboxError.Above(Delegation.Refused.Above(classification, c.label)))
         else
           Right(
             SentBack(

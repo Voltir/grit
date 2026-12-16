@@ -223,7 +223,7 @@ object SpawnInbox {
     */
   def unstarted(refused: InboxError): Delegated & Delegated.Unstarted = refused match {
     case _: InboxError.OverCap => Delegated.OverDailyCap
-    case InboxError.Above(at, room) => new Delegated.Refused(Delegation.Refused.Above(at, room))
+    case InboxError.Above(why) => new Delegated.Refused(why)
     case InboxError.Invalid(why) => new Delegated.Unspawned(why)
     case e => new Delegated.Unspawned(InboxError.told(e))
   }
@@ -458,11 +458,10 @@ enum InboxError {
     */
   case Sealed(origin: Origin.Direct)
 
-  /** A child of a turn classified `classification` would be made in a room labelled `room`,
-    * which does not dominate it, and would write what it was told down to it. Retrying does not
-    * help.
+  /** A child, or a run of work, would be made in a room that does not dominate what it is
+    * started from, as `why` says. Retrying does not help.
     */
-  case Above(classification: Label, room: Label)
+  case Above(why: Delegation.Refused.Above)
 
   /** `by` is no account of the turn's asker: only the person a turn answers may answer its asks. */
   case NotAsker(by: Account)

@@ -183,8 +183,7 @@ object Spawning {
         }
         .andThen(Flow.decide(made) {
           case (n, Made.Child(child)) => Right(Child(n.in, child, n.cap))
-          case (_, Made.Above(at, room)) =>
-            Left(Delegated.Refused(Delegation.Refused.Above(at, room)))
+          case (_, Made.Above(why)) => Left(Delegated.Refused(why))
           case (_, Made.OverDailyCap(_)) => Left(Delegated.OverDailyCap)
           case (_, Made.Unmade(why)) => Left(Delegated.Unspawned(why))
         })
@@ -303,8 +302,7 @@ object Spawning {
                   case Right(NextTurn.Started(turn)) => Nexted.Started(turn, child.cap)
                   case Right(NextTurn.Running) => Nexted.Running(child.turn)
                   case Right(NextTurn.Spent(turns)) => Nexted.Spent(turns)
-                  case Left(InboxError.Above(classification, room)) =>
-                    Nexted.Refused(Delegation.Refused.Above(classification, room))
+                  case Left(InboxError.Above(why)) => Nexted.Refused(why)
                   case Left(e) => Nexted.Unspawned(InboxError.told(e))
                 }
             }
@@ -464,7 +462,7 @@ object Spawning {
       n.at
     ) match {
       case Right(child) => Made.Child(child)
-      case Left(InboxError.Above(classification, room)) => Made.Above(classification, room)
+      case Left(InboxError.Above(why)) => Made.Above(why)
       case Left(e: InboxError.OverCap) => Made.OverDailyCap(InboxError.told(e))
       case Left(e) => Made.Unmade(InboxError.told(e))
     }
@@ -550,7 +548,7 @@ object Spawning {
   /** What became of the child's record and start. */
   private enum Made extends caps.Pure {
     case Child(child: TurnRef)
-    case Above(classification: Label, room: Label)
+    case Above(why: Delegation.Refused.Above)
     case OverDailyCap(why: String)
     case Unmade(why: String)
   }
@@ -707,11 +705,11 @@ object Spawning {
   private given Journaled[Made] = Journaled.json(
     {
       case Made.Child(child) => ujson.Obj("child" -> turn(child))
-      case Made.Above(classification, room) =>
+      case Made.Above(why) =>
         ujson.Obj(
           "above" -> ujson.Obj(
-            "classification" -> Label.written(classification),
-            "room" -> Label.written(room)
+            "classification" -> Label.written(why.classification),
+            "room" -> Label.written(why.room)
           )
         )
       case Made.OverDailyCap(why) => ujson.Obj("overDailyCap" -> why)
@@ -728,7 +726,7 @@ object Spawning {
             for {
               c <- label(a, "classification")
               r <- label(a, "room")
-            } yield Made.Above(c, r)
+            } yield Made.Above(Delegation.Refused.Above(c, r))
           }
         )
         .orElse(f.str("overDailyCap").map(Made.OverDailyCap(_)))

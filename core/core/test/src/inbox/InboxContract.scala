@@ -2,6 +2,7 @@ package grit.core.inbox
 
 import java.time.{Instant, ZoneOffset}
 
+import grit.core.act.Delegation
 import grit.core.agent.{SubagentFixtures, Subagents, WorkBrief}
 import grit.core.approval.Approval
 import grit.core.id.{
@@ -1364,7 +1365,7 @@ abstract class InboxContract extends TestSuite {
             Internal
           ),
           store.exists(child)
-        ) ==> (Left(InboxError.Above(Internal, Label.Public)), false)
+        ) ==> (Left(InboxError.Above(Delegation.Refused.Above(Internal, Label.Public))), false)
       }
     }
 
@@ -1741,7 +1742,7 @@ abstract class InboxContract extends TestSuite {
             Classification(Internal)
           ),
           store.exists(work)
-        ) ==> (Left(InboxError.Above(Internal, Label.Public)), false)
+        ) ==> (Left(InboxError.Above(Delegation.Refused.Above(Internal, Label.Public))), false)
       }
     }
 
@@ -1863,7 +1864,7 @@ abstract class InboxContract extends TestSuite {
         (
           store.spawns.sentBack(first, findings, ana, Integrity.Member, Internal, None),
           store.written(work).size
-        ) ==> (Left(InboxError.Above(Internal, Label.Public)), 1)
+        ) ==> (Left(InboxError.Above(Delegation.Refused.Above(Internal, Label.Public))), 1)
       }
     }
 
