@@ -9,7 +9,9 @@ object AmountTests extends TestSuite {
     a.map(x => (x.mebibytes, x.millicores))
 
   val tests = Tests {
-    test("`12Gi 8`, `512Mi 500m` read; `12G`, `-1Gi`, `1.5Gi` refused naming the part") {
+    test(
+      "memory in whole Gi or Mi and cpu in cores or millicores read; any other part is refused, naming it"
+    ) {
       val read = Vector(Amount.of("12Gi", "8"), Amount.of("512Mi", "500m")).map(parts)
       read ==> Vector(Right((12288L, 8000L)), Right((512L, 500L)))
       val refused = Vector("12G", "-1Gi", "1.5Gi").map(m => Amount.of(m, "1"))

@@ -1267,8 +1267,8 @@ object DeploymentTests extends TestSuite {
     }
 
     test(
-      "a set-up no rule of its repository's allowlist clears is refused, naming both; one no " +
-        "coding subagent hosts is refused, saying so; one its allowlist clears is hosted with it"
+      "a set-up is hosted with its repository only when a coding subagent hosts it and its " +
+        "allowlist clears it; otherwise it is refused, saying why"
     ) {
       import SubagentFixtures.{coder, ok, scratch}
       val install = ok(grit.core.host.Argv.of("npm", "ci"))

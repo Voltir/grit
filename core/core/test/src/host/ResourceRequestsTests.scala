@@ -15,7 +15,7 @@ object ResourceRequestsTests extends TestSuite {
 
   val tests = Tests {
     test(
-      "the first line beginning a command names it: scripts/check before ./mill, none ./mill shutdown before ./mill; none begins, none; a three-word line refused naming line 2"
+      "a command's request is the first line beginning it, a none line naming none; a line of neither form is refused, naming it"
     ) {
       val text =
         """# grit's requests

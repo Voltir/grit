@@ -38,7 +38,9 @@ object LocalListeningTests extends TestSuite {
       .map(p => (p.getFileName.toString, Files.readString(p)))
 
   val tests = Tests {
-    test("serving writes a locked address and the client") {
+    test(
+      "serving writes this process's one locked address, replacing the one before, and the client"
+    ) {
       val dir = fresh()
       val first = LocalListening.serving(dir, "127.0.0.1", 4100, "#!/bin/sh\n")
       val second = LocalListening.serving(dir, "::1", 4101, "#!/usr/bin/env bash\n")

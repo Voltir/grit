@@ -503,7 +503,7 @@ object WorkingCopiesTests extends TestSuite {
     }
 
     test(
-      "a run (open, commit, remove, sweep) leaves its clone's rev-parse HEAD, symbolic-ref HEAD, ls-files --stage and status --porcelain -uall as they were"
+      "a run, from its open to its sweep, leaves its clone's checkout as it was"
     ) {
       inRepository { repo =>
         dirtied(repo)
