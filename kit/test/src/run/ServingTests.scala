@@ -603,6 +603,57 @@ object ServingTests extends TestSuite {
     }
 
     test(
+      "grit work's root turn at a repository whose grit work runs push reads its pull request at member, whether or not a coding type hosts the repository; at one whose runs push nowhere it is described none"
+    ) {
+      // Its tools are described, never run: no clone or origin is reached.
+      val remote = GitFixture.declared(new GitFixture.FakeRemoteRepository("/nowhere/origin.git"))
+      val capped = Visibility
+        .of(
+          Compartments.Shipped,
+          RoomLabels.Public,
+          Vector.empty,
+          Vector.empty,
+          caps = Vector(Cap(GitFixture.repository.place, Integrity.Member))
+        )
+        .fold(e => sys.error(e.toString), identity)
+      val answer = Outcome.Done(
+        "The branch is pushed; its pull request is open at https://github.com/acme/app/pull/7."
+      )
+      // Declared for work alone: no coding type works there, so no process hosts it.
+      def unhosted(pullRequests: PullRequests): Deployment =
+        Deployments
+          .of(repositories =
+            Vector(RepositoryWork(GitFixture.repository, None, pullRequests = pullRequests))
+          )
+          .fold(r => sys.error(r.message), identity)
+      // What the root turn believes the answer of its offer_pull_request at, as the engine
+      // describes the tool at its workspace.
+      def believed(d: Deployment): Option[Integrity] =
+        Launch
+          .hostedAt(d)
+          .get(GitFixture.repository.place)
+          .flatMap(_.find(_.name == Versioning.Name))
+          .map(t =>
+            capped.believedAt(
+              GitFixture.repository.place,
+              t.output.at(Integrity.Authority, answer)
+            )
+          )
+      (
+        unhosted(PullRequests.FromWorkCommand(remote)).hosted,
+        Vector(
+          served(PullRequests.FromWorkCommand(remote)),
+          served(PullRequests.FromEveryRun(remote)),
+          unhosted(PullRequests.FromWorkCommand(remote)),
+          served(PullRequests.Off)
+        ).map(believed)
+      ) ==> (
+        Vector.empty,
+        Vector(Some(Integrity.Member), Some(Integrity.Member), Some(Integrity.Member), None)
+      )
+    }
+
+    test(
       "a served clone whose every run pushes is refused at open while its remote's token is unset, naming it"
     ) {
       GitFixture.inRepository { repo =>

@@ -202,13 +202,13 @@ object TurnOffer {
           (Root.Spawned(agent), Rooted.Addressed, None, Venue.Thread)
         case _ => (Root.Addressed, Rooted.Addressed, None, Venue.Thread)
       }
-      own = TurnTooling.at(tooling, root)
-      shaping = own.recipe.at(rooted)
       // A child works where its type says, never where its room or its parent does.
       workspace = root match {
         case Root.Spawned(agent) => tooling.subagents(agent).flatMap(_.workspace)
         case _ => workspaceOf(conversation.origin, tooling.worksIn)
       }
+      own = TurnTooling.at(tooling, root, workspace)
+      shaping = own.recipe.at(rooted)
       servedAt <- workspace.fold[Either[StoreError, Option[Advert]]](Right(None))(
         hosting.edges.serving
       )
@@ -467,7 +467,7 @@ object TurnOffer {
     * a tool this build no longer has ([[Tool.gone]]).
     */
   def toolbox[C^](whole: TurnTooling[C]^, offer: TurnOffer): Toolbox[C] = {
-    val tooling = TurnTooling.at(whole, offer.root)
+    val tooling = TurnTooling.at(whole, offer.root, offer.workspace)
     val chosen: Vector[Tool.Offered^{C}] = offer.tools.tools.map { entry =>
       tooling.conversing
         .tool(entry.name)

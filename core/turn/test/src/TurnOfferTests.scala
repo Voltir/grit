@@ -506,7 +506,8 @@ object TurnOfferTests extends TestSuite {
 
   /** The recorded offer of `origin`'s first turn, a person's message, its set and its rendered
     * prompt, decided in `tx`: linked by `worksIn` and `reaches`, each place of `adverts`
-    * advertising its entries; the engine has `about` of its own and describes `hosted`.
+    * advertising its entries; the engine has `about` of its own and describes `hosted`, and
+    * `hostedAt` by workspace.
     */
   private def offeredIn(
       tx: Tx,
@@ -514,7 +515,8 @@ object TurnOfferTests extends TestSuite {
       adverts: Vector[(Place, Vector[ToolSet.Entry])],
       worksIn: Vector[WorksIn] = Vector.empty,
       reaches: Vector[Reaches] = Vector.empty,
-      hosted: Vector[Tool.Offered] = Vector(described("fetch"))
+      hosted: Vector[Tool.Offered] = Vector(described("fetch")),
+      hostedAt: Map[Place, Vector[Tool.Offered]] = Map.empty
   ): (TurnOffer.Recorded, ToolSet, String) = {
     given Tx = tx
     val conversations = new InMemoryConversationStore
@@ -545,7 +547,8 @@ object TurnOfferTests extends TestSuite {
       new TestJot,
       budget(5),
       worksIn = worksIn,
-      reaches = reaches
+      reaches = reaches,
+      hostedAt = hostedAt
     )
     val log = new InMemoryEntryStore
     log.insert(
@@ -611,6 +614,55 @@ object TurnOfferTests extends TestSuite {
 
   private def writesOf(set: ToolSet, name: String): Option[Vector[String]] =
     set.named(named(name)).flatMap(_.writes).map(_.to.keys.toVector)
+
+  /** A writing tool the engine describes, `offer`, to `/remote`, believed at member. */
+  private val remoteOffer = {
+    val remote = Place.of(Directory.of("/remote").fold(sys.error, identity))
+    Hosted
+      .writing(
+        ToolSpec(named("offer"), "Offers.", Args.of((text = Field.text("What."))).map(_.text)),
+        Gate.Free,
+        (t: String) => t,
+        Writes
+          .of(VectorMap("remote" -> remote), (p: Place) => p, "Where.")
+          .fold(e => throw new java.lang.AssertionError(e), identity),
+        Believed.DoneAt(Integrity.Member)
+      )
+      .fold(e => throw new java.lang.AssertionError(e), identity)
+  }
+
+  /** How `tooling`'s toolbox believes a call of `offer` in a turn rooted at `root` whose offer
+    * recorded `workspace` and took `offer` from its advert; `None` when it binds no hosted call.
+    */
+  private def boundOutput(
+      tooling: TurnTooling[{}]^,
+      root: TurnOffer.Root,
+      workspace: Place
+  ): Option[Believed] =
+    TurnOffer
+      .toolbox(
+        tooling,
+        TurnOffer(
+          Some(workspace),
+          set(remoteOffer.entry),
+          SystemPrompt.of(Vector.empty),
+          root,
+          Vector(named("offer")),
+          Map.empty,
+          Width.Deployed,
+          None
+        )
+      )
+      .bind(
+        TestTainted.authority(
+          AssistantBlock
+            .ToolCall(ToolCallId("c1"), "offer", ujson.Obj("text" -> "Fix", "to" -> "remote"))
+        ),
+        Repairs.All
+      ) match {
+      case Right(h: Bound.Hosted) => Some(h.output)
+      case _ => None
+    }
 
   val tests = Tests {
 
@@ -1321,6 +1373,75 @@ object TurnOfferTests extends TestSuite {
         }
       Vector(SubagentFixtures.coder, other).map(output) ==>
         Vector(Some(Believed.DoneAt(Integrity.Member)), Some(Believed.Default))
+    }
+
+    test(
+      "a turn not spawned is offered the engine-described tool hostedAt keys by its workspace, not as its advert's; at another workspace, as its advert's"
+    ) {
+      def advertisedWith(keyed: Directory): Vector[ToolName] =
+        offeredIn(
+          TestTx.fake,
+          Origin.Tui(dir, "default"),
+          Vector(Place.of(dir) -> Vector(advert("fetch"), advert("offer"))),
+          hosted = Vector.empty,
+          hostedAt = Map(Place.of(keyed) -> Vector(described("offer")))
+        )._1.advertised
+      val other = Directory.of("/elsewhere").fold(sys.error, identity)
+      (advertisedWith(dir), advertisedWith(other)) ==>
+        (Vector(named("fetch")), Vector(named("fetch"), named("offer")))
+    }
+
+    test(
+      "a turn not spawned is bound the tool hostedAt describes at its recorded workspace, believed as described, though its offer recorded the name as its advert's; at another workspace, its advert's"
+    ) {
+      val checkout = Place.of(Directory.of("/checkout").fold(sys.error, identity))
+      val tooling = TurnTooling[{}](
+        Toolbox.Empty,
+        Toolbox.Empty,
+        Vector.empty,
+        new TestJot,
+        budget(5),
+        hostedAt = Map(checkout -> Vector(remoteOffer))
+      )
+      Vector(checkout, Place.of(Directory.of("/elsewhere").fold(sys.error, identity)))
+        .map(at => boundOutput(tooling, TurnOffer.Root.Addressed, at)) ==>
+        Vector(Some(Believed.DoneAt(Integrity.Member)), Some(Believed.Default))
+    }
+
+    test(
+      "a spawned child at a workspace hostedAt keys is bound only its type's tools, never hostedAt's"
+    ) {
+      import grit.core.agent.{SubagentFixtures, Subagents}
+      val tooling = TurnTooling[{}](
+        Toolbox.Empty,
+        Toolbox.Empty,
+        Vector.empty,
+        new TestJot,
+        budget(5),
+        subagents = Spawnable.of(
+          SubagentFixtures.ok(
+            Subagents.of(
+              Vector(
+                SubagentFixtures.ok(
+                  SubagentFixtures.subagent(
+                    SubagentFixtures.coder,
+                    SubagentFixtures.coding,
+                    Integrity.Member
+                  )
+                )
+              )
+            )
+          ),
+          (_, _) => Vector.empty,
+          Set.empty
+        ),
+        hostedAt = Map(SubagentFixtures.scratch.place -> Vector(remoteOffer))
+      )
+      boundOutput(
+        tooling,
+        TurnOffer.Root.Spawned(SubagentFixtures.coder),
+        SubagentFixtures.scratch.place
+      ) ==> Some(Believed.Default)
     }
 
     test(

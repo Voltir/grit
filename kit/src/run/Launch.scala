@@ -16,7 +16,7 @@ import grit.core.context.ContextAssembler
 import grit.core.durable.Durable
 import grit.core.edge.ServedEdge
 import grit.core.files.{FileArea, Files, PieceKeeper}
-import grit.core.host.{AbsPath, Admissions, MachineName}
+import grit.core.host.{AbsPath, Admissions, MachineName, RemoteRepository}
 import grit.core.id.{EdgeName, JobName, PluginName, ShadowName, TurnRef, WorkflowId}
 import grit.core.job.{NotOwn, ScheduleDesk, ScheduleStore}
 import grit.core.message.Message
@@ -24,7 +24,7 @@ import grit.core.model.{Catalog, ModelSettings, Pinned}
 import grit.core.need.{Needs, Unneeded}
 import grit.core.period.{LifecycleSettings, Probability}
 import grit.core.persona.Persona
-import grit.core.place.{Repository, Weight}
+import grit.core.place.{Place, Repository, Weight}
 import grit.core.plugin.Plugin
 import grit.core.provider.{CallLine, ModelRequest, Models, Provider, ProviderError}
 import grit.core.speech.Unprompted
@@ -611,7 +611,8 @@ private[grit] object Launch {
                     administering = admin,
                     renders = shows,
                     conversing = conversing,
-                    subagents = subagents
+                    subagents = subagents,
+                    hostedAt = hostedAt(d)
                   )
                 )
             }
@@ -653,7 +654,8 @@ private[grit] object Launch {
                     administering = admin,
                     renders = shows,
                     conversing = conversing,
-                    subagents = subagents
+                    subagents = subagents,
+                    hostedAt = hostedAt(d)
                   )
                 )
               }
@@ -918,11 +920,26 @@ private[grit] object Launch {
     * blank, whose edge refuses to open ([[Pushing.declared]]).
     */
   private def offering(d: Deployment, repository: Repository): Vector[Tool.Offered] =
-    d.hosted
-      .find(_.work.repository == repository)
-      .flatMap(_.work.pullRequests.forServed)
-      .flatMap(remote => Versioning.hosted(remote.place, remote.named).toOption)
-      .toVector
+    pullRequestTool(
+      d.hosted.find(_.work.repository == repository).flatMap(_.work.pullRequests.forServed)
+    )
+
+  /** `offer_pull_request` as the engine describes it at each repository `d` declares work in
+    * whose `grit work` runs push ([[PullRequests.forWorkCommand]]), keyed by the repository's
+    * place: the root turn of a run `--in` it is offered it there when its edge advertises it, so
+    * its answers are believed as [[Versioning.hosted]] declares. None for a remote named blank.
+    */
+  private[kit] def hostedAt(d: Deployment): Map[Place, Vector[Tool.Offered]] =
+    d.repositories.flatMap { work =>
+      val tool = pullRequestTool(work.pullRequests.forWorkCommand)
+      Option.when(tool.nonEmpty)(work.repository.place -> tool)
+    }.toMap
+
+  /** `offer_pull_request` as the engine describes it for `remote`; none for no remote, or one
+    * named blank.
+    */
+  private def pullRequestTool(remote: Option[RemoteRepository.Declared]): Vector[Tool.Offered] =
+    remote.flatMap(r => Versioning.hosted(r.place, r.named).toOption).toVector
 
   /** The classifier the machine guard of `d`'s coding tools asks ([[grit.tools.MachineGuard]]),
     * at each call's classification under `d`'s clearances: [[classifier]]'s, each request

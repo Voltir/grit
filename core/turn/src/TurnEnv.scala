@@ -289,7 +289,9 @@ final case class TurnHosting(
   * whatever tools the deployment's `Offered` chose, which governs only the coding and operator
   * tools. `conversing`, grit's own tools for a conversation with people, are offered unless
   * `recipe` briefs the turn for one task ([[grit.core.recipe.Briefing.Tasked]]). `subagents`
-  * are the types a spawned child runs as ([[spawnedAs]], [[TurnTooling.at]]).
+  * are the types a spawned child runs as ([[spawnedAs]], [[TurnTooling.at]]). `hostedAt` holds
+  * the engine-described tools a turn not spawned is offered besides `hosted` while its
+  * workspace is the key ([[TurnTooling.at]]).
   */
 final case class TurnTooling[C^](
     tools: Toolbox[C],
@@ -306,7 +308,8 @@ final case class TurnTooling[C^](
     administering: Toolbox[C] = Toolbox.Empty,
     renders: Map[EdgeName, String] = Map.empty,
     conversing: Toolbox[C] = Toolbox.Empty,
-    subagents: Spawnable = Spawnable.empty
+    subagents: Spawnable = Spawnable.empty,
+    hostedAt: Map[Place, Vector[Tool.Offered]] = Map.empty
 ) {
 
   /** The type a run begun with `note` runs as: [[TurnFailure.Undeclared]] when its type is not
@@ -397,9 +400,15 @@ object TurnTooling {
     * persona, services and hosted tools, briefed for one task ([[TurnRecipe.Tasked]]), with
     * none of `tooling`'s own, operator, administering or conversing tools, nor any subagent. Of
     * a type `tooling.subagents` no longer declares, as when it is removed between `pin-models`
-    * and the offer, the deployment's persona and no tools. `tooling` for any other root.
+    * and the offer, the deployment's persona and no tools. For any other root, `tooling`, its
+    * `hosted` joined by what `hostedAt` holds for `workspace`. Either way its `hostedAt` is
+    * empty.
     */
-  def at[C^](tooling: TurnTooling[C]^, root: TurnOffer.Root): TurnTooling[C]^{tooling} =
+  def at[C^](
+      tooling: TurnTooling[C]^,
+      root: TurnOffer.Root,
+      workspace: Option[Place]
+  ): TurnTooling[C]^{tooling} =
     root match {
       case TurnOffer.Root.Spawned(agent) =>
         val child = tooling.subagents(agent)
@@ -413,10 +422,15 @@ object TurnTooling {
           persona = child.fold(tooling.persona)(_.subagent.persona),
           administering = Toolbox.Empty,
           conversing = Toolbox.Empty,
-          subagents = Spawnable.empty
+          subagents = Spawnable.empty,
+          hostedAt = Map.empty
         )
       case TurnOffer.Root.Addressed | TurnOffer.Root.Heard | TurnOffer.Root.Named |
           TurnOffer.Root.ByName | TurnOffer.Root.Occasion =>
-        tooling
+        tooling.copy(
+          hosted =
+            tooling.hosted ++ workspace.flatMap(tooling.hostedAt.get).getOrElse(Vector.empty),
+          hostedAt = Map.empty
+        )
     }
 }
