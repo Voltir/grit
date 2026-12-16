@@ -1065,7 +1065,7 @@ final class WorkingCopies(
       val to = b.target.remote.written
       Left(
         HostError.Failed(
-          s"The clone at $home fetches from ${Remote.shown(url)}, not from the declared " +
+          s"The clone at $home fetches from ${OriginUrl.shown(url)}, not from the declared " +
             s"$to, and a run's branch is cut only from the declared repository. " +
             s"Point the clone's origin there (git -C $home remote set-url origin " +
             s"$to), or declare the repository it fetches from."

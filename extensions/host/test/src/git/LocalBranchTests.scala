@@ -308,13 +308,22 @@ object LocalBranchTests extends TestSuite {
       ).map((remote, url) => remote.fetchedBy(url)) ==>
         Vector.fill(7)(true) ++ Vector.fill(13)(false)
     }
+
+    test("a remote at a port is fetched from by its own address as written, and by no other") {
+      val ported = Remote.of("https://git.example.com:8443/acme/app.git").fold(sys.error, identity)
+      Vector(
+        "https://git.example.com:8443/acme/app.git",
+        "https://git.example.com:8443/acme/app",
+        "https://git.example.com/acme/app.git"
+      ).map(ported.fetchedBy) ==> Vector(true, false, false)
+    }
     test("a remote's address is shown without the user and password in it") {
       Vector(
         "https://x:ghs_secret@github.com/acme/app.git",
         "https://ghs_secret@github.com/acme/app.git",
         "git@github.com:acme/app.git",
         "/srv/app.git"
-      ).map(Remote.shown) ==> Vector(
+      ).map(OriginUrl.shown) ==> Vector(
         "https://github.com/acme/app.git",
         "https://github.com/acme/app.git",
         "git@github.com:acme/app.git",

@@ -2,6 +2,7 @@ package grit.host.git
 
 import java.nio.file.{Files, Path}
 
+import scala.compiletime.testing.typeCheckErrors
 import scala.jdk.CollectionConverters.*
 
 import grit.core.host.HostError
@@ -123,6 +124,44 @@ object OwnedClonesTests extends TestSuite {
           )
         ) ==> (true, false, Left(true))
       }
+    }
+
+    test(
+      "an owned clone fetching from the declared repository at another of its addresses, by " +
+        "https or ssh, is ready as it is"
+    ) {
+      inRepository { repo =>
+        Vector(
+          "https://github.com/acme/grit.git" -> "https://github.com/acme/grit",
+          "https://github.com/acme/grit" -> "git@github.com:acme/grit.git",
+          "git@github.com:acme/grit.git" -> "https://github.com/acme/grit.git"
+        ).zipWithIndex.map { case ((theirs, declared), i) =>
+          val under = repo.source.resolveSibling(s"owned-$i")
+          val clone = under.resolve(repository.name)
+          val _ = Files.createDirectories(under)
+          val _ = git(repo, under, "init", "--quiet", repository.name)
+          val _ = git(repo, clone, "remote", "add", "origin", theirs)
+          OwnedClones
+            .ready(
+              OwnedClones.processes(under, repo.environment, Redaction.of(Map.empty), None),
+              repository,
+              OriginUrl.of(declared).fold(sys.error, identity),
+              under
+            )
+            .map(_ == clone)
+        } ==> Vector.fill(3)(Right(true))
+      }
+    }
+
+    test("a remote is an origin, but an origin is a remote only as Remote.of makes it") {
+      (
+        typeCheckErrors(
+          "def f(r: grit.host.git.Remote): grit.host.git.OriginUrl = r"
+        ).map(_.message),
+        typeCheckErrors(
+          "def f(o: grit.host.git.OriginUrl): grit.host.git.Remote = o"
+        ).map(_.message.split("\\s+").mkString(" "))
+      ) ==> (Nil, List("Found: (o : grit.host.git.OriginUrl) Required: grit.host.git.Remote"))
     }
 
     test("a key path with a space or $ is refused") {

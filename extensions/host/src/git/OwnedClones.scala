@@ -37,7 +37,7 @@ object OwnedClones {
     * rooted at `under` as [[processes]] makes them. `Failed` with git's words, then that the
     * origin must fetch with the key named, or with none, when git fails: a host key unknown
     * (ssh will not ask), authentication refused, any other failure; or `Failed` naming both
-    * origins when the clone there fetches from another.
+    * origins when the clone there is not fetched from `origin` ([[OriginUrl.fetchedBy]]).
     */
   def ready(
       processes: Processes^,
@@ -58,10 +58,10 @@ object OwnedClones {
     if (Files.exists(clone))
       git(Asked, "-C", clone.toString, "remote", "get-url", "origin").flatMap { theirs =>
         Either.cond(
-          theirs == origin.written,
+          origin.fetchedBy(theirs),
           clone,
           HostError.Failed(
-            s"The clone at $clone fetches from ${Remote.shown(theirs)}, not ${origin.written}."
+            s"The clone at $clone fetches from ${OriginUrl.shown(theirs)}, not ${origin.written}."
           )
         )
       }
@@ -84,34 +84,6 @@ object OwnedClones {
   private val Needs = "The origin must fetch with the key named, or with none."
 }
 
-/** Where an owned clone is fetched from, as declared: an `https://` address with no user or
-  * password in it, an `ssh://` address, a scp-like `user@host:path`, or an absolute path; written
-  * only in ASCII letters, digits and `/._~:@-`, its host never starting with `-`.
-  */
-final case class OriginUrl private (written: String) extends caps.Pure
-
-object OriginUrl {
-
-  /** `written` as an origin, or why not. */
-  def of(written: String): Either[String, OriginUrl] =
-    if (Shape.matches(written)) Right(new OriginUrl(written))
-    else
-      Left(
-        s"An origin is an https:// address with no user in it, an ssh:// address, " +
-          s"user@host:path, or an absolute path, written in letters, digits and /._~:@- " +
-          s"alone; not $written."
-      )
-
-  private val Host = "[A-Za-z0-9][A-Za-z0-9.-]*"
-  private val User = "[A-Za-z0-9._-]+"
-  private val Shape = (
-    s"${Remote.HttpsShape}" +
-      s"|ssh://(?:$User@)?$Host(?::[0-9]+)?${Remote.AbsoluteShape}" +
-      s"|$User@$Host:[A-Za-z0-9._~/-]+" +
-      s"|${Remote.AbsoluteShape}"
-  ).r
-}
-
 /** A private key ssh is handed by its path: absolute, made only of ASCII letters, digits and
   * `/._~-`, since git hands it to a shell unquoted.
   */
@@ -121,7 +93,7 @@ object SshKey {
 
   /** `path` as a key's, or why not. */
   def of(path: Path): Either[String, SshKey] =
-    if (path.toString.matches(Remote.AbsoluteShape)) Right(new SshKey(path))
+    if (path.toString.matches(OriginUrl.AbsoluteShape)) Right(new SshKey(path))
     else
       Left(
         s"An ssh key is named by an absolute path written in letters, digits and /._~- alone; " +
