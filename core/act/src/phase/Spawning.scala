@@ -554,6 +554,15 @@ object Spawning {
     case Unmade(why: String)
   }
 
+  /** The branch a `delegate` call's `read` step, a spawn's or a send-back's, recorded in `output`;
+    * `None` when it recorded none. Why not: `output` is no such step's.
+    */
+  def recordedBranch(output: String): Either[String, Option[BranchState]] =
+    summon[Journaled[Read]].decode(output).map {
+      case Read.Kept(_, _, branch) => branch
+      case Read.Beyond(_) | Read.Failed(_) => None
+    }
+
   /** What the parent's transaction read of the child once it ended. */
   private enum Read extends caps.Pure {
     case Kept(reply: SpawnReply, spent: Cost, branch: Option[BranchState])

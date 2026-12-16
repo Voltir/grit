@@ -23,11 +23,13 @@ object TurnRecordTests extends TestSuite {
       .read(ujson.read(os.read(os.Path(sys.env("GRIT_HISTORIES")) / epoch / s"$name.json")))
       .fold(why => throw new java.lang.AssertionError(s"$name: $why"), identity)
 
-  /** `name`'s steps, recorded under `epoch`, as a reader of DBOS sees them: a marker or a
-    * throw records no output.
-    */
+  /** `name`'s steps, recorded under `epoch`, as a reader of DBOS sees them. */
   private def steps(name: String, epoch: String = Turn.Epoch): Vector[StepRecord] =
-    history(name, epoch).steps.map(s =>
+    recorded(history(name, epoch).steps)
+
+  /** `journal` as a reader of DBOS sees it: a marker or a throw records no output. */
+  private def recorded(journal: Vector[InMemoryDurable.Step]): Vector[StepRecord] =
+    journal.map(s =>
       StepRecord(
         s.name,
         s.outcome match {
@@ -164,6 +166,49 @@ object TurnRecordTests extends TestSuite {
     ) {
       TurnRecord.speech(steps("named-judged", Earlier)) ==>
         Right(Some(Outcome.Posted(grit.core.speech.Cleared.Named)))
+    }
+
+    test(
+      "delegatedBranches reads the branch each delegate call's read step recorded, in order; none from a run that codes nowhere or a read recorded before branches; a read that does not decode is refused"
+    ) {
+      import grit.core.agent.{BranchState, SubagentFixtures}
+      import grit.core.place.{BranchPrefix, WorkName}
+      import grit.core.store.{Acceptance, Origin}
+      import TurnFixtures.{Parenting, coders, delegating, replying}
+      def state(in: ConversationId): BranchState = BranchState(
+        SubagentFixtures.ok(WorkName.of(s"fix-${ConversationId.value(in)}")),
+        BranchPrefix.Grit,
+        None,
+        Some(Acceptance.Passed)
+      )
+      def stepsOf(world: Parenting): Vector[StepRecord] =
+        recorded(world.durable.history(world.parent.workflowId))
+      val coding = new Parenting(
+        new InMemoryDurable,
+        replying("Fixed."),
+        origin = Origin.Work(SubagentFixtures.scratch, SubagentFixtures.ok(WorkName.of("w"))),
+        subagents = coders,
+        by = grit.core.identity.Account.Local,
+        workspace = SubagentFixtures.scratch.place,
+        branches = c => Some(state(c))
+      )
+      val task = ujson.Obj("agent" -> "coder", "task" -> "Fix the typo.")
+      val _ = coding.run(delegating(task, task))
+      val scholarly = new Parenting(new InMemoryDurable, replying("Found it."))
+      val _ = scholarly.run(delegating(ujson.Obj("agent" -> "scholar", "task" -> "Look it up.")))
+      (
+        coding.made.size,
+        TurnRecord.delegatedBranches(stepsOf(coding)),
+        TurnRecord.delegatedBranches(stepsOf(scholarly)),
+        TurnRecord.delegatedBranches(steps("delegated-replied")),
+        TurnRecord.delegatedBranches(Vector(StepRecord("call:0:0:read", Some("{}"), None)))
+      ) ==> (
+        2,
+        Right(coding.made.map(c => state(c.conversationId))),
+        Right(Vector.empty),
+        Right(Vector.empty),
+        Left("call:0:0:read: recorded: no reply read: {}")
+      )
     }
 
     test(

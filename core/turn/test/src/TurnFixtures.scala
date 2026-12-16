@@ -2854,7 +2854,8 @@ object TurnFixtures {
     * next turn findings begin, is run at once by `child`, unless `children` is false, and rings
     * its parent or its waiter; the first read of a child's end dies when `crashing`, and the
     * first read of its reply when `crashingAtReply`, and the first next turn begun once it is
-    * when `crashingAtNext`.
+    * when `crashingAtNext`; a coding child's call for its branch is answered with what
+    * `branches` gives its conversation, or as any other call is when it gives none.
     */
   private[turn] final class Parenting(
       val durable: InMemoryDurable,
@@ -2868,7 +2869,8 @@ object TurnFixtures {
       budget: grit.core.spend.Budget = grit.core.spend.Budget(java.time.ZoneOffset.UTC, None),
       by: Account = ana,
       workspace: Place = Place.Everywhere,
-      visibility: grit.core.visibility.Visibility = grit.core.visibility.Visibility.Shipped
+      visibility: grit.core.visibility.Visibility = grit.core.visibility.Visibility.Shipped,
+      branches: grit.core.id.ConversationId -> Option[grit.core.agent.BranchState] = _ => None
   ) extends caps.SharedCapability {
     val inbox: InMemoryInbox = InMemoryInbox.fresh(budget = budget, visibility = visibility)
 
@@ -2877,7 +2879,12 @@ object TurnFixtures {
       val served = new Served(
         new grit.core.edge.InMemoryEdges,
         durable,
-        _ => Serve.Now(grit.core.tool.Outcome.Done("read")),
+        q =>
+          branches(q.conversation)
+            .filter(_ => q.tool == grit.core.edge.BranchRequest.Tool)
+            .fold(Serve.Now(grit.core.tool.Outcome.Done("read")))(b =>
+              Serve.Now(grit.core.edge.BranchRequest.answer(b))
+            ),
         workspace
       )
       served.advertise(hostedTools)

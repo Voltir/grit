@@ -1,6 +1,8 @@
 package grit.turn
 
 import grit.act.moves.Judging
+import grit.act.phase.Spawning
+import grit.core.agent.BranchState
 import grit.core.context.{Querying, Results, Retrieved}
 import grit.core.document.DocumentSearch
 import grit.core.durable.StepRecord
@@ -346,6 +348,20 @@ object TurnRecord {
       }
     }.toMap
   }
+
+  /** The branch grit read of each run `steps`' `delegate` calls started or sent findings back to,
+    * as each ended, in the order recorded; none for a read that recorded no branch (a run that
+    * codes nowhere, a branch the turn may not read, a read recorded before branches were). Why
+    * not: a read step's output does not read.
+    */
+  def delegatedBranches(steps: Vector[StepRecord]): Either[String, Vector[BranchState]] =
+    sequence(steps.collect {
+      case StepRecord(name, Some(output), _) if Loop.of(name).exists {
+            case Loop.Read(_, _) => true
+            case _ => false
+          } =>
+        Spawning.recordedBranch(output).left.map(why => s"$name: $why")
+    }).map(_.flatten)
 
   /** A tool call the turn stopped waiting for. */
   enum GivenUp {
