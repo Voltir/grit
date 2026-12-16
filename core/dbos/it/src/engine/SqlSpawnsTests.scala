@@ -56,7 +56,7 @@ object SqlSpawnsTests extends TestSuite {
       @unused branch: Option[grit.core.agent.BranchState]
   ): Delegated = {
     val _ = endedAs.put(child, TurnEnding.word(ended))
-    Delegated.Failed(child, Delegated.Why.Unfinished)
+    Delegated.Failed(child, None)
   }
 
   private def spawnsOn(engine: Engine^, repository: Repository): EdgeSpawns^ =

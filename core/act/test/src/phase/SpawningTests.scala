@@ -311,7 +311,7 @@ object SpawningTests extends TestSuite {
         s"Limited(${child.conversationId}, ${reply.map(text)}, $spent${branched(branch)})"
       case Delegated.Unanswered(child) => s"Unanswered(${child.conversationId})"
       case Delegated.Unread(child) => s"Unread(${child.conversationId})"
-      case Delegated.Failed(child, why) => s"Failed(${child.conversationId}, $why)"
+      case Delegated.Failed(child, kind) => s"Failed(${child.conversationId}, $kind)"
       case other => other.toString
     }
   }
@@ -486,7 +486,7 @@ object SpawningTests extends TestSuite {
       } yield r
       val run = w.made.headOption.map(_.conversationId)
       (review.map(w.review), w.recorded(second)) ==> (
-        run.map(c => s"Failed($c, Unworded)"),
+        run.map(c => s"Failed($c, None)"),
         Vector("narrow:0:0", "next:0:0")
       )
     }
@@ -601,8 +601,8 @@ object SpawningTests extends TestSuite {
             "Limited(c5, Some(Half.@member), Exact(0.01))",
             "Limited(c6, None, Exact(0.06))"
           ),
-          Vector("Failed(c7, Unfinished)"),
-          Vector("Replied(c8, Dear.@member, Exact(0.06))", "Failed(c9, Silent)"),
+          Vector("Failed(c7, None)"),
+          Vector("Replied(c8, Dear.@member, Exact(0.06))", "Failed(c9, None)"),
           Vector("Limited(c10, None, Exact(0.06))")
         ),
         Vector(
@@ -664,7 +664,7 @@ object SpawningTests extends TestSuite {
     }
 
     test(
-      "a failed child's ring and its read end record failed:<kind>, each replays as Failed of that kind, and an older otherwise as Unfinished"
+      "a failed child's ring and its read end record failed:<kind>, each replays as Failed of that kind, and an older otherwise as Failed with no kind"
     ) {
       val failed =
         Does.Ends(
@@ -690,13 +690,13 @@ object SpawningTests extends TestSuite {
         unrung.replayed(request(b)),
         unrung.replayedAs(older)(request(b))
       ) ==> (
-        Vector("Failed(c2, Failed(OutOfOutput))"),
+        Vector("Failed(c2, Some(OutOfOutput))"),
         Vector("failed:out-of-output"),
         Right(gotRung),
-        Vector("Failed(c2, Failed(OutOfOutput))"),
+        Vector("Failed(c2, Some(OutOfOutput))"),
         Vector("ended:0:0" -> """{"ok":"failed:out-of-output"}"""),
         Right(gotRead),
-        Right(Vector("Failed(c2, Unfinished)"))
+        Right(Vector("Failed(c2, None)"))
       )
     }
 

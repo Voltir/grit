@@ -71,7 +71,7 @@ object DelegatedTests extends TestSuite {
     }
     test("a failed run's status says its work so far is on its branch, naming no branch") {
       assert(
-        Delegated.said(run, Delegated.Failed(turn, Delegated.Why.Unfinished)) == Outcome.Failed(
+        Delegated.said(run, Delegated.Failed(turn, None)) == Outcome.Failed(
           "The run scratch/fix-parse ended without a reply. If it committed anything, its work " +
             "so far is on its branch."
         )
@@ -81,16 +81,9 @@ object DelegatedTests extends TestSuite {
       "a run whose turn failed is told why by its kind, in grit's words; any other failure is told bare"
     ) {
       val branch = " If it committed anything, its work so far is on its branch."
-      def told(why: Delegated.Why): Outcome = Delegated.said(run, Delegated.Failed(turn, why))
-      (
-        FailureKind.values.toVector.map(k => told(Delegated.Why.Failed(k))),
-        Vector(
-          Delegated.Why.Unfinished,
-          Delegated.Why.Silent,
-          Delegated.Why.Unworded,
-          Delegated.Why.Unreadable
-        ).map(told)
-      ) ==> (
+      def told(kind: Option[FailureKind]): Outcome =
+        Delegated.said(run, Delegated.Failed(turn, kind))
+      (FailureKind.values.toVector.map(k => told(Some(k))), told(None)) ==> (
         Vector(
           "grit could not draw its context window.",
           "its model call failed.",
@@ -102,7 +95,7 @@ object DelegatedTests extends TestSuite {
           "its type is not declared in this deployment.",
           "it reached its spend cap."
         ).map(c => Outcome.Failed(s"The run scratch/fix-parse ended without a reply: $c$branch")),
-        Vector.fill(4)(Outcome.Failed(s"The run scratch/fix-parse ended without a reply.$branch"))
+        Outcome.Failed(s"The run scratch/fix-parse ended without a reply.$branch")
       )
     }
     test(

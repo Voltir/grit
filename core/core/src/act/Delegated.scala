@@ -58,23 +58,14 @@ enum Delegated extends caps.Pure {
     */
   case Unread(child: TurnRef) extends Delegated, Delegated.Stands
 
-  /** Ended without replying, or its reply could not be read, as `why` says. */
-  case Failed(child: TurnRef, why: Delegated.Why) extends Delegated, Delegated.Stands
+  /** Ended with no reply its caller may read; `kind` when its turn failed. */
+  case Failed(child: TurnRef, kind: Option[FailureKind]) extends Delegated, Delegated.Stands
 }
 
 object Delegated {
 
   /** A case in which no run was made: `Refused`, `OverLimit`, `Unspawned`, `OverDailyCap`. */
   sealed trait Unstarted
-
-  /** Why a run ended with no reply its caller may read: its turn failed as `kind`; it ended
-    * otherwise; it replied nothing; its ring named no ending; or its status or reply could not
-    * be read.
-    */
-  enum Why extends caps.Pure {
-    case Failed(kind: FailureKind)
-    case Unfinished, Silent, Unworded, Unreadable
-  }
 
   /** A case of a run that was made: every case [[Unstarted]] does not hold. */
   sealed trait Stands {
@@ -217,9 +208,9 @@ object Delegated {
           s"$run has not finished yet, so this call has no reply. It may still be working; " +
             "starting it again would start a second run."
         )
-      case Failed(_, why) =>
+      case Failed(_, kind) =>
         Outcome.Failed(
-          (s"$run ended without a reply${because(why)}." +: status.toVector.map(_ =>
+          (s"$run ended without a reply${kind.fold("")(because)}." +: status.toVector.map(_ =>
             "If it committed anything, its work so far is on its branch."
           )).mkString(" ")
         )
@@ -228,27 +219,25 @@ object Delegated {
     }
   }
 
-  /** What follows "ended without a reply" for `why`: a clause in grit's own words for a turn
-    * that failed, nothing for any other.
+  /** What follows "ended without a reply" for a turn that failed as `kind`: a clause in grit's
+    * own words.
     */
-  private def because(why: Why): String = why match {
-    case Why.Failed(kind) =>
-      val clause = kind match {
-        case FailureKind.Assembly => "grit could not draw its context window"
-        case FailureKind.Model => "its model call failed"
-        case FailureKind.Store => "grit could not read or write its records"
-        case FailureKind.ToolsChanged =>
-          "its tools changed while it ran, as a redeploy can change them"
-        case FailureKind.Uncleared =>
-          "no model this deployment uses is cleared for its conversation"
-        case FailureKind.OutOfOutput =>
-          "the model's output ran out on thinking. Give it a smaller task; the same brief is " +
-            "likely to run out again"
-        case FailureKind.Undeclared => "its type is not declared in this deployment"
-        case FailureKind.OverCap => "it reached its spend cap"
-      }
-      s": $clause"
-    case Why.Unfinished | Why.Silent | Why.Unworded | Why.Unreadable => ""
+  private def because(kind: FailureKind): String = {
+    val clause = kind match {
+      case FailureKind.Assembly => "grit could not draw its context window"
+      case FailureKind.Model => "its model call failed"
+      case FailureKind.Store => "grit could not read or write its records"
+      case FailureKind.ToolsChanged =>
+        "its tools changed while it ran, as a redeploy can change them"
+      case FailureKind.Uncleared =>
+        "no model this deployment uses is cleared for its conversation"
+      case FailureKind.OutOfOutput =>
+        "the model's output ran out on thinking. Give it a smaller task; the same brief is " +
+          "likely to run out again"
+      case FailureKind.Undeclared => "its type is not declared in this deployment"
+      case FailureKind.OverCap => "it reached its spend cap"
+    }
+    s": $clause"
   }
 
   /** `waited` in seconds under two minutes, else in whole minutes. */
