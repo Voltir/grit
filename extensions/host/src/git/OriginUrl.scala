@@ -31,9 +31,6 @@ object OriginUrl {
   /** `url` with any user and password in it dropped, so it may be shown. */
   def shown(url: String): String = url.replaceFirst("^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@", "$1")
 
-  /** The host, lowercased, and the path, less one trailing `/` or `.git`, that `url` fetches
-    * from, when it is one of the forms [[OriginUrl.fetchedBy]] normalises; `None` otherwise.
-    */
   private def site(url: String): Option[(String, String)] = {
     def trimmed(path: String) =
       if (path.endsWith("/")) path.dropRight(1)

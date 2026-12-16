@@ -1,7 +1,5 @@
 package grit.core.host
 
-import java.net.URI
-
 /** One run's branch, kept in the clone its working copy was made from. */
 trait Branch extends caps.SharedCapability {
 

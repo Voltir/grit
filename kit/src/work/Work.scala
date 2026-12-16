@@ -9,7 +9,8 @@ import scala.concurrent.duration.FiniteDuration
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.{Console, Desks, Reply, TurnStatus}
-import grit.core.host.RemoteRepository.PullRequest
+import grit.core.host.Branch.Stands.{Pushed, Requested, Unpushed}
+import grit.core.host.RemoteRepository.PullRequest.{Closed, Merged, Open}
 import grit.core.host.{Admissions, Argv, Branch, Clipped, HostError, MachineName, Processes, Runs}
 import grit.core.id.{Sha256, SourceId, TurnRef, WorkflowId}
 import grit.core.identity.Account
@@ -223,18 +224,18 @@ object Work {
       cap: Int,
       last: Option[WentOn]
   ): After = stood match {
-    case Right(Branch.Stands.Requested(PullRequest.Open(at))) =>
+    case Right(Requested(Open(at))) =>
       After.Offered(at, s"[main] $named: $so; its pull request is open: $at")
-    case Right(Branch.Stands.Requested(PullRequest.Merged(at, _))) =>
+    case Right(Requested(Merged(at, _))) =>
       After.Offered(at, s"[main] $named: $so; its pull request was merged: $at")
-    case Right(Branch.Stands.Requested(PullRequest.Closed(at, _))) =>
+    case Right(Requested(Closed(at, _))) =>
       After.Fail(
         s"$named: $so, but its pull request $at was closed; grit does not open another. Run " +
           "the task under a new --run name to offer the change again."
       )
-    case Right(stands @ (Branch.Stands.Unpushed | Branch.Stands.Pushed)) =>
+    case Right(stands @ (Unpushed | Pushed)) =>
       val (reason, how) =
-        if (stands == Branch.Stands.Unpushed) (WentOn.Unpushed, "its branch is not pushed")
+        if (stands == Unpushed) (WentOn.Unpushed, "its branch is not pushed")
         else (WentOn.Unopened, "no pull request is open for its branch")
       if (last.contains(reason))
         After.Fail(
