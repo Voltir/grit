@@ -13,8 +13,9 @@ final class AnalyticsRest(api: URI, authorizer: Authorizer, clock: Clock) {
 
   private val google = new GoogleRest[AnalyticsError](authorizer, clock, AnalyticsRest.refined)
 
-  /** `property` opened: [[Lacking]] for each declared name its metadata does not offer, and
-    * `Google(Malformed)` when the report names no zone.
+  /** `property` opened by its metadata and a one-row report, which names its zone: [[Lacking]] the
+    * declared names its metadata does not offer, and `Google(Malformed)` when the report names no
+    * zone.
     */
   def open(property: Property): Either[AnalyticsError | Lacking, Opened] =
     for {
