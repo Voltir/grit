@@ -2,7 +2,8 @@ package grit.mcp.analytics
 
 import java.time.{LocalDate, ZoneId}
 
-import grit.mcp.google.{GoogleFailure, TableLines}
+import grit.core.json.JsonString
+import grit.mcp.google.GoogleFailure
 import grit.std.collect.Collect
 
 /** Days from `start` to `end` inclusive. */
@@ -249,5 +250,5 @@ private[analytics] object Quoted {
   val Most: Int = 300
 
   def apply(text: String): String =
-    TableLines.quoted(if (text.length > Most) text.take(Most) + "…" else text)
+    JsonString.quoted(if (text.length > Most) text.take(Most) + "…" else text)
 }

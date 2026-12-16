@@ -9,6 +9,7 @@ import grit.core.clock.Utc
 import grit.core.flow.Trusted
 import grit.core.id.{CallSlot, JobName, PluginName, ScheduleId}
 import grit.core.job.{Grace, Job, JobRun, NotOwn, OwnJobs, PlainJob, ScheduleDesk, When}
+import grit.core.json.JsonString
 import grit.core.need.{Needs, PluginReads, Unneeded}
 import grit.core.plugin.{Plugin, PluginRun, PluginTool}
 import grit.core.store.Reads
@@ -202,7 +203,7 @@ object Reminders {
       .toRight(ArgsError.Invalid("at", AtAccepts, quoted(at)))
 
   /** `text` as JSON, cut as an argument error quotes what was sent. */
-  private def quoted(text: String): String = ujson.Str(text).render().take(ArgsError.Shown)
+  private def quoted(text: String): String = JsonString.quoted(text).take(ArgsError.Shown)
 
   private def shown(when: When): String = when match {
     case When.In(delay) => s"in ${delay.toMinutes} min"

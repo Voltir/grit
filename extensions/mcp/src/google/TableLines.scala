@@ -28,11 +28,3 @@ private[mcp] final class TableLines(columns: Vector[String]) {
       .split("\n")
       .toVector
 }
-
-private[mcp] object TableLines {
-
-  /** `text` as a JSON string, so no quote or line break in text from outside grit reads as
-    * grit's.
-    */
-  def quoted(text: String): String = ujson.write(ujson.Str(text))
-}

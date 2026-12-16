@@ -2,10 +2,11 @@ package grit.projects.rekey
 
 import scala.util.Try
 
+import grit.core.json.JsonString
 import grit.projects.artifact.{Body, Pin}
 import grit.projects.name.{MethodName, ProjectKey}
 import grit.projects.render.ProjectMarkdown
-import grit.projects.render.ProjectMarkdown.{front, quoted}
+import grit.projects.render.ProjectMarkdown.front
 import grit.prose.form.{Mark, Span}
 import grit.prose.json.ProseJson
 import grit.prose.markdown.Markdown
@@ -64,7 +65,7 @@ object OldForm {
                   Try(cs.map(_.str).mkString("[", ", ", "]")).toOption
                     .toRight("its cites are not keys")
                 }
-              by <- nullable(head, "by")(quoted)
+              by <- nullable(head, "by")(JsonString.quoted)
               body <- data.objOpt.flatMap(_.get("body")).toRight("it holds no body")
               markdown <- markdown(body)
             } yield s"$key.md" -> (front(
@@ -72,7 +73,7 @@ object OldForm {
                 "key" -> key,
                 "kind" -> kind,
                 "state" -> state,
-                "title" -> quoted(title),
+                "title" -> JsonString.quoted(title),
                 "parent" -> parent,
                 "cites" -> cites,
                 "by" -> by

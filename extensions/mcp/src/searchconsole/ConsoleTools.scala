@@ -6,6 +6,7 @@ import java.util.Locale
 
 import grit.core.clock.Clock
 import grit.core.edge.{Route, ToolRequest}
+import grit.core.json.JsonString
 import grit.core.place.Service
 import grit.core.tool.{
   Args,
@@ -372,7 +373,7 @@ object ConsoleTools {
       case Grouping.Country | Grouping.Device | Grouping.Date | Grouping.Hour => false
     }
     val parts = traffic.rows.map { r =>
-      val key = if (quoted) TableLines.quoted(r.key) else r.key
+      val key = if (quoted) JsonString.quoted(r.key) else r.key
       val day = by match {
         case Grouping.Date | Grouping.Hour =>
           scala.util.Try(LocalDate.parse(r.key.take(10))).toOption
@@ -425,7 +426,7 @@ object ConsoleTools {
         case Filter.Test.Equals => "is"
         case Filter.Test.NotContains => "does not contain"
       }
-      s"whose $field $how ${TableLines.quoted(Filter.Expression.value(expression))}"
+      s"whose $field $how ${JsonString.quoted(Filter.Expression.value(expression))}"
   }
 
   /** A row's cells after its key: clicks, impressions, click-through, and its average position

@@ -4,6 +4,7 @@ import scala.util.Try
 
 import grit.core.document.DocRef
 import grit.core.id.DocumentVersionId
+import grit.core.json.JsonString
 import grit.projects.artifact.Pin
 import grit.projects.artifact.{Artifact, ArtifactHead, Body, Project, Rank}
 import grit.projects.name.{
@@ -133,11 +134,11 @@ object ProjectMarkdown {
         "handle" -> h.handle.fold("null")(Handle.value),
         "kind" -> KindName.value(h.kind),
         "state" -> StateName.value(h.state),
-        "title" -> quoted(h.title),
+        "title" -> JsonString.quoted(h.title),
         "parent" -> h.parent.fold("null")(_.value),
         "rank" -> Rank.value(h.rank),
         "cites" -> h.cites.map(_.value).mkString("[", ", ", "]"),
-        "by" -> h.by.fold("null")(quoted)
+        "by" -> h.by.fold("null")(JsonString.quoted)
       ) ++ version.map(v => "version" -> DocumentVersionId.value(v).toString) ++
         Option
           .when(over.nonEmpty)(
@@ -195,8 +196,6 @@ object ProjectMarkdown {
 
   private[projects] def front(fields: Vector[(String, String)]): String =
     fields.map((k, v) => s"$k: $v").mkString("---\n", "\n", "\n---\n")
-
-  private[projects] def quoted(s: String): String = ujson.write(ujson.Str(s))
 
   private def index(text: String): Either[String, (ProjectKey, Pin)] =
     for {
