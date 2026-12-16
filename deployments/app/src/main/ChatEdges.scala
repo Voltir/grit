@@ -8,7 +8,7 @@ import grit.core.place.{Directory, Namespace, Place, Reaches, Service}
 import grit.host.checkout.{LocalProcesses, Redaction}
 import grit.kit.deployment.Offered
 import grit.kit.environment.Secrets
-import grit.kit.run.{Launch, LocalEdge}
+import grit.kit.run.LocalEdge
 import grit.mcp.client.{McpServer, McpTransport}
 import grit.mcp.edge.McpEdge
 import grit.mcp.scope.McpScope
@@ -22,7 +22,7 @@ private[main] object ChatEdges {
   /** `use` given the edge the chat serves for `directory`: the coding tools `offered` names, run
     * in `root` ([[LocalEdge.serving]]), each allowlisted `run` judged by a machine guard asking
     * `guarding` under `clearances` and waiting to be admitted in the machine's admissions
-    * ([[Launch.admitting]] of `secrets`), each commit compiled first with `compile` when given,
+    * ([[grit.kit.run.Launch.admitting]] of `secrets`), each commit compiled first with `compile` when given,
     * with the instruction files around `root`, and scout's tools as [[scouting]] serves them. All
     * are closed once `use` returns or throws, which ends any command the tools left running. Why
     * not, before `use` runs: the machine's admissions cannot be opened, the coding tools' edge
