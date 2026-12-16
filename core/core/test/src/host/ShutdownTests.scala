@@ -1,7 +1,5 @@
 package grit.core.host
 
-import scala.concurrent.duration.*
-
 import utest.*
 
 /** [[Shutdown.ran]]: whether the copy has a daemon to stop at all, what the shutdown came to,
