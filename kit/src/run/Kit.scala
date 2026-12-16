@@ -155,32 +155,19 @@ object Kit {
   /** The longest [[serve]] waits between tries to take a lost lock again: 30 s. */
   val ReopenAtMost: FiniteDuration = scala.concurrent.duration.DurationInt(30).seconds
 
-  /** Serves `deployment`: its engine over the database `env` names, and each of its edges,
-    * blocking the calling thread until the process is stopped. It installs a shutdown hook
-    * that stops serving, closes each edge, then the engine (which waits up to 30 s for running
-    * turns), holding the process open [[ClosedWithin]] for them. Refused before the engine
-    * opens when a secret or an edge's variable is missing, or when this process is not on the
-    * engine's machine of a deployment declaring several ([[KitFailure.NotEngineMachine]]), or
-    * when a repository it hosts there has no clone here ready ([[cloned]]); an
-    * edge refusing to open closes those already opened. Each repository it hosts on the engine's machine
-    * ([[Deployment.hostedOn]]) is served at its place by an edge of its own, a coding child's run in its own working copy, pushing as its clone's pull requests say
-    * ([[grit.kit.deployment.PullRequests]]). Once the engine opens, and before any edge does, what the deployment's
-    * identities no longer trust is ended ([[Engine.untrust]]); its edges open before any of its
-    * workflows runs ([[opened]]). Each finished turn is logged in one line at INFO under [[TurnLog]].
-    * Each time the engine opens, the live workflows on a turns queue no declared machine has
-    * are logged at WARN ([[Engine.stranded]]).
-    * This machine's capacity is admitted to builds started outside grit while it runs
-    * ([[Launch.serving]]).
-    * When `deployment` declares a review, heard messages are picked for it every
-    * [[PickEvery]]; a round the database fails is logged as a warning and run again next time.
-    * Each edge that is an attester the deployment trusts is asked for a look once its edges
-    * open and every [[Attesting.Every]] after; what it reports is logged as [[reported]] says.
-    * When the engine stops by losing its lock ([[grit.dbos.engine.StoppedBy.LockLost]]) and
-    * not by a stop, its edges are closed, then the engine, and the lock is tried again after
-    * [[ReopenFrom]], doubling to [[ReopenAtMost]], until it is free; the engine and its edges
-    * then open as at the start, each step logged under `grit.serve`. A lock another process
-    * holds is waited out, never run beside. A refusal waiting cannot cure (an edge refusing, a
-    * compartment dropped) ends serving with it.
+  /** Serves `deployment` over the database `env` names, blocking the calling thread until the
+    * process is stopped. Refused before the engine opens when a secret or an edge's variable is
+    * missing, when this process is not the engine's machine of a deployment declaring several
+    * ([[KitFailure.NotEngineMachine]]), or when a repository it hosts there has no ready clone here
+    * ([[cloned]]); an edge refusing to open closes those already opened. On shutdown the engine waits
+    * up to 30 s for running turns, holding the process open [[ClosedWithin]] for them. Each repository
+    * it hosts on the engine's machine ([[Deployment.hostedOn]]) is served by an edge of its own.
+    * Each edge that is a trusted attester is asked for a look every [[Attesting.Every]].
+    * Heard messages are picked for a declared review every [[PickEvery]].
+    * Losing the engine's lock ([[grit.dbos.engine.StoppedBy.LockLost]]) without a stop restarts the
+    * engine and its edges, retrying the lock from [[ReopenFrom]], doubling to [[ReopenAtMost]]; a lock
+    * another process holds is waited out, never run beside. A refusal waiting cannot cure (an edge
+    * refusing, a compartment dropped) ends serving with it.
     */
   def serve(deployment: Deployment, env: Map[String, String]): Either[KitFailure, Unit] =
     preflight(deployment, env, deployment.edges.toList.map(e => (e.name, e.needs))) match {
@@ -189,16 +176,12 @@ object Kit {
         untilShutdown((clock, stopped) => serving(deployment, secrets, env, clock, stopped))
     }
 
-  /** Runs `deployment`'s workflows for this process's machine ([[Secrets.machine]]) on the
-    * database `env` names, blocking until the process is stopped: its [[Executor]], each
-    * repository it hosts on that machine served by
-    * an edge of its own, then all its workflow bodies launched, unswept ([[opened]]); no other
-    * edge, sweep or delivery; this machine's capacity admitted to builds started outside grit as
-    * [[serve]] serves it. Stopped by its lock's loss or a new engine start, it closes and
-    * opens again as [[serve]] does after a lost lock, recovering its runs. Refused before
-    * anything runs: as [[serve]] is by a secret; [[KitFailure.NothingHosted]] when the
-    * deployment hosts nothing on this machine, or it is its engine's; as [[serve]] is by a
-    * clone; or as [[Executor.open]] refuses.
+  /** Runs `deployment`'s workflows for this process's machine ([[Secrets.machine]]) over the database
+    * `env` names, blocking until the process is stopped: its [[Executor]], each repository it hosts
+    * here served by an edge of its own, and its workflow bodies launched ([[opened]]); no other edge,
+    * sweep or delivery. Refused, as [[serve]] is, by a secret or a clone; by
+    * [[KitFailure.NothingHosted]] when nothing is hosted here or this is the engine's machine; or as
+    * [[Executor.open]] refuses.
     */
   def serveMachine(deployment: Deployment, env: Map[String, String]): Either[KitFailure, Unit] =
     // A hosted repository's edge declares no variable: the token its served runs push with is
