@@ -19,9 +19,9 @@ object VersioningCaptureTests extends TestSuite {
       |""".stripMargin
 
   private val itself =
-    "def made(b: Branch^, d: Writing[Versioning.OfferArgs, Place]): Either[SetRefusal, Toolbox[caps.CapSet^{b}]] = Versioning.offered(b, d)"
+    "def made(b: Branch^, d: Writing[Versioning.OfferArgs, Place]): Either[SetRefusal, Toolbox[caps.CapSet^{b}]] = Versioning.offered(b, d, None)"
   private val capturingNothing =
-    "def made(b: Branch^, d: Writing[Versioning.OfferArgs, Place]): Either[SetRefusal, Toolbox[caps.CapSet^{}]] = Versioning.offered(b, d)"
+    "def made(b: Branch^, d: Writing[Versioning.OfferArgs, Place]): Either[SetRefusal, Toolbox[caps.CapSet^{}]] = Versioning.offered(b, d, None)"
   private val handedOut =
     "def made(b: Branch^, d: Writing[Versioning.OfferArgs, Place]): () -> Branch^{b} = () => b"
 

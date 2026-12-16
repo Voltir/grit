@@ -7,6 +7,7 @@ import scala.collection.immutable.VectorMap
 import grit.core.host.Branch
 import grit.core.host.Branch.OfferAnswer.{NothingAhead, Requested}
 import grit.core.host.RemoteRepository.PullRequest.{Closed, Merged, Open}
+import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.tool.{
   Args,
@@ -75,16 +76,22 @@ object Versioning {
       )
     } yield tool
 
-  /** `described` run over `branch`: its answer the pull request's address, or why nothing was
-    * pushed, in grit's words; a failure, which may quote the remote, when the push or the
-    * remote refused.
+  /** `described` run over `branch`, by a run that had spent `spent` (`None`: not known): its
+    * answer the pull request's address, or why nothing was pushed, in grit's words; a failure,
+    * which may quote the remote, when the push or the remote refused. A pull request it opens
+    * has the run's spend after its body, when every call was priced.
     */
   def offered(
       branch: Branch^,
-      described: Writing[OfferArgs, Place]
+      described: Writing[OfferArgs, Place],
+      spent: Option[Cost]
   ): Either[SetRefusal, Toolbox[caps.CapSet^{branch}]] =
     Toolbox.of(described.over { (a, _) =>
-      branch.offer(a.title, a.body) match {
+      val body = spent.flatMap(_.pricedInCents).fold(a.body) { cents =>
+        val line = s"This run had spent $cents when it offered this pull request."
+        if (a.body.isBlank) line else s"${a.body}\n\n$line"
+      }
+      branch.offer(a.title, body) match {
         case Right(Requested(Open(at))) =>
           Outcome.Done(s"The branch is pushed; its pull request is open at $at.")
         case Right(Requested(Merged(at, _))) => Outcome.Done(ended(at, "merged"))

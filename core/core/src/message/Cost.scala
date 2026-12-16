@@ -32,6 +32,12 @@ enum Cost {
     case Exact(usd) => Cost.cents(usd)
     case AtLeast(usd) => s"≥ ${Cost.cents(usd)}"
   }
+
+  /** [[inCents]] when every call was priced; `None` when one was not. */
+  def pricedInCents: Option[String] = this match {
+    case Exact(usd) => Some(Cost.cents(usd))
+    case AtLeast(_) => None
+  }
 }
 
 object Cost {

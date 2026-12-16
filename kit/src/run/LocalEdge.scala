@@ -7,15 +7,24 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import grit.assembly.estimate.CharEstimate
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Console, Desks, EdgeRefusal, EdgeStores, ServedEdge, Variable}
+import grit.core.edge.{
+  Console,
+  Desks,
+  EdgeRefusal,
+  EdgeStores,
+  Route,
+  ServedEdge,
+  ToolRequest,
+  Variable
+}
 import grit.core.host.{Admissions, Argv, Instructions, Processes}
 import grit.core.id.{EdgeName, PrincipalId}
 import grit.core.place.{Directory, Place, Repository}
 import grit.core.prompt.Fragment
 import grit.core.store.StoreError
-import grit.core.tool.{SetRefusal, ToolSet}
+import grit.core.tool.{Outcome, SetRefusal, ToolSet}
 import grit.core.visibility.Clearances
-import grit.edge.desk.{PlaceFragments, Server}
+import grit.edge.desk.{PlaceFragments, Server, Tools}
 import grit.host.checkout.{LocalInstructions, LocalProcesses, LocalShell, Redaction}
 import grit.host.git.{Branches, OwnedClones, WorkingCopies}
 import grit.kit.deployment.{Deployment, Offered, RepositoryWork}
@@ -392,9 +401,14 @@ object LocalEdge {
                   }
                 )
               } else None
+            // A pull request a run offers is told what the run had spent (Desk.spent).
+            val spending = new Tools {
+              def run(route: Route, request: ToolRequest, said: String => Unit): Outcome =
+                tools.run(route, request, said, () => desk.spent(request))
+            }
             val server = new Server(
               desk,
-              tools,
+              spending,
               Server.readOnlyIn(place.map(_._2).toVector ++ repository.map(_._2)),
               Server.onVirtualThreads("grit-tool"),
               info

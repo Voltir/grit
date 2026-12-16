@@ -4,6 +4,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.DurationInt
+import scala.jdk.CollectionConverters.*
 
 import grit.core.agent.BranchState
 import grit.core.clock.{Clock, Fresh}
@@ -22,6 +23,7 @@ import grit.core.host.{
   Shutdown
 }
 import grit.core.id.{CallSlot, ConversationId, EdgeId, PrincipalId, TurnRef, TurnSeq}
+import grit.core.message.Cost
 import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
 import grit.core.store.{Acceptance, CheckoutState, Origin, WentOn}
 import grit.core.tool.{CallError, Outcome, Retry, ToolName}
@@ -108,11 +110,12 @@ object LocalToolsTests extends TestSuite {
     val route = Edges
       .authorize(q, Registration(EdgeId("e"), PrincipalId.Local, Set(q.workspace)), None)
       .fold(r => throw new java.lang.AssertionError(r.toString), identity)
-    tools.run(route, q, _ => ())
+    tools.run(route, q, _ => (), () => Right(None))
   }
 
   /** `tool` called with `arguments` by `tools` at `repository`'s place, from a conversation of
-    * the run `run` of `of`, its request's destination `destination` of its workspace.
+    * the run `run` of `of` that had spent `spent`, its request's destination `destination` of its
+    * workspace.
     */
   private def inRun(
       tools: LocalTools^,
@@ -121,12 +124,13 @@ object LocalToolsTests extends TestSuite {
       run: WorkName,
       tool: String,
       arguments: ujson.Value,
-      destination: Place => Option[Place] = Some(_)
+      destination: Place => Option[Place] = Some(_),
+      spent: Option[Cost] = None
   ): Outcome =
-    from(tools, repository, Origin.Work(of, run), tool, arguments, destination)
+    from(tools, repository, Origin.Work(of, run), tool, arguments, destination, spent)
 
   /** `tool` called with `arguments` by `tools` at `repository`'s place, from a conversation of
-    * `origin`, its request's destination `destination` of its workspace.
+    * `origin` that had spent `spent`, its request's destination `destination` of its workspace.
     */
   private def from(
       tools: LocalTools^,
@@ -134,7 +138,8 @@ object LocalToolsTests extends TestSuite {
       origin: Origin,
       tool: String,
       arguments: ujson.Value,
-      destination: Place => Option[Place]
+      destination: Place => Option[Place],
+      spent: Option[Cost] = None
   ): Outcome = {
     val turn = TurnRef(ConversationId("c"), TurnSeq.First)
     val q = ToolRequest(
@@ -158,7 +163,7 @@ object LocalToolsTests extends TestSuite {
         Some(origin)
       )
       .fold(r => throw new java.lang.AssertionError(r.toString), identity)
-    tools.run(route, q, _ => ())
+    tools.run(route, q, _ => (), () => Right(spent))
   }
 
   /** The coding tools' writes and runs, asking no one. */
@@ -194,7 +199,7 @@ object LocalToolsTests extends TestSuite {
         Some(Origin.Work(GitFixture.repository, run))
       )
       .fold(r => throw new java.lang.AssertionError(r.toString), identity)
-    tools.run(route, q, _ => ()) match {
+    tools.run(route, q, _ => (), () => Right(None)) match {
       case Outcome.Done(_, _, _, _, Some(facts)) =>
         BranchState.read(facts.json).left.map(Outcome.Failed(_))
       case other => Left(other)
@@ -415,6 +420,48 @@ object LocalToolsTests extends TestSuite {
           ),
           true,
           1
+        )
+      }
+    }
+    test(
+      "a run's offer_pull_request opens its pull request with what the run had spent after its body, only when every call was priced"
+    ) {
+      GitFixture.inRepository { repo =>
+        val remoteRepository = new GitFixture.FakeRemoteRepository(repo.origin.toString)
+        Vector("grit/w1", "grit/w2").foreach(ahead(repo, _))
+        val said = pushingIn(repo, remoteRepository) { (tools, copies) =>
+          Vector(
+            "w1" -> Cost.Exact(BigDecimal("0.0086")),
+            "w2" -> Cost.AtLeast(BigDecimal("0.0086"))
+          ).map { (w, spent) =>
+            val run = GitFixture.work(w)
+            copies
+              .held(run) { _ =>
+                inRun(
+                  tools,
+                  GitFixture.repository,
+                  GitFixture.repository,
+                  run,
+                  "offer_pull_request",
+                  offer,
+                  _ => Some(remotePlace),
+                  Some(spent)
+                )
+              }
+              .left
+              .map(_.message)
+          }
+        }
+        (said.forall(_.isRight), remoteRepository.opens.asScala.toVector) ==> (
+          true,
+          Vector(
+            (
+              "grit/w1",
+              "Fix it",
+              "Fixed.\n\nThis run had spent 0.86¢ when it offered this pull request."
+            ),
+            ("grit/w2", "Fix it", "Fixed.")
+          )
         )
       }
     }

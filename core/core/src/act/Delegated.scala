@@ -125,11 +125,6 @@ object Delegated {
 
   /** What [[said]] tells of `came`, the run called `run`, read as a status of `status` when one. */
   private def told(run: String, came: Delegated, status: Option[Origin.Work]): Outcome = {
-    // What it spent, when every call of it was priced; nothing, when one was not.
-    def priced(spent: Cost, said: String -> String): String = spent match {
-      case Cost.Exact(_) => said(spent.inCents)
-      case Cost.AtLeast(_) => ""
-    }
     def done(text: String, reply: Option[Tainted[String]], branch: Option[BranchState]) =
       Outcome.Done(
         (text +: branch.toVector.map(branched)).mkString("\n"),
@@ -138,14 +133,14 @@ object Delegated {
     came match {
       case Replied(_, reply, spent, branch) =>
         done(
-          s"$run replied${priced(spent, s => s", spending $s")}:\n${fenced(reply)}",
+          s"$run replied${spent.pricedInCents.fold("")(s => s", spending $s")}:\n${fenced(reply)}",
           Some(reply),
           branch
         )
       case Limited(_, Some(reply), spent, branch) =>
         done(
           s"$run stopped before finishing, at its spending or step limit" +
-            s"${priced(spent, s => s", after spending $s")}. What it handed back:\n" +
+            s"${spent.pricedInCents.fold("")(s => s", after spending $s")}. What it handed back:\n" +
             fenced(reply),
           Some(reply),
           branch
@@ -153,7 +148,7 @@ object Delegated {
       case Limited(_, None, spent, branch) =>
         done(
           s"$run stopped before finishing, at its spending or step limit" +
-            s"${priced(spent, s => s", after spending $s")}, and handed back nothing.",
+            s"${spent.pricedInCents.fold("")(s => s", after spending $s")}, and handed back nothing.",
           None,
           branch
         )

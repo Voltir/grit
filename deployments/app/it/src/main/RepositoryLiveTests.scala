@@ -2,6 +2,8 @@ package grit.app.main
 
 import java.nio.file.{Files, Path}
 
+import scala.jdk.CollectionConverters.*
+
 import grit.core.clock.{Clock, Fresh}
 import grit.core.host.Admissions
 import grit.core.id.{ToolCallId, TurnRef}
@@ -347,7 +349,7 @@ object RepositoryLiveTests extends TestSuite {
           first == second,
           calls._1 == calls._2,
           offered,
-          remoteRepository.opens.size,
+          remoteRepository.opens.asScala.toVector.map(_._3),
           GitFixture.git(repo, repo.origin, "rev-parse", "refs/heads/grit/w1").output.text.trim ==
             out(repo, clone, "rev-parse", "grit/w1")
         ) ==> (
@@ -356,7 +358,8 @@ object RepositoryLiveTests extends TestSuite {
           Vector(
             "The branch is pushed; its pull request is open at https://remote.invalid/pull/1."
           ),
-          1,
+          // The stub prices each call at nothing: the run's spend, read by the edge, is 0¢.
+          Vector("Changed.\n\nThis run had spent 0¢ when it offered this pull request."),
           true
         )
       }

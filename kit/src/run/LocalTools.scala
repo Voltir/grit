@@ -7,13 +7,14 @@ import scala.jdk.CollectionConverters.*
 import grit.core.agent.BranchState
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{BranchRequest, Route, ToolRequest}
+import grit.core.edge.{BranchRequest, DeskError, Route, ToolRequest}
 import grit.core.host.{AbsPath, Admissions, Allowlisted, Argv, HostError, RepositoryInstructions}
+import grit.core.message.Cost
 import grit.core.place.{Directory, Place, Repository, WorkName}
 import grit.core.store.{Acceptance, WentOn}
 import grit.core.tool.{Outcome, SetRefusal, ToolSet}
 import grit.core.visibility.{Classification, Clearances}
-import grit.edge.desk.{Run, Tools}
+import grit.edge.desk.Run
 import grit.host.checkout.{
   LocalEdits,
   LocalProcesses,
@@ -59,8 +60,7 @@ final class LocalTools(
     compile: Option[Argv],
     admissions: Admissions^,
     pushing: Option[Pushing^] = None
-) extends Tools
-    with AutoCloseable
+) extends AutoCloseable
     with caps.SharedCapability {
 
   /** The repository's own instruction file ([[WorkingCopies.instructionFile]]); `Right(None)`
@@ -98,51 +98,76 @@ final class LocalTools(
       case None => hosted
     }
 
-  def run(route: Route, request: ToolRequest, said: String => Unit): Outcome =
+  /** `request` run where `route` says, as [[grit.edge.desk.Tools.run]] runs one, `spent` read only
+    * when it offers a pull request: what its run had spent by then, `None` when not known. A spend
+    * that cannot be read is told to `said`, and the pull request offered without it.
+    */
+  def run(
+      route: Route,
+      request: ToolRequest,
+      said: String => Unit,
+      spent: () => Either[DeskError, Option[Cost]]
+  ): Outcome =
     if (closed.get()) Outcome.Failed("These coding tools are closed; nothing ran.")
     else {
       pruned()
-      routed(route, request)
+      routed(route, request, said, spent)
     }
 
-  private def routed(route: Route, request: ToolRequest): Outcome = route match {
-    case Route.Directory(dir) => over(Path.of(Directory.value(dir)), placeOf(route), request)
-    // This edge registers only directories, so a service route never reaches it.
-    case Route.Service(service) =>
-      Outcome.Failed(
-        s"The coding tools act on a directory, not ${service.place.written}; nothing ran."
-      )
-    case Route.Repository(repository, work) =>
-      copies match {
-        case Some(kept) if kept.repository == repository =>
-          // The run's driver holds its copy (WorkingCopies.held); opened gives the same one.
-          kept
-            .opened(work)
-            .fold(
-              e => Outcome.Failed(s"${e.message} Nothing ran."),
-              copy =>
-                pushing match {
-                  // grit's own call as a turn of the run ends, at its slot alone: no model's.
-                  case _
-                      if request.tool == BranchRequest.Tool &&
-                        request.slot == BranchRequest.slot(request.slot.turn) =>
-                    branchAt(kept, copy, work, placeOf(route), request)
-                  case Some(p) if request.tool == Versioning.Name =>
-                    Versioning
-                      .offered(p.branch(work), p.described)
-                      .fold(
-                        why => Outcome.Failed(s"${why.refusing("The pull request tool")}."),
-                        tools => Run.request(request, tools)
-                      )
-                  case _ => over(copy, placeOf(route), request)
-                }
+  private def routed(
+      route: Route,
+      request: ToolRequest,
+      said: String => Unit,
+      spent: () => Either[DeskError, Option[Cost]]
+  ): Outcome =
+    route match {
+      case Route.Directory(dir) => over(Path.of(Directory.value(dir)), placeOf(route), request)
+      // This edge registers only directories, so a service route never reaches it.
+      case Route.Service(service) =>
+        Outcome.Failed(
+          s"The coding tools act on a directory, not ${service.place.written}; nothing ran."
+        )
+      case Route.Repository(repository, work) =>
+        copies match {
+          case Some(kept) if kept.repository == repository =>
+            // The run's driver holds its copy (WorkingCopies.held); opened gives the same one.
+            kept
+              .opened(work)
+              .fold(
+                e => Outcome.Failed(s"${e.message} Nothing ran."),
+                copy =>
+                  pushing match {
+                    // grit's own call as a turn of the run ends, at its slot alone: no model's.
+                    case _
+                        if request.tool == BranchRequest.Tool &&
+                          request.slot == BranchRequest.slot(request.slot.turn) =>
+                      branchAt(kept, copy, work, placeOf(route), request)
+                    case Some(p) if request.tool == Versioning.Name =>
+                      Versioning
+                        .offered(
+                          p.branch(work),
+                          p.described,
+                          spent().fold(
+                            e => {
+                              said(s"its run's spend unread: ${e.why}")
+                              None
+                            },
+                            identity
+                          )
+                        )
+                        .fold(
+                          why => Outcome.Failed(s"${why.refusing("The pull request tool")}."),
+                          tools => Run.request(request, tools)
+                        )
+                    case _ => over(copy, placeOf(route), request)
+                  }
+              )
+          case _ =>
+            Outcome.Failed(
+              s"This edge keeps no working copy of ${repository.place.written}; nothing ran."
             )
-        case _ =>
-          Outcome.Failed(
-            s"This edge keeps no working copy of ${repository.place.written}; nothing ran."
-          )
-      }
-  }
+        }
+    }
 
   /** What `work`'s branch holds in its copy `copy`, kept by `kept` ([[BranchRequest]]): what
     * the copy left uncommitted committed first ([[WorkingCopies.committed]]), its diff against
