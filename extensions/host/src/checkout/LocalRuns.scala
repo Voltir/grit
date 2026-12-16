@@ -468,7 +468,7 @@ object LocalRuns {
     * system does not say.
     */
   private def recorded(process: ProcessHandle): String =
-    s"${process.pid()} ${process.info().startInstant().toScala.fold("-")(_.toEpochMilli.toString)}"
+    s"${process.pid()} ${LocalProcesses.startedAt(process).fold("-")(_.toString)}"
 
   /** Each run a `.pid` file in `dir` records killed with what it started, when a process of that
     * pid still runs and started when it says; one whose start is not recorded is left.
@@ -486,7 +486,7 @@ object LocalRuns {
             p <- pid.toLongOption
             s <- start.toLongOption
             h <- ProcessHandle.of(p).toScala
-            if h.info().startInstant().toScala.exists(_.toEpochMilli == s)
+            if LocalProcesses.startedAt(h).contains(s)
           } LocalProcesses.killTree(h)
         case _ => ()
       }

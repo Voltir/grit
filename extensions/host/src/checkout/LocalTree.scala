@@ -17,8 +17,6 @@ import java.nio.file.{
   StandardOpenOption
 }
 
-import scala.jdk.OptionConverters.*
-
 /** A tree of files on this machine: made readable by this user alone, removed, and found left by
   * a process that ended.
   */
@@ -34,7 +32,7 @@ private[host] object LocalTree {
     */
   val ownPrefix: String = {
     val self = ProcessHandle.current()
-    s"${self.pid()}-${self.info().startInstant().toScala.fold("x")(_.toEpochMilli.toString)}-"
+    s"${self.pid()}-${LocalProcesses.startedAt(self).fold("x")(_.toString)}-"
   }
 
   /** `rwx------`: a directory this user alone may read, write or enter. */

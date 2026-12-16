@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.{ArrayBlockingQueue, TimeUnit}
 
 import scala.concurrent.duration.FiniteDuration
+import scala.jdk.OptionConverters.*
 
 import grit.core.host.{Argv, Clipped, HostError, Kept, Processes, Ran, RelPath, Started, Workspace}
 import grit.host.checkout.Checkout.attempt
@@ -270,6 +271,10 @@ private[checkout] object LocalProcesses {
     // still be true just after; waitFor returns only once it has.
     val _ = process.waitFor()
   }
+
+  /** When `process` started, in epoch milliseconds; `None` where the system does not say. */
+  private[checkout] def startedAt(process: ProcessHandle): Option[Long] =
+    process.info().startInstant().toScala.map(_.toEpochMilli)
 
   /** As [[kill]], for a process this one may not have started: nothing is waited for when it
     * cannot be killed, as one another user runs.
