@@ -22,8 +22,7 @@ import grit.core.host.{
 import grit.core.id.{ConversationId, EntryId, EntrySeq, SourceId, ToolCallId, TurnSeq, WorkflowId}
 import grit.core.inbox.TurnEnding
 import grit.core.message.{AssistantBlock, Message}
-import grit.core.place.{BranchPrefix, Directory, Namespace, Place, Repository, WorkName}
-import grit.core.secret.{Secret, Variable}
+import grit.core.place.{BranchPrefix, Directory, Place, Repository, WorkName}
 import grit.core.store.{CheckoutState, Entry, Payload, TestWentOn, WentOn}
 import grit.core.visibility.Integrity
 import grit.host.checkout.{LocalProcesses, LocalRuns, Redaction}
@@ -772,14 +771,7 @@ object WorkTests extends TestSuite {
 
   /** A remote repository of `pushedTo`, each one opened new and holding no pull request. */
   private def declaring(pushedTo: String): RemoteRepository.Declared =
-    new RemoteRepository.Declared(
-      "acme/app",
-      Place.under(Namespace.Service, Vector("github", "acme", "app")),
-      Variable(TokenVar)
-    ) {
-      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
-        Right(new GitFixture.FakeRemoteRepository(pushedTo))
-    }
+    GitFixture.declared(new GitFixture.FakeRemoteRepository(pushedTo))
 
   private def work(
       repository: Repository,

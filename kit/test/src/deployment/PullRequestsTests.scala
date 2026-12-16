@@ -1,9 +1,7 @@
 package grit.kit.deployment
 
-import grit.core.clock.Clock
 import grit.core.host.RemoteRepository
-import grit.core.place.{Namespace, Place}
-import grit.core.secret.{Secret, Variable}
+import grit.host.git.GitFixture
 
 import utest.*
 
@@ -11,14 +9,7 @@ import utest.*
 object PullRequestsTests extends TestSuite {
 
   private val remote: RemoteRepository.Declared =
-    new RemoteRepository.Declared(
-      "acme/app",
-      Place.under(Namespace.Service, Vector("github", "acme", "app")),
-      Variable("GRIT_REMOTE_REPOSITORY_TOKEN")
-    ) {
-      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
-        Left("never opened here")
-    }
+    GitFixture.declared(new GitFixture.FakeRemoteRepository("/nowhere/origin.git"))
 
   val tests = Tests {
     test(

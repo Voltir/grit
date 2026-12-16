@@ -23,10 +23,9 @@ import grit.core.files.NoIntake
 import grit.core.host.{Admissions, MachineName, RemoteRepository}
 import grit.core.id.{CallSlot, EdgeName, PrincipalId}
 import grit.core.inbox.InMemoryInbox
-import grit.core.place.{Namespace, Place}
+import grit.core.place.Place
 import grit.core.prompt.Fragment
 import grit.core.review.InMemoryReviews
-import grit.core.secret.Secret
 import grit.core.spend.Budget
 import grit.core.store.{InMemoryVoucher, Origin, StoreError, TestJot}
 import grit.core.tool.{Outcome, ToolSet}
@@ -119,23 +118,9 @@ object ServingTests extends TestSuite {
 
   private val TokenVar = "GRIT_REMOTE_REPOSITORY_TOKEN"
 
-  /** `repo`'s origin as a remote repository, its token in [[TokenVar]]. */
+  /** `repo`'s origin as a remote repository. */
   private def remoteOf(repo: GitFixture.Repo^): RemoteRepository.Declared =
-    remoteAt(repo.origin.toString)
-
-  /** The remote repository whose pull requests are opened at `origin`, its token in
-    * [[TokenVar]].
-    */
-  private def remoteAt(origin: String): RemoteRepository.Declared = {
-    new RemoteRepository.Declared(
-      "acme/app",
-      Place.under(Namespace.Service, Vector("github", "acme", "app")),
-      grit.core.secret.Variable(TokenVar)
-    ) {
-      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] =
-        Right(new GitFixture.FakeRemoteRepository(origin))
-    }
-  }
+    GitFixture.declared(new GitFixture.FakeRemoteRepository(repo.origin.toString))
 
   /** The edge serving `repo`'s clone, for a coding type over it, its runs pushing as
     * `pullRequests` says.
@@ -586,7 +571,7 @@ object ServingTests extends TestSuite {
       "a coding child at a repository whose every run pushes reads its pull request at member where the repository is capped at member; one whose grit work alone pushes is offered no offer_pull_request"
     ) {
       // Its tools are described, never run: no clone or origin is reached.
-      val remote = remoteAt("/nowhere/origin.git")
+      val remote = GitFixture.declared(new GitFixture.FakeRemoteRepository("/nowhere/origin.git"))
       val capped = Visibility
         .of(
           Compartments.Shipped,

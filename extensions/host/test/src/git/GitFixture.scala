@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 
 import scala.concurrent.duration.*
 
+import grit.core.clock.Clock
 import grit.core.host.{
   Argv,
   Handing,
@@ -15,7 +16,7 @@ import grit.core.host.{
   RemoteRepository,
   Shutdown
 }
-import grit.core.place.{BranchPrefix, Repository, WorkName}
+import grit.core.place.{BranchPrefix, Namespace, Place, Repository, WorkName}
 import grit.core.secret.{Secret, TestSecrets, Variable}
 import grit.host.checkout.{LocalProcesses, LocalTree, Redaction}
 
@@ -235,8 +236,23 @@ object GitFixture {
   /** The token the fixture's branches are pushed with, planted to be looked for. */
   val token = "ghs_plantedRemoteToken123"
 
+  /** The variable a remote repository's token is read from. */
+  val tokenVariable: Variable = Variable("GRIT_REMOTE_REPOSITORY_TOKEN")
+
   /** [[token]] as the remote repository's secret. */
-  val secret: Secret = TestSecrets.of(Variable("GRIT_REMOTE_REPOSITORY_TOKEN"), token)
+  val secret: Secret = TestSecrets.of(tokenVariable, token)
+
+  /** `acme/app` at its GitHub place, its token in [[tokenVariable]], every open handing back
+    * `remote`, so a test reads what each run asked of it.
+    */
+  def declared(remote: FakeRemoteRepository^): RemoteRepository.Declared =
+    new RemoteRepository.Declared(
+      "acme/app",
+      Place.under(Namespace.Service, Vector("github", "acme", "app")),
+      tokenVariable
+    ) {
+      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
+    }
 
   /** The branches under `prefix` of `repo`'s clone, pushed with [[secret]] and offered on
     * `remoteRepository`, at its own address.

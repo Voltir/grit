@@ -7,10 +7,10 @@ import scala.collection.mutable
 
 import grit.core.clock.{Clock, Fresh}
 import grit.core.edge.Console
-import grit.core.host.{Admissions, Argv, Processes, RelPath, RemoteRepository}
-import grit.core.place.{Directory, Namespace, Place}
+import grit.core.host.{Admissions, Argv, Processes, RelPath}
+import grit.core.place.{Directory, Place}
 import grit.core.recipe.TurnRecipe
-import grit.core.secret.{Secret, Variable as SecretVariable}
+import grit.core.secret.Variable as SecretVariable
 import grit.core.store.{CheckoutState, Origin, Payload, WentOn}
 import grit.core.visibility.Subject
 import grit.dbos.sql.{DbConfig, TestPostgres}
@@ -580,13 +580,7 @@ object WorkLiveTests extends TestSuite {
     val config = TestPostgres.freshDatabase(database)
     val clock = Clock.system()
     val remote = new GitFixture.FakeRemoteRepository(repo.origin.toString)
-    val token = SecretVariable("GRIT_REMOTE_REPOSITORY_TOKEN")
-    val place = Place.under(Namespace.Service, Vector("github", "acme", "app"))
-    // `open` hands back the one fake, so the test reads what the run asked of it: a capability
-    // only handed back is not charged to a declaration (docs/capture-checking.md).
-    val declared = new RemoteRepository.Declared("acme/app", place, token) {
-      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
-    }
+    val declared = GitFixture.declared(remote)
     val deployment = right(
       Deploying.deployment(
         Map(ChatEdges.ScoutVar -> root.resolve("scout").toString),
@@ -619,8 +613,8 @@ object WorkLiveTests extends TestSuite {
       GitFixture.secret,
       repo.environment,
       Redaction.of(Map.empty),
-      place,
-      "acme/app"
+      declared.place,
+      declared.named
     ) match {
       case Right(p) => p
       case Left(why) => throw new java.lang.AssertionError(why)
@@ -670,7 +664,7 @@ object WorkLiveTests extends TestSuite {
         "grit",
         deployment,
         secrets,
-        sys.env + (SecretVariable.value(token) -> GitFixture.token),
+        sys.env + (SecretVariable.value(GitFixture.tokenVariable) -> GitFixture.token),
         Redaction.of(Map.empty),
         scala.concurrent.duration.Duration.Zero,
         _ => Right(())

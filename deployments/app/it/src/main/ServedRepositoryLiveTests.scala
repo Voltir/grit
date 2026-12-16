@@ -9,15 +9,13 @@ import scala.util.Using
 import grit.core.agent.{Subagent, Subagents}
 import grit.core.clock.Clock
 import grit.core.files.PagedText
-import grit.core.host.{Allowlist, Argv, MachineName, RemoteRepository, SetUp}
+import grit.core.host.{Allowlist, Argv, MachineName, SetUp}
 import grit.core.id.{AgentType, SourceId, WorkflowId}
 import grit.core.identity.Account
 import grit.core.message.{Message, SpendCap, Tokens}
 import grit.core.model.{Assignment, Ladder, Policy}
 import grit.core.period.LifecycleSettings
 import grit.core.persona.Persona
-import grit.core.place.{Namespace, Place}
-import grit.core.secret.{Secret, Variable as SecretVariable}
 import grit.core.speech.Speaking
 import grit.core.spend.Budget
 import grit.core.store.{Origin, Tx}
@@ -162,15 +160,7 @@ object ServedRepositoryLiveTests extends TestSuite {
     // A copy is a worktree of the clone, so it commits under the clone's own identity.
     val _ = GitFixture.git(repo, repo.source, "config", "user.name", "t")
     val _ = GitFixture.git(repo, repo.source, "config", "user.email", "t@example.com")
-    // `open` hands back the one fake, so the test reads what the run asked of it: a capability
-    // only handed back is not charged to a declaration (docs/capture-checking.md).
-    val declared = new RemoteRepository.Declared(
-      "acme/app",
-      Place.under(Namespace.Service, Vector("github", "acme", "app")),
-      SecretVariable(TokenVar)
-    ) {
-      def open(secret: Secret, clock: Clock^): Either[String, RemoteRepository^] = Right(remote)
-    }
+    val declared = GitFixture.declared(remote)
     RepositoryWork(
       GitFixture.repository,
       None,
