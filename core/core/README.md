@@ -152,7 +152,7 @@ In dependency order, each with the core packages it imports:
 - **`job`**: jobs and their schedules (ADRs 0021, 0029). ← `id`, `clock`, `visibility`,
   `message`, `store`, `document`, `flow`, `act`
 - **`inbox`**: the `Inbox` trait the engine takes messages through. ← `id`, `place`, `identity`,
-  `visibility`, `message`, `store`, `spend`, `triage`, `speech`, `approval`, `agent`, `job`,
+  `visibility`, `message`, `store`, `spend`, `speech`, `approval`, `agent`, `job`,
   `occasion`, `act`
 - **`plugin`**: features a deployment turns on (ADR 0027), each a pure bundle of contributions
   to core's points; one plugin reads another's documents only through what it exports. ← `id`,
