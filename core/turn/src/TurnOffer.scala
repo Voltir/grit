@@ -60,11 +60,13 @@ object TurnOffer {
     * decides the steps it takes after its reply; `advertised`, the offered tools taken from the
     * workspace's serving edge's advert ([[grit.core.tool.Hosted.advertised]]); and `reached`, those
     * taken from a reached service's, each with its place. [[toolbox]] rebuilds both from the
-    * recorded set. `shaped`, what its recipe made of it; `None`: the deployed width, nothing
-    * withheld. `zoned`, the zone its message is dated in; `None`: UTC. `briefing`, how its recipe
-    * briefs the turn, which decides whether its calls offer [[TaskStatus]] ([[TurnLoop.offered]]).
-    * `venue`, where a heard-rooted turn's draft is posted ([[grit.core.speech.SpeechStore.venue]]);
-    * the thread for any other turn.
+    * recorded set. `shaped`, what its recipe made of it; `None`, recorded before recipes: the
+    * deployed width, nothing withheld. `zoned`, the zone its message is dated in; `None`, recorded
+    * before zones: UTC. `briefing`, how its recipe briefs the turn, which decides whether its calls
+    * offer [[TaskStatus]] ([[TurnLoop.offered]]); `Conversing` for an offer recorded before it.
+    * `venue`, where a heard-rooted turn's draft is posted, as its decision placed it
+    * ([[grit.core.speech.SpeechStore.venue]]); the thread for any other turn, and for an offer
+    * recorded before placement.
     */
   final case class Recorded(
       workspace: Option[Place],
@@ -115,7 +117,8 @@ object TurnOffer {
     * ([[grit.core.speech.Outcome.Replied]]) (`ByName`); or a heard one grit chose to draft a
     * reply to (`Heard`, [[grit.core.speech.Decision.Drafting]]). `Named` is a heard message put to
     * grit by name: drafted, unjudged, and posted through speech ([[grit.core.speech.Speech.postNamed]]);
-    * no offer records it now. `Occasion` is grit's own note of a job's occasion
+    * no offer records it now. An offer recorded before roots existed is `Addressed`. `Occasion` is
+    * grit's own note of a job's occasion
     * ([[grit.core.store.Payload.Occasion]]), drafted with no search and posted where its
     * decision placed it. `Spawned` is a turn of a spawn-rooted conversation ([[SpawnNote]]),
     * offered and told as its type `agent` says ([[TurnTooling.at]]), otherwise as an
