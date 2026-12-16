@@ -20,7 +20,7 @@ import grit.core.host.{
   ResourceRequests
 }
 import grit.core.place.Directory
-import grit.edge.http.Listener
+import grit.edge.http.{Chunked, Listener}
 
 import utest.*
 import MachineFixtures.*
@@ -77,21 +77,11 @@ object MachineListenerTests extends TestSuite {
     private val left: java.util.concurrent.atomic.AtomicReference[Vector[String]] =
       new java.util.concurrent.atomic.AtomicReference(Vector.empty[String])
     private val ended = new java.util.concurrent.atomic.AtomicBoolean(false)
-    private def crlf(): String = {
-      val got = new StringBuilder
-      while (!got.endsWith("\r\n")) {
-        val b = in.read()
-        if (b < 0) throw new java.lang.AssertionError(s"the response ended in a chunk: $got")
-        got.append(b.toChar)
-      }
-      got.dropRight(2).toString
-    }
     def next(): Option[String] = {
       while (left.get.isEmpty && !ended.get) {
-        val size = Integer.parseInt(crlf().trim, 16)
-        val text = new String(in.readNBytes(size), UTF_8)
-        val _ = crlf()
-        if (size == 0) ended.set(true) else left.set(text.split('\n').toVector.filter(_.nonEmpty))
+        val text = Chunked.next(in)
+        if (text.isEmpty) ended.set(true)
+        else left.set(text.split('\n').toVector.filter(_.nonEmpty))
       }
       val line = left.get.headOption
       left.set(left.get.drop(1))

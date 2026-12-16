@@ -63,23 +63,6 @@ object ListenerTests extends TestSuite {
     got(head.toString)
   }
 
-  /** One chunk's text, read from `in`; "" for the last chunk. */
-  private def chunk(in: java.io.InputStream): String = {
-    def line(): String = {
-      val got = new StringBuilder
-      while (!got.endsWith("\r\n")) {
-        val b = in.read()
-        if (b < 0) throw new java.lang.AssertionError(s"the response ended in a chunk: $got")
-        got.append(b.toChar)
-      }
-      got.dropRight(2).toString
-    }
-    val size = Integer.parseInt(line().trim, 16)
-    val text = new String(in.readNBytes(size), UTF_8)
-    line()
-    text
-  }
-
   /** A response as a client read it: its status, headers by lower-case name, and body. */
   private final case class Got(status: Int, headers: Map[String, String], body: String)
 
@@ -477,9 +460,9 @@ object ListenerTests extends TestSuite {
         val in = client.getInputStream
         val head = headOf(in)
         val chunked = head.headers.get("transfer-encoding").contains("chunked")
-        val first = if (chunked) chunk(in) else ""
+        val first = if (chunked) Chunked.next(in) else ""
         firstRead.countDown()
-        val rest = if (chunked) Vector(chunk(in), chunk(in)) else Vector.empty
+        val rest = if (chunked) Vector(Chunked.next(in), Chunked.next(in)) else Vector.empty
         (head.status, head.headers.get("content-type"), first +: rest, readBeforeSecond.get) ==>
           (200, Some(ContentType.Text.header), Vector("one\n", "two\n", ""), true)
       } finally {
