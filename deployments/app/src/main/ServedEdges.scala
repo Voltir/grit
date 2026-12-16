@@ -179,20 +179,16 @@ private[main] object ServedEdges {
   /** The service Drive's files are kept at: `service:drive`. */
   private[main] val DriveAt: Either[String, Service] = Service.of("drive")
 
-  /** What `grit serve` serves of Drive: its edge, the link that offers its tools to every Slack
-    * conversation's turns addressed to grit (beside the service a conversation works in, such as
-    * GitHub's), and how a command names its folders.
+  /** What `grit serve` serves of Drive: its edge and the link that offers its tools, and how a
+    * command names its folders.
     */
-  private[main] final case class Drive(edge: ServedEdge, reaches: Reaches, names: PlaceNames)
-      extends Beside
+  private[main] final case class Drive(beside: Beside, names: PlaceNames)
 
   /** What `grit serve` serves that every Slack conversation's turns addressed to grit reach,
-    * beside the service the conversation works in.
+    * beside the service the conversation works in (such as GitHub's): its edge, and the link
+    * that offers its tools.
     */
-  private[main] sealed trait Beside {
-    def edge: ServedEdge
-    def reaches: Reaches
-  }
+  private[main] final case class Beside(edge: ServedEdge, reaches: Reaches)
 
   /** The links `grit serve` declares: the conversations working in GitHub's service, and those
     * reaching each of `beside`.
@@ -242,9 +238,7 @@ private[main] object ServedEdges {
             case r => s"$DriveWritersVar: ${r.message}"
           }
         edge <- DriveEdge.serving(credential, reading)
-      } yield Some(
-        Drive(edge, Reaches(SlackRoot, service), reading.names)
-      )
+      } yield Some(Drive(Beside(edge, Reaches(SlackRoot, service)), reading.names))
     }
 
   /** The variable naming the Search Console property `grit serve` serves, as Google names it;
@@ -254,11 +248,6 @@ private[main] object ServedEdges {
 
   /** The service Search Console is served at: `service:search_console`. */
   private[main] val ConsoleAt: Either[String, Service] = Service.of("search_console")
-
-  /** What `grit serve` serves of Search Console: its edge, and the link that offers its tool to
-    * every Slack conversation's turns addressed to grit.
-    */
-  private[main] final case class Console(edge: ServedEdge, reaches: Reaches) extends Beside
 
   /** [[DriveKeyVar]]'s service account, its tokens for `scopes`, and the address it acts as; or
     * why not, naming the variable: the key's file unread or not a service account's key.
@@ -285,19 +274,38 @@ private[main] object ServedEdges {
   private[main] def console(
       env: Map[String, String],
       files: KeyFiles
-  ): Either[String, Option[Console]] =
-    env.get(ConsoleSiteVar) match {
+  ): Either[String, Option[Beside]] =
+    keyed(env, files, ConsoleSiteVar, "it", ConsoleAt, ConsoleRest.ReadOnly)(raw =>
+      SiteUrl.of(raw).left.map(why => s"$ConsoleSiteVar: $why")
+    )(ConsoleEdge.serving(_, _, _))
+
+  /** What `grit serve` serves beside at `at` when `env` sets `variable`: what `parse` reads of its
+    * value, served by `serving` with [[DriveKeyVar]]'s service account's tokens for `scopes`;
+    * `None` when unset. Why not, naming the variable: [[DriveKeyVar]] unset (its account said to
+    * read `reads`), the service unnamed, or as `parse`, the key or `serving` refuse.
+    */
+  private def keyed[A](
+      env: Map[String, String],
+      files: KeyFiles,
+      variable: String,
+      reads: String,
+      at: Either[String, Service],
+      scopes: Set[String]
+  )(parse: String => Either[String, A])(
+      serving: (Credential, Service, A) => Either[String, ServedEdge]
+  ): Either[String, Option[Beside]] =
+    env.get(variable) match {
       case None => Right(None)
       case Some(_) if !env.contains(DriveKeyVar) =>
-        Left(s"$ConsoleSiteVar is set, but $DriveKeyVar, whose service account reads it, is unset")
+        Left(s"$variable is set, but $DriveKeyVar, whose service account reads $reads, is unset")
       case Some(raw) =>
         for {
-          service <- ConsoleAt
-          site <- SiteUrl.of(raw).left.map(why => s"$ConsoleSiteVar: $why")
+          service <- at
+          read <- parse(raw)
           // Read at start, as Drive's is, so a key that cannot open stops `grit serve` here.
-          (credential, _) <- serviceAccount(ConsoleRest.ReadOnly, env, files)
-          edge <- ConsoleEdge.serving(credential, service, site)
-        } yield Some(Console(edge, Reaches(SlackRoot, service)))
+          (credential, _) <- serviceAccount(scopes, env, files)
+          edge <- serving(credential, service, read)
+        } yield Some(Beside(edge, Reaches(SlackRoot, service)))
     }
 
   /** The variable listing, comma-separated, the GA4 properties `grit serve` serves, each
@@ -308,11 +316,6 @@ private[main] object ServedEdges {
 
   /** The service Analytics is served at: `service:analytics`. */
   private[main] val AnalyticsAt: Either[String, Service] = Service.of("analytics")
-
-  /** What `grit serve` serves of Analytics: its edge, and the link that offers its tool to every
-    * Slack conversation's turns addressed to grit.
-    */
-  private[main] final case class Analytics(edge: ServedEdge, reaches: Reaches) extends Beside
 
   /** The properties `env` lists in [[AnalyticsPropertiesVar]], each with
     * [[Properties.web]]'s menu, its item split at its first `=` and the first `:` after it, each
@@ -353,19 +356,8 @@ private[main] object ServedEdges {
   private[main] def analytics(
       env: Map[String, String],
       files: KeyFiles
-  ): Either[String, Option[Analytics]] =
-    env.get(AnalyticsPropertiesVar) match {
-      case None => Right(None)
-      case Some(_) if !env.contains(DriveKeyVar) =>
-        Left(
-          s"$AnalyticsPropertiesVar is set, but $DriveKeyVar, whose service account reads them, is unset"
-        )
-      case Some(_) =>
-        for {
-          service <- AnalyticsAt
-          properties <- analyticsProperties(env)
-          (credential, _) <- serviceAccount(AnalyticsRest.ReadOnly, env, files)
-          edge <- AnalyticsEdge.serving(credential, service, properties)
-        } yield Some(Analytics(edge, Reaches(SlackRoot, service)))
-    }
+  ): Either[String, Option[Beside]] =
+    keyed(env, files, AnalyticsPropertiesVar, "them", AnalyticsAt, AnalyticsRest.ReadOnly)(_ =>
+      analyticsProperties(env)
+    )(AnalyticsEdge.serving(_, _, _))
 }

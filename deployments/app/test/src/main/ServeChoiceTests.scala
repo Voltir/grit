@@ -447,10 +447,10 @@ object ServeChoiceTests extends TestSuite {
           .map(
             _.map(d =>
               (
-                EdgeName.value(d.edge.name),
-                d.edge.needs,
-                d.reaches.within.written,
-                d.reaches.service.place.written,
+                EdgeName.value(d.beside.edge.name),
+                d.beside.edge.needs,
+                d.beside.reaches.within.written,
+                d.beside.reaches.service.place.written,
                 d.names
                   .place("https://drive.google.com/drive/folders/0AbCdEfGhIjKlUk9PVA")
                   .map(_.written)
@@ -496,7 +496,7 @@ object ServeChoiceTests extends TestSuite {
         drive <- ServedEdges.drive(DriveEnv, KeyFiles.Local)
         console <- ServedEdges.console(ConsoleEnv, KeyFiles.Local)
       } yield {
-        val (worksIn, reaches) = ServedEdges.links(github, drive.toVector ++ console)
+        val (worksIn, reaches) = ServedEdges.links(github, drive.map(_.beside).toVector ++ console)
         (
           WorksIn.of(worksIn, conversation).map(_.place.written),
           Reaches.of(reaches, conversation).map(_.place.written)

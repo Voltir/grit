@@ -157,20 +157,18 @@ private[main] object Deploying {
       analytics <- AnalyticsAt
       // Serving Analytics, the same: a row may carry what a visitor wrote, believed at member.
       analysing = env.contains(AnalyticsPropertiesVar)
+      // The services served beside, in this order: each cleared for the top, its place shared and
+      // capped at member.
+      beside = Vector(driving -> drive, consoling -> console, analysing -> analytics).collect {
+        case (true, service) => service
+      }
       visible <- visibility(
         named,
         slackIn,
-        cleared(models) ++
-          Option.when(driving)(Cleared(Party.Service(drive), Compartments.Shipped.top)) ++
-          Option.when(consoling)(Cleared(Party.Service(console), Compartments.Shipped.top)) ++
-          Option.when(analysing)(Cleared(Party.Service(analytics), Compartments.Shipped.top)),
-        capped ++ Option.when(driving)(Cap(drive.place, Integrity.Member)) ++
-          Option.when(consoling)(Cap(console.place, Integrity.Member)) ++
-          Option.when(analysing)(Cap(analytics.place, Integrity.Member)) ++
+        cleared(models) ++ beside.map(s => Cleared(Party.Service(s), Compartments.Shipped.top)),
+        capped ++ beside.map(s => Cap(s.place, Integrity.Member)) ++
           Option.when(scouting)(Cap(scout.place, Integrity.Member)),
-        Option.when(driving)(drive.place).toVector ++
-          Option.when(consoling)(console.place) ++
-          Option.when(analysing)(analytics.place)
+        beside.map(_.place)
       )
       plugins <- pluginChoice(env, visible, zone, Formatted)
       deployment <- Deployment

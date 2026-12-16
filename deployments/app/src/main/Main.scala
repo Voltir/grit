@@ -289,7 +289,7 @@ object Main {
     val consoleEdge = if (serving) exitOnLeft(console(env, KeyFiles.Local)) else None
     // And Analytics', when GRIT_ANALYTICS_PROPERTIES lists its properties.
     val analyticsEdge = if (serving) exitOnLeft(analytics(env, KeyFiles.Local)) else None
-    val beside: Vector[Beside] = driveEdge.toVector ++ consoleEdge ++ analyticsEdge
+    val beside: Vector[Beside] = driveEdge.map(_.beside).toVector ++ consoleEdge ++ analyticsEdge
     val edges: Vector[ServedEdge] =
       // Slack's slash command, GRIT_SLACK_COMMAND, as registered for its app.
       (if (slack)
