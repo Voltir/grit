@@ -4,6 +4,7 @@ import java.nio.file.Path
 
 import grit.core.place.Repository
 import grit.host.git.{OriginUrl, SshKey}
+import grit.std.either.Traversal.traverse
 
 /** Where a repository's clone on this machine comes from. Runs work in worktrees of it under the
   * copies' root.
@@ -62,8 +63,8 @@ object MachineClones {
     * put copies or owned clones in.
     */
   def read(env: Map[String, String]): Either[String, MachineClones] = {
-    val existing = items(env, RepositoriesVar)
-    val owned = items(env, OwnedVar)
+    val existing = ListedSetting.csv(env, RepositoriesVar)
+    val owned = ListedSetting.csv(env, OwnedVar)
     for {
       key <- set(env, KeyVar).fold(Right(None))(k =>
         path(KeyVar, k).flatMap(SshKey.of).left.map(why => s"$KeyVar: $why").map(Some(_))
@@ -95,28 +96,18 @@ object MachineClones {
     } yield clones
   }
 
-  /** `variable`'s comma-separated items, trimmed, none empty. */
-  private def items(env: Map[String, String], variable: String): Vector[String] =
-    env.get(variable).fold(Vector.empty)(_.split(',').toVector.map(_.trim).filter(_.nonEmpty))
-
   /** Each `name={value}` item of `variable` made a clone by `made`. */
   private def declared(variable: String, value: String, items: Vector[String])(
       made: (Repository, String) -> Either[String, HeldClone]
   ): Either[String, Vector[HeldClone]] =
-    items.foldLeft[Either[String, Vector[HeldClone]]](Right(Vector.empty)) { (kept, item) =>
-      kept.flatMap { done =>
-        item.split('=') match {
-          case Array(name, written) if name.trim.nonEmpty && written.trim.nonEmpty =>
-            Repository
-              .of(name.trim)
-              .left
-              .map(why => s"$variable: $why")
-              .flatMap(made(_, written.trim))
-              .map(done :+ _)
-          case _ => Left(s"$variable: '$item' is not name=$value")
-        }
-      }
-    }
+    traverse(items)(item =>
+      ListedSetting
+        .named(item)
+        .toRight(s"$variable: '$item' is not name=$value")
+        .flatMap((name, written) =>
+          Repository.of(name).left.map(why => s"$variable: $why").flatMap(made(_, written))
+        )
+    )
 
   /** `variable`'s value, trimmed, an empty one as unset. */
   private def set(env: Map[String, String], variable: String): Option[String] =

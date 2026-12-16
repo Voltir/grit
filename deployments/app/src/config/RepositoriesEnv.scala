@@ -1,7 +1,7 @@
 package grit.app.config
 
 import grit.core.place.Repository
-import grit.kit.environment.MachineClones
+import grit.kit.environment.{ListedSetting, MachineClones}
 
 /** Where the environment declares that runs of `grit work --in` push and offer their branches. */
 object RepositoriesEnv {
@@ -24,23 +24,23 @@ object RepositoriesEnv {
       env: Map[String, String],
       declared: Vector[Repository]
   ): Either[String, Map[Repository, String]] =
-    Listed
+    ListedSetting
       .csv(env, RemoteRepositoriesVar)
       .foldLeft[Either[String, Map[Repository, String]]](Right(Map.empty)) { (kept, item) =>
         kept.flatMap { named =>
-          item.split('=') match {
-            case Array(name, full) if name.trim.nonEmpty && full.trim.nonEmpty =>
-              declared.find(_.name == name.trim) match {
+          ListedSetting.named(item) match {
+            case Some((name, full)) =>
+              declared.find(_.name == name) match {
                 case None =>
                   Left(
-                    s"$RemoteRepositoriesVar names ${name.trim}, which neither " +
+                    s"$RemoteRepositoriesVar names $name, which neither " +
                       s"${MachineClones.RepositoriesVar} nor ${MachineClones.OwnedVar} declares"
                   )
                 case Some(r) if named.contains(r) =>
                   Left(s"$RemoteRepositoriesVar names ${r.name} twice")
-                case Some(r) => Right(named.updated(r, full.trim))
+                case Some(r) => Right(named.updated(r, full))
               }
-            case _ => Left(s"$RemoteRepositoriesVar: '$item' is not name=owner/repo")
+            case None => Left(s"$RemoteRepositoriesVar: '$item' is not name=owner/repo")
           }
         }
       }

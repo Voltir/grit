@@ -1,6 +1,6 @@
 package grit.app.main
 
-import grit.app.config.Listed.csv
+import grit.kit.environment.ListedSetting.csv
 import grit.core.files.Formats
 import grit.core.id.{CorpusName, PluginName, ScheduleKey}
 import grit.core.job.SlotRule

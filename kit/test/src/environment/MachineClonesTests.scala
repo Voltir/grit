@@ -31,6 +31,16 @@ object MachineClonesTests extends TestSuite {
       )
     }
 
+    test("an item with two = or nothing after its = is not name=path, and is refused") {
+      Vector("grit=/a=b", "grit=", "=/a").map(item =>
+        MachineClones.read(Map("GRIT_REPOSITORIES" -> item, "GRIT_COPIES" -> "/c")).map(_.held)
+      ) ==> Vector(
+        Left("GRIT_REPOSITORIES: 'grit=/a=b' is not name=path"),
+        Left("GRIT_REPOSITORIES: 'grit=' is not name=path"),
+        Left("GRIT_REPOSITORIES: '=/a' is not name=path")
+      )
+    }
+
     test("GRIT_REPOSITORIES' paths are Existing clones under GRIT_COPIES") {
       (
         MachineClones

@@ -1,6 +1,6 @@
 package grit.app.main
 
-import grit.app.config.Listed.csv
+import grit.kit.environment.ListedSetting.csv
 import grit.core.identity.Account
 import grit.core.model.{Ladder, Policy}
 import grit.core.place.{Place, Repository, Service}

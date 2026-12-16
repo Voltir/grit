@@ -1,7 +1,7 @@
 package grit.app.main
 
 import grit.app.config.Claimed
-import grit.app.config.Listed.csv
+import grit.kit.environment.ListedSetting.csv
 import grit.core.admin.PlaceNames
 import grit.core.edge.{ServedEdge, Variable}
 import grit.core.identity.{Domain, Email, Identities}
