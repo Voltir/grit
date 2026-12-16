@@ -127,21 +127,13 @@ object Coding {
       capacityHosted
     )
 
-  /** The tools [[allowlistedHosted]] describes for `runs.allowlist`, each `run` refused, running
-    * nothing, when `runs` does not permit it (naming what its list admits instead) or `guard`,
-    * judging it at `at`, does not clear it (in the guard's words, [[MachineGuard.Verdict.why]]),
-    * or its turn was given that refusal before ([[Refusals]]); a shell read of `sources`' files
-    * answering after the line naming what reads them ([[SourceTools.line]]) when `guard`'s
-    * classifier finds it one at [[SourceTools.Points]] ([[SourceTools.question]]), or, when it
-    * gives no answer, the rule does ([[SourceTools.ruled]]); a `git commit` refused, starting
-    * nothing, while `tree` reads files it would leave out, or, with `compile`, while that command,
-    * started through `runs` for at most [[Shell.Longest]], does not exit 0; a `run` of several
-    * commands starting each only when the one before it exited 0, every one of them checked
-    * against `runs`' allowlist before any starts, `wait` the whole call's, each command waited on
-    * for what `clock` reads is left of it; `tail` and `stop` reaching only what `runs` started;
-    * and `machine_capacity` answering how the machine's capacity stands as commands at `runsAt` see
-    * it ([[grit.core.host.CapacityStanding.seenFrom]]). `Left` names a tool that cannot be offered with the
-    * others.
+  /** The tools [[allowlistedHosted]] describes. Each `run` is refused, running nothing, when `runs`
+    * does not permit it (naming what it admits), when `guard` does not clear it, or when its turn was
+    * refused it before ([[Refusals]]); a shell read of `sources` is answered by the rule when the
+    * classifier gives no answer ([[SourceTools.ruled]]). A `git commit` is refused while `tree` reads
+    * files it would leave out; with `compile`, a run of that command is refused when it does not exit
+    * 0 within [[Shell.Longest]]. `machine_capacity` answers as [[grit.core.host.CapacityStanding.seenFrom]].
+    * `Left` names a tool that cannot be offered with the others.
     */
   def allowlisted(
       ws: Workspace^,

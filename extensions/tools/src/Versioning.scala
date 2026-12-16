@@ -37,12 +37,11 @@ object Versioning {
   /** `offer_pull_request`. */
   val Name: ToolName = ToolName("offer_pull_request")
 
-  /** `offer_pull_request` as the engine offers it, writing to `place`, the place of the remote
-    * repository the model names `named` (its full name, `{owner}/{name}`): described, never
-    * run. Rerun when its edge died before it answered, since offering twice pushes what was
-    * committed and opens no second pull request. Its answers are believed at member, met with
-    * the cap at the run's repository; a failure, which may quote the remote, as an undeclared
-    * tool's. Why not: `named` is blank.
+  /** `offer_pull_request` as the engine offers it, writing to `place`, the remote repository the
+    * model names `named` (`{owner}/{name}`): described, never run. Rerun when its edge died before
+    * it answered: offering twice pushes what was committed and opens no second pull request. Its
+    * answers are believed at member, met with the cap at the run's repository; a failure, which may
+    * quote the remote, is as an undeclared tool's. Why not: `named` is blank.
     */
   def hosted(place: Place, named: String): Either[String, Writing[OfferArgs, Place]] =
     for {
