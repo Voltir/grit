@@ -31,15 +31,21 @@ import grit.tools.{Coding, MachineGuard, Refusals, SourceTools, Versioning}
   * or for a repository route in the working copy `copies` keeps for its run. A request routed to a
   * service, or to a repository `copies` does not keep, is `Failed`, as is one whose copy cannot be
   * opened (with why). Those `offered` hosts ([[Offered.hosted]]): an allowlisted `run` starts only
-  * what its allowlist permits and its machine guard clears at the request's classification
-  * ([[Coding.allowlisted]]), each command first waiting to be admitted in `admissions`
-  * ([[LocalRuns]]). A command sees the process's own environment, not `.env`'s; what a tool shows is
-  * cleared by `redaction`. A command an allowlisted `run` left going is reached by later requests
-  * routed to its directory, until [[close]]. With `pushing`, a repository route's
-  * `offer_pull_request` offers its run's branch ([[grit.tools.Versioning]]). A repository route's
-  * `branch_state` at a turn's ending is answered with its run's branch state ([[BranchRequest]]),
-  * after its copy's leftovers are committed; its check runs given [[Acceptance.Longest]].
-  * `Unrun` under an offer with no allowlist.
+  * what its allowlist permits and its machine guard clears at the request's classification, the
+  * guard asking `guarding` under `clearances`; a shell read of `sources`' files answers after the
+  * line naming what reads them (`None`: no line); each commit is checked, and compiled first with
+  * `compile` when given ([[Coding.allowlisted]]). Each allowlisted command first waits to be
+  * admitted in `admissions` ([[LocalRuns]]), and `machine_capacity` reads that capacity as the
+  * request's place sees it: its directory's, or its run's. A command sees the process's own
+  * environment, not `.env`'s; what a tool shows is cleared by `redaction`. A command an
+  * allowlisted `run` left going is one of its directory's runs, reached by every later request
+  * routed there, whichever conversation sent it, until [[close]]. With `pushing`, a repository
+  * route's `offer_pull_request` offers its run's branch ([[grit.tools.Versioning]]); at a
+  * directory, that tool is no tool here. A repository route's `branch_state` request at a turn's
+  * ending slot, grit's own and no model's ([[BranchRequest]]), is answered with its run's branch
+  * state: what its copy left uncommitted committed to its branch first, its copy's diff, and its
+  * check run as an allowlisted `run` starts one, given [[Acceptance.Longest]]. `Unrun` under an
+  * offer with no allowlist.
   */
 final class LocalTools(
     offered: Offered,

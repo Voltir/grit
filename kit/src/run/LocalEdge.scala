@@ -196,14 +196,19 @@ object LocalEdge {
 
   /** The edge that serves `hosted`'s repository at its place from `held` ([[Deployment.edgeOf]]):
     * registered for grit, it offers the coding tools `hosted.allowlist` permits, each run in the
-    * working copy its request is routed to, each `run` judged by a machine guard ([[Launch.guarding]])
-    * and admitted in `admissions`, and `offer_pull_request` when every run in the clone pushes
-    * ([[grit.kit.deployment.PullRequests.FromEveryRun]]), opened with the token its environment file
-    * holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to its branch once its
-    * copy is abandoned ([[WorkingCopies.Leftovers.Committed]]). Refused at open when its served runs'
-    * token is refused as [[grit.core.secret.Secret.read]] refuses it, or its place cannot be
-    * registered or first advertised. Closing it stops its server, its adverts, and every command its
-    * tools left running.
+    * working copy of the run its request is routed to (a spawned child's, by its name) on
+    * `{branchPrefix}/{work}`, each `run` judged by a machine guard ([[Launch.guarding]] of
+    * `deployment` and `secrets`) and admitted in `admissions`, each commit compiled first with the
+    * clone's `compile` when it declares one, each shell read of its sources answering after the
+    * line naming the clone's `sources` when it declares them, the repository's instruction file
+    * read again every `every`, and `offer_pull_request` when every run in the clone pushes
+    * ([[grit.kit.deployment.PullRequests.FromEveryRun]]), opened at open with the token its
+    * environment file holds ([[Pushing.declared]]). What a run leaves uncommitted is committed to
+    * its branch once its copy is abandoned ([[WorkingCopies.Leftovers.Committed]]); what its copies'
+    * sweeps remove is logged, and so is an advert failing after the first. Refused at open when its
+    * served runs' token is refused as [[grit.core.secret.Secret.read]] refuses it, or its place
+    * cannot be registered or first advertised. Closing it stops its server, its adverts, and every
+    * command its tools left running.
     */
   private[run] def served(
       hosted: Deployment.Hosted,
