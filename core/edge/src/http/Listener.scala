@@ -100,19 +100,15 @@ object Listener {
     if (interrupted) Thread.currentThread.interrupt()
   }
 
-  /** Listens at `at` and answers each request with `answer`, given the request and `log` lent for
-    * it, each on a virtual thread of its own: `answer` is called on many threads at once and may
-    * block (an [[grit.core.edge.EdgeWatch]] holds its request up to
-    * [[grit.core.edge.EdgeWatch.Longest]]). Answered without `answer`: a body over [[BodyMost]]
-    * 413; a body not UTF-8, or a target [[Request.of]] refuses, 400, but `*` 404; a request once
-    * closing has begun 503. An `answer` that throws, short of a `VirtualMachineError`, is answered 500, its
-    * throwable's class and message and the request's verb and path logged, never its query,
-    * headers or body. A response the client has gone before is dropped, `answer` having run. A
-    * HEAD is answered with no body. A held answer's body runs on the request's own thread, and
-    * `close` interrupts it as it does any answer. `Refused` when `at` cannot be listened on: its port is taken,
-    * its host does not resolve, or it is [[Listen.loopback]] and resolves to an address that is
-    * not. A `Right` dropped without [[Listener.close]] goes on answering, with nothing left to
-    * close it.
+  /** Listens at `at` and answers each request with `answer`, given the request and `log` for it,
+    * each on a virtual thread of its own: `answer` is called on many threads at once and may block
+    * (an [[grit.core.edge.EdgeWatch]] holds its request up to [[grit.core.edge.EdgeWatch.Longest]]).
+    * Answered without `answer`: a body over [[BodyMost]], 413; a body not UTF-8, or a target
+    * [[Request.of]] refuses, 400 (`*` 404); a request once closing has begun, 503. An `answer` that
+    * throws, short of a `VirtualMachineError`, is answered 500, its throwable's class and message
+    * logged, never the request's query, headers or body. `Refused` when `at` cannot be listened on:
+    * its port is taken, its host does not resolve, or it is [[Listen.loopback]] and resolves to an
+    * address that is not. A `Right` dropped without [[Listener.close]] goes on answering.
     */
   def open(
       at: Listen,
