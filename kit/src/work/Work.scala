@@ -435,8 +435,8 @@ object Work {
     * branch pushed and offered as the repository's pull requests say
     * ([[grit.kit.deployment.PullRequests]]). [[Stopped.Refused]]: the file unread or blank
     * ([[text]]); dry while a model key is set ([[keyed]]); the repository
-    * undeclared, held on a machine other than the engine's, with no clone here or one that is no
-    * directory, or its remote's token unset or refused; a tool `here` offers that cannot be served;
+    * undeclared, held on a machine other than the engine's, with no clone here or one that is not
+    * ready, or its remote's token unset or refused; a tool `here` offers that cannot be served;
     * the database unreachable; `under.admit` refuses, or, for a run `--in`, another process runs
     * the engine (a lock taken here is held until the process ends); the copy cannot be held; or,
     * dry, as [[shown]] refuses. [[Stopped.Failed]]: as [[said]] fails.
