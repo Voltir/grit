@@ -13,6 +13,11 @@ abstract class RemoteRepositoryContract extends TestSuite {
     /** The repository under test. */
     val repository: RemoteRepository^
 
+    /** `branch` on the repository, one commit past its default branch, or at its tip when not
+      * `ahead`.
+      */
+    def pushed(branch: String, ahead: Boolean): Unit
+
     /** `branch`'s open pull request closed unmerged, its head at `head`. */
     def close(branch: String, head: String): Unit
 
@@ -34,6 +39,7 @@ abstract class RemoteRepositoryContract extends TestSuite {
     }
     test("opened, a branch's pull request is open at the address open answered") {
       fresh { held =>
+        held.pushed("grit/w1", ahead = true)
         val at = held.repository.open("grit/w1", "Fix it", "Fixed.")
         (
           at.map(a => Some(RemoteRepository.PullRequest.Open(a))),
@@ -46,6 +52,7 @@ abstract class RemoteRepositoryContract extends TestSuite {
     }
     test("opened again while open, it answers the same address and opens no second") {
       fresh { held =>
+        held.pushed("grit/w1", ahead = true)
         val first = held.repository.open("grit/w1", "Fix it", "Fixed.")
         val second = held.repository.open("grit/w1", "Fix it again", "Again.")
         (first.isRight, first == second, held.opened) ==> (true, true, 1)
@@ -53,6 +60,8 @@ abstract class RemoteRepositoryContract extends TestSuite {
     }
     test("closed, it stands Closed at its address with its head; merged, Merged") {
       fresh { held =>
+        held.pushed("grit/w1", ahead = true)
+        held.pushed("grit/w2", ahead = true)
         val closed = held.repository.open("grit/w1", "Fix it", "Fixed.")
         val merged = held.repository.open("grit/w2", "Fix that", "Fixed.")
         held.close("grit/w1", head)
@@ -65,8 +74,43 @@ abstract class RemoteRepositoryContract extends TestSuite {
     }
     test("another branch's pull request is not this branch's") {
       fresh { held =>
+        held.pushed("grit/w2", ahead = true)
         val _ = held.repository.open("grit/w2", "Fix that", "Fixed.")
         held.repository.pullRequest("grit/w1") ==> Right(None)
+      }
+    }
+    test("opened over a closed one, it opens a new pull request, open at a new address") {
+      fresh { held =>
+        held.pushed("grit/w1", ahead = true)
+        val first = held.repository.open("grit/w1", "Fix it", "Fixed.")
+        held.close("grit/w1", head)
+        val second = held.repository.open("grit/w1", "Fix it again", "Again.")
+        (
+          first.isRight && first != second,
+          held.repository.pullRequest("grit/w1"),
+          held.opened
+        ) ==> (true, second.map(at => Some(RemoteRepository.PullRequest.Open(at))), 2)
+      }
+    }
+    test("a branch not on the repository is refused, Failed, and none is opened") {
+      fresh { held =>
+        val refused = held.repository.open("grit/w1", "Fix it", "Fixed.") match {
+          case Left(HostError.Failed(_)) => true
+          case _ => false
+        }
+        (refused, held.repository.pullRequest("grit/w1"), held.opened) ==> (true, Right(None), 0)
+      }
+    }
+    test(
+      "a branch holding nothing past the default branch is refused, Failed, and none is opened"
+    ) {
+      fresh { held =>
+        held.pushed("grit/w1", ahead = false)
+        val refused = held.repository.open("grit/w1", "Fix it", "Fixed.") match {
+          case Left(HostError.Failed(_)) => true
+          case _ => false
+        }
+        (refused, held.repository.pullRequest("grit/w1"), held.opened) ==> (true, Right(None), 0)
       }
     }
   }

@@ -10,6 +10,7 @@ object GitHubRepositoryContractTests extends RemoteRepositoryContract {
     try
       body(new Held {
         val repository: RemoteRepository^ = fake.repository()
+        def pushed(branch: String, ahead: Boolean): Unit = fake.pushed(branch, ahead)
         def close(branch: String, head: String): Unit = fake.close(branch, head)
         def merge(branch: String, head: String): Unit = fake.merge(branch, head)
         def opened: Int = fake.opened

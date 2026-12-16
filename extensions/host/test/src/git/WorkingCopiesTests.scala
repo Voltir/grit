@@ -950,7 +950,7 @@ object WorkingCopiesTests extends TestSuite {
         val held = git(repo, repo.source, "rev-parse", "grit/held").output.text.trim
         val _ = git(repo, repo.source, "push", "--quiet", repo.origin.toString, "grit/merged")
         for (b <- Vector("merged", "closed", "past", "open", "held"))
-          remote.open(s"grit/$b", "Fix", "Fixed.")
+          remote.openedBefore(s"grit/$b")
         remote.merge("grit/merged", merged)
         remote.close("grit/closed", closed)
         remote.close("grit/past", "0000000000000000000000000000000000000000")
@@ -1009,7 +1009,7 @@ object WorkingCopiesTests extends TestSuite {
         val tips = (1 to n).map(k => dated(repo, s"e$k", start.getEpochSecond - 1000 + k))
         def closedAll(remote: FakeRemoteRepository): Unit =
           for ((tip, k) <- tips.zipWithIndex) {
-            val _ = remote.open(s"grit/e${k + 1}", "Fix", "Fixed.")
+            val _ = remote.openedBefore(s"grit/e${k + 1}")
             remote.close(s"grit/e${k + 1}", tip)
           }
         def left = (1 to n).count(k => hasBranch(repo, repo.source, s"grit/e$k"))
@@ -1190,7 +1190,7 @@ object WorkingCopiesTests extends TestSuite {
         val now = start.getEpochSecond
         val oldest = dated(repo, "old", now - 10000)
         for (k <- 1 until n) { val _ = dated(repo, s"y$k", now - 1000 + k) }
-        val _ = remote.open("grit/old", "Fix", "Fixed.")
+        val _ = remote.openedBefore("grit/old")
         remote.close("grit/old", oldest)
         val _ = swept(repo, remote, new SetClock(start)).opened(work("a"))
         // Its deletion took two of SweepAsks: its remote lacks it.

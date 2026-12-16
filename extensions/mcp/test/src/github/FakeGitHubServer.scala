@@ -17,8 +17,9 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
   * (extensions/mcp/README.md): the repository (`repo.json`); a list of pull requests, filtered
   * by `state` and by the branch of `head` alone, its owner ignored, as GitHub is reported to
   * filter a malformed one, so [[foreign]] items come back too; a pull request opened (201,
-  * `pull.json`'s shape), or refused while one from that branch is open (422,
-  * `error-already-exists.json`). Each request must carry [[FakeGitHubServer.Token]] as its
+  * `pull.json`'s shape), or refused (422) while one from that branch is open
+  * (`error-already-exists.json`), when the branch was never [[pushed]] (`error-head-invalid.json`),
+  * or when it holds nothing past the default branch (`error-no-commits.json`). Each request must carry [[FakeGitHubServer.Token]] as its
   * bearer and the API version; one that does not is answered 401. [[answering]] overrides a
   * path's answer. Every request's method, path and query are kept, in [[requests]].
   */
@@ -28,6 +29,7 @@ final class FakeGitHubServer private () {
   private val overrides = new ConcurrentHashMap[String, (Int, String, Map[String, String])]()
   private val kept = new CopyOnWriteArrayList[(String, String, String)]()
   private val bodies = new CopyOnWriteArrayList[ujson.Value]()
+  private val branches = new ConcurrentHashMap[String, Boolean]()
 
   private val http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
   http.createContext("/", exchange => answer(exchange))
@@ -71,6 +73,9 @@ final class FakeGitHubServer private () {
   ): Unit = {
     val _ = overrides.put(path, (status, body, headers))
   }
+
+  /** `branch` pushed to `acme/app`, holding commits past its default branch when `ahead`. */
+  def pushed(branch: String, ahead: Boolean): Unit = { val _ = branches.put(branch, ahead) }
 
   /** `branch`'s open pull request closed unmerged, its head at `head`. */
   def close(branch: String, head: String): Unit = ended(branch, head, merged = false)
@@ -140,6 +145,10 @@ final class FakeGitHubServer private () {
     val branch = sent("head").str
     if (pulls.asScala.exists(p => p("head")("ref").str == branch && p("state").str == "open"))
       (422, FakeGitHubServer.fixture("error-already-exists.json"), Map.empty)
+    else if (!branches.containsKey(branch))
+      (422, FakeGitHubServer.fixture("error-head-invalid.json"), Map.empty)
+    else if (!branches.get(branch))
+      (422, FakeGitHubServer.fixture("error-no-commits.json"), Map.empty)
     else {
       val p = made(branch, "acme/app")
       val _ = pulls.add(p)

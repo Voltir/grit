@@ -451,7 +451,7 @@ object LocalToolsTests extends TestSuite {
         Vector("grit/w2", "grit/w3").foreach { b =>
           ahead(repo, b)
           val tip = GitFixture.git(repo, repo.source, "rev-parse", b).output.text.trim
-          val _ = remoteRepository.open(b, "Fix", "Fixed.")
+          val _ = remoteRepository.openedBefore(b)
           if (b == "grit/w2") remoteRepository.merge(b, tip) else remoteRepository.close(b, tip)
         }
         Vector("w1", "w2", "w3").map(w =>

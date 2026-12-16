@@ -32,6 +32,7 @@ object GitHubRepositoryTests extends TestSuite {
   val tests = Tests {
     test("open reads the default branch, then asks for a pull request from the branch into it") {
       over { fake =>
+        fake.pushed("grit/w1", ahead = true)
         val at = fake.repository().open("grit/w1", "Fix it", "Fixed.")
         (at, fake.requests, fake.posted) ==> (
           Right(URI.create("https://github.com/acme/app/pull/1")),

@@ -39,12 +39,35 @@ object GitFixture {
     val origin: Path = source.resolveSibling("origin.git")
   }
 
-  /** A remote repository pushed to at `pushedTo`, which keeps its pull requests in memory,
-    * numbered from 1, each at `https://remote.invalid/pull/{n}`: one per branch, open until
-    * [[close]] or [[merge]]; past `answers` calls, every call `Failed`, as an unreachable one's.
+  /** A remote repository pushed to at `pushedTo`, a bare git repository, which keeps its pull
+    * requests in memory, numbered from 1, each at `https://remote.invalid/pull/{n}`: one per
+    * branch, open until [[close]] or [[merge]]; past `answers` calls, every call `Failed`, as an
+    * unreachable one's. As GitHub does, it refuses to open one, `Failed`, from a branch
+    * `pushedTo` lacks or one holding nothing past its default branch (`HEAD`).
     */
-  final class FakeRemoteRepository(val pushedTo: String = "/remote.invalid")
-      extends RemoteRepository {
+  final class FakeRemoteRepository(val pushedTo: String) extends RemoteRepository {
+
+    private val bare: Processes^ = new LocalProcesses(
+      Path.of(pushedTo),
+      Map("PATH" -> sys.env.getOrElse("PATH", "/usr/bin:/bin")),
+      Redaction.of(Map.empty)
+    )
+
+    /** `git --git-dir pushedTo args`' exit code; `None` when it cannot run. */
+    private def exit(args: String*): Option[Int] =
+      Argv
+        .of("git", ("--git-dir" +: pushedTo +: args)*)
+        .toOption
+        .flatMap(argv => bare.run(argv, RelPath.Root, 30.seconds).toOption)
+        .map(_.exit)
+
+    /** Why a pull request from `branch` cannot be opened, as GitHub refuses one. */
+    private def refusal(branch: String): Option[HostError] =
+      if (!exit("rev-parse", "--verify", "--quiet", s"refs/heads/$branch").contains(0))
+        Some(HostError.Failed(s"$branch is not on the remote repository"))
+      else if (exit("merge-base", "--is-ancestor", s"refs/heads/$branch", "HEAD").contains(0))
+        Some(HostError.Failed(s"$branch holds no commit past the default branch"))
+      else None
 
     /** Every pull request opened, in order: its branch, title and body. */
     val opens = new java.util.concurrent.CopyOnWriteArrayList[(String, String, String)]()
@@ -66,11 +89,21 @@ object GitFixture {
         Option(pulls.get(branch)) match {
           case Some(RemoteRepository.PullRequest.Open(at)) => Right(at)
           case _ =>
-            val _ = opens.add((branch, title, body))
-            val at = URI.create(s"https://remote.invalid/pull/${opens.size}")
-            val _ = pulls.put(branch, RemoteRepository.PullRequest.Open(at))
-            Right(at)
+            refusal(branch).toLeft(recorded(branch, title, body))
         }
+
+    /** A pull request from `branch` opened before `pushedTo` lost the branch, as GitHub deletes
+      * one's branch once it is merged: its address, open until [[close]] or [[merge]], whatever
+      * `pushedTo` holds now.
+      */
+    def openedBefore(branch: String): URI = recorded(branch, "Fix", "Fixed.")
+
+    private def recorded(branch: String, title: String, body: String): URI = synchronized {
+      val _ = opens.add((branch, title, body))
+      val at = URI.create(s"https://remote.invalid/pull/${opens.size}")
+      val _ = pulls.put(branch, RemoteRepository.PullRequest.Open(at))
+      at
+    }
 
     def pullRequest(branch: String): Either[HostError, Option[RemoteRepository.PullRequest]] = {
       val _ = asked.add(branch)
