@@ -25,12 +25,9 @@ import scala.jdk.OptionConverters.*
 private[host] object LocalTree {
 
   /** What every file or directory this process makes under a directory shared with other
-    * processes starts with, and their sweeps skip by name before opening anything, since closing
-    * a lock file this process holds lets go of its lock: `<pid>-<start in epoch milliseconds>-`.
-    * A dead process that had the same pid (pid 1 in a container, or a pid reused) started at
-    * another instant, so its files are swept. Where the system gives no start instant it is `x`,
-    * and a dead predecessor of the same pid and no start instant is skipped too: its files stay
-    * until a process of another pid sweeps them.
+    * processes starts with, `<pid>-<start in epoch milliseconds>-`, and what their sweeps skip by
+    * name. Where the system gives no start instant it is `x`, and a dead predecessor of the same
+    * pid with none is skipped too: its files stay until a process of another pid sweeps them.
     */
   val ownPrefix: String = {
     val self = ProcessHandle.current()
