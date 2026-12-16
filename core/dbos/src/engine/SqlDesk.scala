@@ -11,9 +11,10 @@ import scala.util.control.NonFatal
 import grit.core.edge.{Desk, DeskError, OutcomeJson, Registration, ToolRequest}
 import grit.core.host.{MachineName, ProcessIdentity}
 import grit.core.id.{CallSlot, EdgeId, PrincipalId, WorkflowId}
+import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.prompt.{Fragment, FragmentId}
-import grit.core.store.Origin
+import grit.core.store.{Origin, StoreError}
 import grit.core.tool.{Outcome, Retry, ToolSet, ToolSetId}
 import grit.dbos.sql.{DbConfig, Opener, SqlNotices, SqlPromptStore, SqlToolRequests, SqlToolSets}
 
@@ -92,23 +93,38 @@ final class SqlDesk private (
 
   def origin(request: ToolRequest): Either[DeskError, Option[Origin]] =
     SqlDesk.inTransaction(dataSource, opener) { (tx: grit.core.store.Tx^) ?=>
-      grit.dbos.sql.SqlStatements
-        .attempt {
-          val c: java.sql.Connection^{tx} = grit.core.store.Tx.connection(tx)
-          Using.resource(
-            c.prepareStatement(
-              """SELECT 1 FROM grit.tool_requests
-                | WHERE key = ? AND state = 'claimed' AND claim_session = ?::uuid""".stripMargin
-            )
-          ) { ps =>
-            ps.setString(1, request.slot.key)
-            ps.setString(2, session.toString)
-            Using.resource(ps.executeQuery())(_.next())
-          }
-        }
-        .flatMap(held =>
-          if (held) new grit.dbos.sql.SqlOrigins().of(request.conversation) else Right(None)
+      held(request).flatMap(held =>
+        if (held) new grit.dbos.sql.SqlOrigins().of(request.conversation) else Right(None)
+      )
+    }
+
+  def spent(request: ToolRequest): Either[DeskError, Option[Cost]] =
+    SqlDesk.inTransaction(dataSource, opener) { (tx: grit.core.store.Tx^) ?=>
+      held(request).flatMap(held =>
+        if (held)
+          new grit.dbos.sql.SqlUsageLedger()
+            .withSpawned(request.conversation)
+            .map(s => Some(s.cost))
+        else Right(None)
+      )
+    }
+
+  /** Whether this desk's session holds `request`'s claim. */
+  private def held(
+      request: ToolRequest
+  )(using tx: grit.core.store.Tx^): Either[StoreError, Boolean] =
+    grit.dbos.sql.SqlStatements.attempt {
+      val c: java.sql.Connection^{tx} = grit.core.store.Tx.connection(tx)
+      Using.resource(
+        c.prepareStatement(
+          """SELECT 1 FROM grit.tool_requests
+            | WHERE key = ? AND state = 'claimed' AND claim_session = ?::uuid""".stripMargin
         )
+      ) { ps =>
+        ps.setString(1, request.slot.key)
+        ps.setString(2, session.toString)
+        Using.resource(ps.executeQuery())(_.next())
+      }
     }
 
   def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] = {

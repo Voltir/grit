@@ -1,7 +1,8 @@
 package grit.core.edge
 
-import grit.core.id.ConversationId
-import grit.core.place.{Directory, Place}
+import grit.core.id.{ConversationId, TurnRef, TurnSeq}
+import grit.core.message.Cost
+import grit.core.place.{Directory, Namespace, Place, WorkName}
 import grit.core.store.{Origin, Tx}
 import grit.core.visibility.{Clearance, Visibility}
 import grit.dbos.sql.TestTx
@@ -27,6 +28,25 @@ object InMemoryEdgesTests extends EdgesContract {
     edges.originates(id, Origin.Tui(directory, name))
     id
   }
+
+  protected def spawned(parent: ConversationId, name: String): ConversationId = {
+    val id = ConversationId(s"spawned-$name")
+    edges.originates(
+      id,
+      Origin.Spawned(
+        TurnRef(parent, TurnSeq.First),
+        WorkName.of(name).getOrElse(throw new java.lang.AssertionError(name)),
+        Place.under(Namespace.Task, Vector("spends"))
+      )
+    )
+    id
+  }
+
+  protected def recorded(conversation: ConversationId, entry: String, usd: Option[String]): Unit =
+    edges.records(
+      conversation,
+      usd.fold(Cost.AtLeast(BigDecimal(0)))(u => Cost.Exact(BigDecimal(u)))
+    )
 
   protected def desk(places: Set[Place]): Desk^ = edges.desk(places)
 

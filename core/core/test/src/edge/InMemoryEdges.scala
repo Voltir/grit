@@ -3,6 +3,7 @@ package grit.core.edge
 import scala.concurrent.duration.FiniteDuration
 
 import grit.core.id.{CallSlot, EdgeId, PrincipalId}
+import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.prompt.Fragment
 import grit.core.store.{StoreError, Tx}
@@ -58,6 +59,16 @@ final class InMemoryEdges extends ToolRequests, EdgeDirectory, Desks {
   /** `conversation`'s origin is `origin`, as the conversation store holds one. */
   def originates(conversation: grit.core.id.ConversationId, origin: grit.core.store.Origin): Unit =
     synchronized { origins = origins.updated(conversation, origin) }
+
+  // Each conversation's recorded calls, as `records` added them.
+  @caps.unsafe.untrackedCaptures
+  private var costs = Map.empty[grit.core.id.ConversationId, Cost]
+
+  /** A call of `conversation` costing `cost` recorded, as the usage ledger records one. */
+  def records(conversation: grit.core.id.ConversationId, cost: Cost): Unit =
+    synchronized {
+      costs = costs.updated(conversation, costs.getOrElse(conversation, Cost.Zero) + cost)
+    }
 
   def made(slot: CallSlot)(using Tx^): Either[StoreError, Boolean] = synchronized {
     Right(rows.exists(_.request.slot == slot))
@@ -230,6 +241,24 @@ final class InMemoryEdges extends ToolRequests, EdgeDirectory, Desks {
       .flatMap(r => origins.get(r.request.conversation))
   }
 
+  private[edge] def spent(reg: Registration, session: Int, q: ToolRequest): Option[Cost] =
+    synchronized {
+      // `of`'s calls, and those of every run spawned from it, at any depth.
+      def run(of: grit.core.id.ConversationId): Cost =
+        origins.foldLeft(costs.getOrElse(of, Cost.Zero)) {
+          case (sum, (child, grit.core.store.Origin.Spawned(parent, _, _)))
+              if parent.conversationId == of =>
+            sum + run(child)
+          case (sum, _) => sum
+        }
+      rows
+        .find(r =>
+          r.request.slot == q.slot && r.state == InMemoryEdges.Open &&
+            r.claimedBy.contains((reg.edge, session))
+        )
+        .map(r => run(r.request.conversation))
+    }
+
   private[edge] def answer(
       reg: Registration,
       session: Int,
@@ -301,6 +330,8 @@ object InMemoryEdges {
       Right(edges.claim(registration, session, request))
     def origin(request: ToolRequest): Either[DeskError, Option[grit.core.store.Origin]] =
       Right(edges.origin(registration, session, request))
+    def spent(request: ToolRequest): Either[DeskError, Option[Cost]] =
+      Right(edges.spent(registration, session, request))
     def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] =
       Right(edges.answer(registration, session, slot, outcome))
     def orphans(): Either[DeskError, Vector[ToolRequest]] = Right(

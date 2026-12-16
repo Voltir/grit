@@ -3,6 +3,7 @@ package grit.core.edge
 import scala.concurrent.duration.FiniteDuration
 
 import grit.core.id.{CallSlot, PrincipalId}
+import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.prompt.Fragment
 import grit.core.store.Origin
@@ -34,6 +35,12 @@ trait Desk extends caps.SharedCapability {
     * conversation. `None` when this session holds no claim of `request`.
     */
   def origin(request: ToolRequest): Either[DeskError, Option[Origin]]
+
+  /** What the run whose turn made `request` has spent so far, while this desk's session holds
+    * its claim: the calls recorded for its conversation and for every run spawned from it, at
+    * any depth. `None` when this session holds no claim of `request`.
+    */
+  def spent(request: ToolRequest): Either[DeskError, Option[Cost]]
 
   /** Answers the request at `slot`, which this session claimed, with `outcome`, and rings the
     * turn waiting on it ([[Desk.Doorbell]]); false, and nothing rung, when the turn stopped

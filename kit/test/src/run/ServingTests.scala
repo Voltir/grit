@@ -23,6 +23,7 @@ import grit.core.files.NoIntake
 import grit.core.host.{Admissions, MachineName, RemoteRepository}
 import grit.core.id.{CallSlot, EdgeName, PrincipalId}
 import grit.core.inbox.InMemoryInbox
+import grit.core.message.Cost
 import grit.core.place.Place
 import grit.core.prompt.Fragment
 import grit.core.review.InMemoryReviews
@@ -203,6 +204,8 @@ object ServingTests extends TestSuite {
             def claim(request: ToolRequest): Either[DeskError, Boolean] = desk.claim(request)
             def origin(request: ToolRequest): Either[DeskError, Option[Origin]] =
               desk.origin(request)
+            def spent(request: ToolRequest): Either[DeskError, Option[Cost]] =
+              desk.spent(request)
             def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] =
               desk.answer(slot, outcome)
             def orphans(): Either[DeskError, Vector[ToolRequest]] = desk.orphans()

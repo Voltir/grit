@@ -3,6 +3,7 @@ package grit.core.edge
 import scala.concurrent.duration.*
 
 import grit.core.id.{CallSlot, ConversationId, PrincipalId, TurnRef, TurnSeq}
+import grit.core.message.Cost
 import grit.core.place.{Directory, Namespace, Place}
 import grit.core.prompt.{Fragment, Layer}
 import grit.core.store.{Origin, StoreError, Tx}
@@ -48,6 +49,16 @@ abstract class EdgesContract extends TestSuite {
 
   /** A conversation of its own: the TUI session `name` in `directory` ([[Origin.Tui]]). */
   protected def session(directory: Directory, name: String): ConversationId
+
+  /** A conversation of its own: the run `name` spawned by `parent`'s first turn
+    * ([[Origin.Spawned]]).
+    */
+  protected def spawned(parent: ConversationId, name: String): ConversationId
+
+  /** A call of `conversation`'s first turn recorded as `entry`, costing `usd` dollars, or
+    * unpriced when `None`.
+    */
+  protected def recorded(conversation: ConversationId, entry: String, usd: Option[String]): Unit
 
   /** A live edge for [[PrincipalId.Local]] hosting `places`, with a desk of its own. */
   protected def desk(places: Set[Place]): Desk^
@@ -279,6 +290,34 @@ abstract class EdgesContract extends TestSuite {
       keys(one.open()) ==> Right(Vector())
     }
 
+    test(
+      "a desk reads what a claimed request's run spent, with every run spawned from it at any depth, and of no request it did not claim"
+    ) {
+      val at = place("spends")
+      val root = conversation("spends")
+      val child = spawned(root, "child")
+      val grandchild = spawned(child, "grandchild")
+      val other = conversation("spends-other")
+      val unpriced = spawned(other, "unpriced")
+      recorded(root, "spends-root", Some("0.001"))
+      recorded(child, "spends-child", Some("0.002"))
+      recorded(grandchild, "spends-grandchild", Some("0.004"))
+      recorded(other, "spends-other", Some("0.1"))
+      recorded(unpriced, "spends-unpriced", None)
+      val r = request("spends", 0, at, of = Some(root))
+      val o = request("spends", 1, at, of = Some(other))
+      val one = desk(Set(at))
+      val two = desk(Set(at))
+      dispatched(r, o)
+      val before = one.spent(r)
+      (one.claim(r), one.claim(o)) ==> (Right(true), Right(true))
+      (before, one.spent(r), one.spent(o), two.spent(r)) ==> (
+        Right(None),
+        Right(Some(Cost.Exact(BigDecimal("0.007")))),
+        Right(Some(Cost.AtLeast(BigDecimal("0.1")))),
+        Right(None)
+      )
+    }
     test("a desk reads the origin of a request its session claimed, and of no other") {
       val at = place("origins")
       val dir = Directory.of("/contract/origins").getOrElse(throw new java.lang.AssertionError())

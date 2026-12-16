@@ -26,6 +26,22 @@ final class SqlUsageLedger extends UsageLedger, Spending {
   def conversation(id: ConversationId)(using tx: Tx^): Either[StoreError, Spend] =
     spent("conversation_id = ?::uuid")(_.setString(1, ConversationId.value(id)))
 
+  /** The calls recorded for `id` and for every conversation spawned from it, at any depth: a run
+    * and the runs it delegated to.
+    */
+  def withSpawned(id: ConversationId)(using tx: Tx^): Either[StoreError, Spend] =
+    spent(
+      """conversation_id IN (
+        |  WITH RECURSIVE run(id) AS (
+        |    SELECT ?::uuid
+        |    UNION
+        |    SELECT c.id FROM grit.conversations c JOIN run
+        |      ON c.origin @> jsonb_build_object('kind', 'spawned', 'conversation', run.id::text)
+        |  )
+        |  SELECT id FROM run
+        |)""".stripMargin
+    )(_.setString(1, ConversationId.value(id)))
+
   /** The rows `where` picks, its parameters set by `bind`, summed: an unpriced row makes the
     * cost a lower bound.
     */

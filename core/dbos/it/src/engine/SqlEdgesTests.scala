@@ -5,11 +5,19 @@ import java.sql.DriverManager
 import scala.util.Using
 
 import grit.core.edge.{Desk, EdgeDirectory, EdgesContract, ToolRequests}
-import grit.core.id.{ConversationId, PrincipalId}
-import grit.core.place.{Directory, Place}
+import grit.core.id.{ConversationId, EntryId, PrincipalId, TurnRef, TurnSeq, WorkflowId}
+import grit.core.message.{Tokens, Usage}
+import grit.core.place.{Directory, Namespace, Place, WorkName}
 import grit.core.store.{Origin, Tx}
 import grit.core.visibility.{Clearance, Visibility}
-import grit.dbos.sql.{LiveDb, Opener, SqlEdgeDirectory, SqlToolRequests, TestPostgres}
+import grit.dbos.sql.{
+  LiveDb,
+  Opener,
+  SqlEdgeDirectory,
+  SqlToolRequests,
+  SqlUsageLedger,
+  TestPostgres
+}
 
 import dev.dbos.transact.DBOSClient
 import org.postgresql.ds.PGSimpleDataSource
@@ -58,6 +66,34 @@ object SqlEdgesTests extends EdgesContract {
 
   protected def session(directory: Directory, name: String): ConversationId =
     LiveDb.conversation(config, Origin.Tui(directory, name)).id
+
+  protected def spawned(parent: ConversationId, name: String): ConversationId =
+    LiveDb
+      .conversation(
+        config,
+        Origin.Spawned(
+          TurnRef(parent, TurnSeq.First),
+          WorkName.of(name).getOrElse(throw new java.lang.AssertionError(name)),
+          Place.under(Namespace.Task, Vector("spends"))
+        )
+      )
+      .id
+
+  protected def recorded(conversation: ConversationId, entry: String, usd: Option[String]): Unit =
+    LiveDb.transaction(config) {
+      new SqlUsageLedger()
+        .record(
+          EntryId(entry),
+          TurnRef(conversation, TurnSeq.First),
+          WorkflowId(entry),
+          "m",
+          None,
+          None,
+          Usage(Tokens(1), Tokens(1), Tokens.Zero, usd.map(BigDecimal(_))),
+          Tokens(1)
+        )
+        .fold(e => sys.error(e.toString), identity)
+    }
 
   protected def desk(places: Set[Place]): Desk^ =
     SqlDesk.open(

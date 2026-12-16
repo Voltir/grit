@@ -74,6 +74,8 @@ object ServerTests extends TestSuite {
     def open(): Either[DeskError, Vector[ToolRequest]] = desk.open()
     def claim(q: ToolRequest): Either[DeskError, Boolean] = desk.claim(q)
     def origin(q: ToolRequest): Either[DeskError, Option[Origin]] = Left(DeskError("gone"))
+    def spent(q: ToolRequest): Either[DeskError, Option[grit.core.message.Cost]] =
+      desk.spent(q)
     def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] =
       desk.answer(slot, outcome)
     def orphans(): Either[DeskError, Vector[ToolRequest]] = desk.orphans()
@@ -164,6 +166,8 @@ object ServerTests extends TestSuite {
         def open(): Either[DeskError, Vector[ToolRequest]] = Right(Vector(lost))
         def origin(request: ToolRequest): Either[DeskError, Option[grit.core.store.Origin]] =
           Right(None)
+        def spent(request: ToolRequest): Either[DeskError, Option[grit.core.message.Cost]] =
+          Right(None)
         def claim(q: ToolRequest): Either[DeskError, Boolean] = {
           claims.note(q.slot.key)
           Right(true)
@@ -188,6 +192,8 @@ object ServerTests extends TestSuite {
         def await(within: FiniteDuration): Boolean = false
         def open(): Either[DeskError, Vector[ToolRequest]] = Right(Vector(lost))
         def origin(request: ToolRequest): Either[DeskError, Option[grit.core.store.Origin]] =
+          Right(None)
+        def spent(request: ToolRequest): Either[DeskError, Option[grit.core.message.Cost]] =
           Right(None)
         def claim(q: ToolRequest): Either[DeskError, Boolean] = Right(true)
         def answer(slot: CallSlot, outcome: Outcome): Either[DeskError, Boolean] = Right(true)
