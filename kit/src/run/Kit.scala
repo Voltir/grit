@@ -605,8 +605,8 @@ object Kit {
       // Its repositories' edges after its own: a hosted repository's child is served by them.
       // A repository held on another machine is served there, by that machine's process.
       (engine match {
-        case _: Executor => hostedOn(hosted, deployment, secrets, admissions)
-        case _ => deployment.edges ++ hostedOn(hosted, deployment, secrets, admissions)
+        case _: Executor => repositoryEdges(hosted, deployment, secrets, admissions)
+        case _ => deployment.edges ++ repositoryEdges(hosted, deployment, secrets, admissions)
       }).toList,
       edge =>
         stores(
@@ -649,7 +649,7 @@ object Kit {
   }
 
   /** An edge serving each of `hosted`'s repositories from its clone ([[LocalEdge.served]]). */
-  private def hostedOn(
+  private def repositoryEdges(
       hosted: Vector[(Deployment.Hosted, HeldClone)],
       deployment: Deployment,
       secrets: Secrets,
