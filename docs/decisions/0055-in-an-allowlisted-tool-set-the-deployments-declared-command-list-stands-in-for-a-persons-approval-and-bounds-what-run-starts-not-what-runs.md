@@ -15,6 +15,10 @@ Turned down:
 - Predicates over a command's arguments: a predicate cannot be shown to the model or to a person,
   and filtering flags buys nothing while a listed build runs the checkout's code.
 - A shell command line checked against the list: a shell reads what follows the first word.
+- Rules whose output is believed untrusted, hidden from the coder that runs them: hiding a
+  command's output from the model that must act on it makes the command useless, a coder already
+  loses write, run and offer once it reads an outside value (`Integrity.Outside`), and what guards
+  a command that reads pages is the deployment's to declare. It was built and removed.
 
 Decision:
 
@@ -46,14 +50,6 @@ Decision:
   wrapper's rule names the program it runs (`wrapper make …`), since a rule of the wrapper
   alone admits `wrapper sh -c …`, and that program is not also listed bare, which would let
   `run` start it outside the wrapper.
-- **Output from outside.** A rule the list declares outside (`Allowlist.outside`) is one whose
-  commands print text from outside grit, such as a page a program fetched; what they print is
-  believed untrusted, so a run's gate hides it from a coder that holds write, run and offer
-  (ADR 0036). A spawned coder whose type declares such a rule may put a question to what is
-  hidden with `extract`, never read it; its type's own model answers, shown only that output and
-  the question, so a type that declares an outside rule is declared on a model no weaker than
-  Haiku 5.5. A `grit work` turn has no type and stays sealed, so a repair a person starts by hand
-  cannot extract.
 - **Why it is accepted:** it is the grant a Claude Code coder runs under, its allowed commands
   and no prompts, so a bench compares the two harnesses on like terms; and it holds only until an
   OS boundary contains what runs.

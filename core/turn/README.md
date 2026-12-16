@@ -76,9 +76,7 @@ tools, `hosted`, the deployment's `Offered` chose.
 Before them all, a turn whose gate could hide an item (`ToolSet.mayGate`) is offered `read_hidden`
 and `extract`, unless it is briefed for one task in a workspace (a run of `grit work`, or a spawned
 coding child: `Hiding.Sealed`, `TurnOffer.Recorded.hiding`): what such a turn's gate hides stays
-unread, and its stub and the gate's note say so. A spawned child whose type's allowlist declares an
-outside rule, as its offer recorded it, is offered `extract` alone (`Hiding.Extracting`): it may
-ask what is hidden a question, never read it.
+unread, and its stub and the gate's note say so.
 
 Every turn of a spawn-rooted conversation (root `Spawned`: its first entry is a spawn note,
 `SpawnNote`), whatever its origin and its own first entry, is offered from its type's tooling instead

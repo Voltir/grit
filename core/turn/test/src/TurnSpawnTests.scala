@@ -150,7 +150,23 @@ object TurnSpawnTests extends TestSuite {
     Set.empty
   )
 
-  private val gatedCoders: Spawnable = TurnFixtures.gatedCoders(SubagentFixtures.coding)
+  /** The coding type of [[coders]], its coding tool `fetch` requiring a member, as every coding
+    * tool's calls are stamped at least at one: so a gate could hide what such a child is shown.
+    */
+  private val gatedCoders: Spawnable = Spawnable.of(
+    Subagents
+      .of(
+        Vector(
+          SubagentFixtures.ok(
+            SubagentFixtures
+              .subagent(SubagentFixtures.coder, SubagentFixtures.coding, Integrity.WritesOut)
+          )
+        )
+      )
+      .fold(why => throw new java.lang.AssertionError(why), identity),
+    (_, _) => Vector(hostedFetch.requiring(Integrity.Member)),
+    Set.empty
+  )
 
   private final class PricedClassifier extends grit.core.classify.Classifier {
     protected def answer(
@@ -214,25 +230,6 @@ object TurnSpawnTests extends TestSuite {
 
   private def offered(provider: Scripted): Set[String] =
     provider.requests.headOption.toVector.flatMap(_.tools.map(_.name)).toSet
-
-  /** What the first request of a coding child of `subagents`, at its repository, offers. */
-  private def offeredChild(subagents: Spawnable): Set[String] = {
-    val entries = new InMemoryEntryStore
-    val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
-    val durable = new InMemoryDurable
-    val provider = model()
-    durable.run(turn.workflowId)(
-      spawnedBody(
-        entries,
-        provider,
-        edgeAt(durable, repository),
-        new Files(Map.empty),
-        subagents,
-        spawnedFrom(repository)
-      )
-    )
-    offered(provider)
-  }
 
   val tests = Tests {
     test(
@@ -391,63 +388,26 @@ object TurnSpawnTests extends TestSuite {
     }
 
     test(
-      "a coding child whose type declares no outside rule is offered task_status and none of topic, read_hidden and extract: its one message is never asked about, and nothing hidden from it can be read"
-    ) {
-      offeredChild(gatedCoders).intersect(
-        Set("topic", "task_status", "read_hidden", "extract", "fetch")
-      ) ==>
-        Set("task_status", "fetch")
-    }
-
-    test(
-      "a coding child whose type declares an outside rule is offered task_status and extract and none of topic and read_hidden: what is hidden from it can be asked a question, never read"
-    ) {
-      offeredChild(TurnFixtures.gatedCoders(SubagentFixtures.codingOutside)).intersect(
-        Set("topic", "task_status", "read_hidden", "extract", "fetch")
-      ) ==>
-        Set("task_status", "extract", "fetch")
-    }
-
-    test(
-      "a coding child whose type declares an outside rule has its extract call answered and its read_hidden call bound to no tool"
+      "a coding child is offered task_status and none of topic, read_hidden and extract: its one message is never asked about, and nothing hidden from it can be read"
     ) {
       val entries = new InMemoryEntryStore
       val turn = spawn(entries, SubagentFixtures.coder, "Fix the typo.")
       val durable = new InMemoryDurable
-      val asking: Message.Assistant = Message.Assistant(
-        Vector(
-          AssistantBlock.ToolCall(ToolCallId("t1"), "read_hidden", ujson.Obj("name" -> "h1")),
-          AssistantBlock.ToolCall(
-            ToolCallId("t2"),
-            "extract",
-            ujson.Obj("name" -> "h1", "question" -> "Is it late?", "shape" -> "yes_no")
-          )
-        ),
-        StopReason.ToolUse,
-        Usage(Tokens(10), Tokens(2), Tokens.Zero, Some(BigDecimal("0.001"))),
-        "m"
-      )
-      val provider =
-        new Scripted((_, n) => Right(if (n == 0) asking else calling("done")))
+      val provider = model()
       durable.run(turn.workflowId)(
         spawnedBody(
           entries,
           provider,
           edgeAt(durable, repository),
           new Files(Map.empty),
-          TurnFixtures.gatedCoders(SubagentFixtures.codingOutside),
+          gatedCoders,
           spawnedFrom(repository)
         )
       )
-      def resultOf(id: String): Option[String] =
-        provider.requests
-          .lift(1)
-          .flatMap(_.messages.collectFirst {
-            case Message.ToolResult(call, content, _) if ToolCallId.value(call) == id =>
-              grit.core.context.Unfenced(content)
-          })
-      (resultOf("t1").exists(_.contains("Nothing in the request")), resultOf("t2")) ==>
-        (false, Some("Nothing in the request you answered is hidden as h1."))
+      offered(provider).intersect(
+        Set("topic", "task_status", "read_hidden", "extract", "fetch")
+      ) ==>
+        Set("task_status", "fetch")
     }
 
     test("a child's task_status is worded for a handoff going back to its parent, on every call") {

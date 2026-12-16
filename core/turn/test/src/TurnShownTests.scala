@@ -374,7 +374,7 @@ object TurnShownTests extends TestSuite {
     }
 
     test(
-      "the offer is the tool set's: read_hidden and extract whenever a tool requires above the least and what is hidden is readable, extract alone when it is extracting, whatever the gates decide; a withheld tool stays offered"
+      "the offer is the tool set's: read_hidden and extract whenever a tool requires above the least and what is hidden is readable, whatever the gates decide; a withheld tool stays offered"
     ) {
       // post requires member, so a gate may withhold it; peek and poke require nothing.
       val gating = TurnFixtures.gatedTools(TurnFixtures.NoCheckout)
@@ -384,12 +384,10 @@ object TurnShownTests extends TestSuite {
       Vector(
         offer(gating.set, gating.schemas(false), Hiding.Readable),
         offer(gating.set, gating.schemas(false), Hiding.Sealed),
-        offer(gating.set, gating.schemas(false), Hiding.Extracting),
         offer(plain.set, plain.schemas(false), Hiding.Readable)
       ) ==> Vector(
         Vector("read_hidden", "extract", "peek", "post"),
         Vector("peek", "post"),
-        Vector("extract", "peek", "post"),
         Vector("peek", "poke")
       )
     }
