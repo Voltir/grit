@@ -2,8 +2,6 @@ package grit.core.host
 
 import scala.concurrent.duration.*
 
-import grit.core.visibility.Integrity
-
 import utest.*
 
 /** [[Allowlist]]'s rules and bounds, and [[Allowlisted]] over a fake [[Runs]]: what it lets
@@ -92,31 +90,6 @@ object AllowlistTests extends TestSuite {
         Right(Shell.Longest + 1.second),
         Right(Runs.Longest)
       )
-    }
-
-    test("of reads as outside only rules it lists, naming one it does not") {
-      (
-        Allowlist
-          .of(Vector(gitStatus, gitDiff), 1.minute, outside = Vector(gitDiff))
-          .map(_.outside),
-        Allowlist.of(Vector(gitStatus), 1.minute, outside = Vector(gitStatus, gitDiff))
-      ) ==> (
-        Right(Vector(gitDiff)),
-        Left(s"an allowlist reads as outside only rules it lists, not ${gitDiff.written}")
-      )
-    }
-
-    test(
-      "a command an outside rule permits is believed untrusted; one only another permits, or none, member"
-    ) {
-      val list = Allowlist
-        .of(Vector(gitStatus, gitDiff), 1.minute, outside = Vector(gitDiff))
-        .fold(e => throw new java.lang.AssertionError(e), identity)
-      (
-        list.believed(argv("git", "diff", "HEAD")),
-        list.believed(argv("git", "status")),
-        list.believed(argv("rm", "-rf", "x"))
-      ) ==> (Integrity.Untrusted, Integrity.Member, Integrity.Member)
     }
 
     test("of clears only rules it lists, naming one it does not") {

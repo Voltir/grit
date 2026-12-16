@@ -2,8 +2,6 @@ package grit.core.host
 
 import scala.concurrent.duration.FiniteDuration
 
-import grit.core.visibility.Integrity
-
 /** The commands a coding tool's `run` may start, and for how long: a value a deployment declares
   * (ADR 0021). It names what `run` starts, not what a started program does: a listed build runs
   * the checkout's code, with the network, and a file `write` changes may be what a listed command
@@ -12,18 +10,11 @@ import grit.core.visibility.Integrity
 final case class Allowlist private (
     rules: Vector[Allowlist.Rule],
     longest: FiniteDuration,
-    cleared: Vector[Allowlist.Rule],
-    outside: Vector[Allowlist.Rule]
+    cleared: Vector[Allowlist.Rule]
 ) extends caps.Pure {
 
   /** Whether a rule lets `argv` run. */
   def permits(argv: Argv): Boolean = rules.exists(_.permits(argv))
-
-  /** What `argv`'s output is believed at: untrusted when an outside rule permits it, else
-    * member, as for an `argv` no rule permits, which never runs.
-    */
-  def believed(argv: Argv): Integrity =
-    if (outside.exists(_.permits(argv))) Integrity.Untrusted else Integrity.Member
 
   /** What must follow `argv` for a rule to let it run, when `argv` is a following rule's
     * command with nothing after it; `None` otherwise.
@@ -77,43 +68,31 @@ object Allowlist {
     }
   }
 
-  /** `rules`, each command they permit run for at most `longest`, `cleared` and `outside` among
-    * them, or why not, refused at the deployment's start: no rules, `longest` under a second or
-    * over [[Runs.Longest]], or a cleared or outside rule that is not one of `rules`. A cleared
-    * rule's commands are started without asking the machine guard's classifier when every
-    * argument leads inside the checkout: a build's, whose effects its words do not show (ADR
-    * 0069). An outside rule's commands print text from outside grit, such as a page a program
-    * fetched ([[believed]]). A program run through a wrapper (`wrapper program …`) is not also
-    * listed bare, and a wrapper's rule names the program it runs, since one of the wrapper alone
-    * admits any (`wrapper sh -c …`).
+  /** `rules`, each command they permit run for at most `longest`, `cleared` among them, or why
+    * not, refused at the deployment's start: no rules, `longest` under a second or over
+    * [[Runs.Longest]], or a cleared rule that is not one of `rules`. A cleared rule's commands
+    * are started without asking the machine guard's classifier when every argument leads inside
+    * the checkout: a build's, whose effects its words do not show (ADR 0069). A program run
+    * through a wrapper (`wrapper program …`) is not also listed bare, and a wrapper's rule names
+    * the program it runs, since one of the wrapper alone admits any (`wrapper sh -c …`).
     */
   def of(
       rules: Vector[Rule],
       longest: FiniteDuration,
-      cleared: Vector[Rule] = Vector.empty,
-      outside: Vector[Rule] = Vector.empty
-  ): Either[String, Allowlist] = {
-    // Why `chosen`, the rules an allowlist `does`, is refused: some of them are not `rules`.
-    def listed(chosen: Vector[Rule], does: String): Either[String, Unit] =
-      chosen.filterNot(rules.contains) match {
-        case Vector() => Right(())
-        case missing =>
-          Left(
-            s"an allowlist $does only rules it lists, not ${missing.map(_.written).mkString(", ")}"
-          )
-      }
-    for {
-      _ <- Either.cond(rules.nonEmpty, (), "an allowlist names no command")
-      _ <- listed(cleared, "clears")
-      _ <- listed(outside, "reads as outside")
-      _ <- Either.cond(
-        longest >= FiniteDuration(1, java.util.concurrent.TimeUnit.SECONDS) &&
-          longest <= Runs.Longest,
-        (),
+      cleared: Vector[Rule] = Vector.empty
+  ): Either[String, Allowlist] =
+    if (rules.isEmpty) Left("an allowlist names no command")
+    else if (!cleared.forall(rules.contains))
+      Left(
+        s"an allowlist clears only rules it lists, not ${cleared.filterNot(rules.contains).map(_.written).mkString(", ")}"
+      )
+    else if (
+      longest < FiniteDuration(1, java.util.concurrent.TimeUnit.SECONDS) || longest > Runs.Longest
+    )
+      Left(
         s"an allowlist's longest run must be at least a second and at most ${Runs.Longest}, not $longest"
       )
-    } yield new Allowlist(rules, longest, cleared, outside)
-  }
+    else Right(new Allowlist(rules, longest, cleared))
 }
 
 /** Running at the checkout's root only what one [[Allowlist]] permits: the narrowed view of

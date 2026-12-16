@@ -345,44 +345,7 @@ object AllowlistedCodingTests extends TestSuite {
     }
 
     test(
-      "a run is believed untrusted when any command it starts, its then chain's included, falls under an outside rule, else member"
-    ) {
-      val mill = Allowlist.Rule.Leading(argv("./mill"))
-      val list = Allowlist
-        .of(
-          Vector(Allowlist.Rule.Exactly(argv("git", "status")), mill),
-          2.minutes,
-          outside = Vector(mill)
-        )
-        .fold(e => throw new java.lang.AssertionError(e), identity)
-      val box = Toolbox
-        .of(Coding.allowlistedHosted(list)*)
-        .fold(d => throw new java.lang.AssertionError(d.toString), identity)
-      val status = ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"))
-      val build = ujson.Obj("program" -> "./mill", "args" -> ujson.Arr("compile"))
-      def believed(args: ujson.Obj): Option[Believed] =
-        box.bind(TestTainted.authority(call("run", args)), Repairs.All).toOption.collect {
-          case h: Bound.Hosted => h.output
-        }
-      (
-        believed(status),
-        believed(build),
-        believed(
-          ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"), "then" -> ujson.Arr(build))
-        ),
-        believed(
-          ujson.Obj("program" -> "git", "args" -> ujson.Arr("status"), "then" -> ujson.Arr(status))
-        )
-      ) ==> (
-        Some(Believed.At(Integrity.Member)),
-        Some(Believed.At(Integrity.Untrusted)),
-        Some(Believed.At(Integrity.Untrusted)),
-        Some(Believed.At(Integrity.Member))
-      )
-    }
-
-    test(
-      "none asks first; write, edit, run and stop require member; each declares its results believed at member, a run under an outside rule excepted"
+      "none asks first; write, edit, run and stop require member; every result is believed at member"
     ) {
       val list = allowlist(2.minutes)
       tools(new CodingTests.Scripted(), Allowlisted.over(new Noting(scripts), list)).set.tools

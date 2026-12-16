@@ -68,31 +68,10 @@ object ToolCaptureTests extends TestSuite {
       |  new Hosted(spec, Gate.Free, p => p, Believed.Default).logging((p, _, _) => Some(grit.core.session.Event.Unrecorded.read("path", p)))
       |""".stripMargin
 
-  /** A hosted tool whose per-call belief, meant to be pure, edits. */
-  private val believingEdits =
-    """def believes(e: Edits^): Hosted[String] =
-      |  new Hosted(spec, Gate.Free, p => p, Believed.Default).believing(p => { val _ = RelPath.of(p).map(e.write(_, "x")); Believed.Default })
-      |""".stripMargin
-
-  /** A hosted tool believed as its argument says, purely. */
-  private val believingPure =
-    """def believes: Hosted[String] =
-      |  new Hosted(spec, Gate.Free, p => p, Believed.Default).believing(p => if (p.isEmpty) Believed.Own else Believed.Default)
-      |""".stripMargin
-
   private lazy val compiled =
     Probes.batch(
       prelude,
-      List(
-        readOnlyAndAll,
-        smuggled,
-        sneaky,
-        toldEdits,
-        loggingEdits,
-        loggingPure,
-        believingEdits,
-        believingPure
-      )
+      List(readOnlyAndAll, smuggled, sneaky, toldEdits, loggingEdits, loggingPure)
     )
 
   val tests = Tests {
@@ -130,20 +109,9 @@ object ToolCaptureTests extends TestSuite {
       assert(rejected(errors(loggingEdits)))
     }
 
-    test("a hosted tool believed purely per call compiles") {
-      assert(errors(believingPure).isEmpty)
-    }
-
-    test("a hosted tool whose per-call belief edits is rejected") {
-      assert(rejected(errors(believingEdits)))
-    }
-
     test("capture checking is what rejects the smuggled tools") {
       val flags = options.filterNot(_.startsWith("-language:experimental."))
-      val errs = Probes.errors(
-        erased(prelude + smuggled + toldEdits + loggingEdits + believingEdits),
-        flags
-      )
+      val errs = Probes.errors(erased(prelude + smuggled + toldEdits + loggingEdits), flags)
       assert(errs.isEmpty)
     }
   }
