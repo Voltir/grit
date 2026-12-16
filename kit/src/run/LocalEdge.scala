@@ -20,7 +20,7 @@ import grit.host.checkout.{LocalInstructions, LocalProcesses, LocalShell, Redact
 import grit.host.git.{Branches, OwnedClones, WorkingCopies}
 import grit.kit.deployment.{Deployment, Offered, RepositoryWork}
 import grit.kit.environment.Secrets
-import grit.kit.environment.{CloneSource, HeldClone}
+import grit.kit.environment.{CloneSource, HeldClone, MachineClones}
 import grit.tools.SourceTools
 
 /** The edge a process serves for its own checkout (ADR 0017), and the edges a served deployment
@@ -122,25 +122,26 @@ object LocalEdge {
     finally tools.close()
   }
 
-  /** `clone`, ready for runs: an `Owned` one cloned when absent ([[OwnedClones.ready]]), git
-    * run in the process's own environment, what it shows cleared by `redaction`. Why not: an
-    * `Existing` clone that is no directory, or an `Owned` one [[OwnedClones.ready]] refuses.
+  /** `repository`'s clone among `clones`, ready for runs: an `Owned` one cloned when absent
+    * ([[OwnedClones.ready]]), git run in the process's own environment, what it shows cleared by
+    * `redaction`. Why not: `uncloned` when `clones` hold none; `unready`, saying why, when an
+    * `Existing` clone is no directory or [[OwnedClones.ready]] refuses an `Owned` one.
     */
-  private[kit] def ready(clone: HeldClone, redaction: Redaction): Either[String, HeldClone] =
-    clone.source match {
-      case CloneSource.Existing(at) =>
-        Either.cond(Files.isDirectory(at), clone, s"its clone at $at is no directory")
-      case CloneSource.Owned(origin, under, key) =>
-        OwnedClones
-          .ready(
-            OwnedClones.processes(under, sys.env, redaction, key),
-            clone.repository,
-            origin,
-            under
-          )
-          .map(_ => clone)
-          .left
-          .map(_.message)
+  private[kit] def ready[E](clones: MachineClones, repository: Repository, redaction: Redaction)(
+      uncloned: => E,
+      unready: String => E
+  ): Either[E, HeldClone] =
+    clones.of(repository).toRight(uncloned).flatMap { clone =>
+      (clone.source match {
+        case CloneSource.Existing(at) =>
+          Either.cond(Files.isDirectory(at), clone, s"its clone at $at is no directory")
+        case CloneSource.Owned(origin, under, key) =>
+          OwnedClones
+            .ready(OwnedClones.processes(under, sys.env, redaction, key), repository, origin, under)
+            .map(_ => clone)
+            .left
+            .map(_.message)
+      }).left.map(unready)
     }
 
   /** Git's processes in `clone`, run in the process's own environment: an `Existing` clone's

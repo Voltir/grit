@@ -551,47 +551,44 @@ object Work {
                 s"in a clone on the engine's machine, ${MachineName.value(machines.engine)}"
             )
           case Some(work) =>
-            under.secrets.clones.of(repository) match {
-              case None =>
-                Left(
-                  s"$asked: this machine holds no clone of ${repository.name}: declare one in " +
-                    s"${MachineClones.RepositoriesVar} or ${MachineClones.OwnedVar}"
-                )
-              case Some(held) =>
-                val readied = LocalEdge.ready(held, under.redaction)
-                readied.left.map(why => s"$asked: $why").flatMap { clone =>
-                  def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
-                    val copies: WorkingCopies^ =
-                      LocalEdge.copies(clone, work, under.redaction, clock, branches, print)
-                    use(
-                      Where.Copy(copies, run.getOrElse(WorkName.named(text)), pushing),
-                      Some(copies),
-                      pushing,
-                      Placed(
-                        work.compile,
-                        work.sources,
-                        r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
-                      )
+            LocalEdge
+              .ready(under.secrets.clones, repository, under.redaction)(
+                s"$asked: this machine holds no clone of ${repository.name}: declare one in " +
+                  s"${MachineClones.RepositoriesVar} or ${MachineClones.OwnedVar}",
+                why => s"$asked: $why"
+              )
+              .flatMap { clone =>
+                def pushedBy(pushing: Option[Pushing^], branches: Option[Branches^]): A = {
+                  val copies: WorkingCopies^ =
+                    LocalEdge.copies(clone, work, under.redaction, clock, branches, print)
+                  use(
+                    Where.Copy(copies, run.getOrElse(WorkName.named(text)), pushing),
+                    Some(copies),
+                    pushing,
+                    Placed(
+                      work.compile,
+                      work.sources,
+                      r => under.admit(r).flatMap(_ => startedHere(under.program)(r))
                     )
-                  }
-                  work.pullRequests.forWorkCommand match {
-                    case None => Right(pushedBy(None, None))
-                    case Some(remote) =>
-                      Pushing.declared(
-                        clone,
-                        work,
-                        remote,
-                        under.env,
-                        under.redaction,
-                        clock
-                      ) match {
-                        case Left(why) => Left(s"$asked: ${remote.named}: $why")
-                        case Right(pushing) =>
-                          Right(pushedBy(Some(pushing), Some(pushing.branches)))
-                      }
-                  }
+                  )
                 }
-            }
+                work.pullRequests.forWorkCommand match {
+                  case None => Right(pushedBy(None, None))
+                  case Some(remote) =>
+                    Pushing.declared(
+                      clone,
+                      work,
+                      remote,
+                      under.env,
+                      under.redaction,
+                      clock
+                    ) match {
+                      case Left(why) => Left(s"$asked: ${remote.named}: $why")
+                      case Right(pushing) =>
+                        Right(pushedBy(Some(pushing), Some(pushing.branches)))
+                    }
+                }
+              }
         }
     }
 

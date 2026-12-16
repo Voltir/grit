@@ -55,7 +55,7 @@ import grit.host.machine.LocalMachine
 import grit.job.clock.ClockEdge
 import grit.kit.deployment.Deployment
 import grit.kit.environment.{HeldClone, MachineClones, Secrets, SecretsRefusal}
-import grit.std.either.Traversal.sequence
+import grit.std.either.Traversal.{sequence, traverse}
 import grit.turn.TurnCache
 
 /** Why [[Kit.serve]], [[Kit.serveMachine]], [[Kit.catchUp]], [[Kit.runOnce]], [[Kit.console]], [[Kit.cacheReport]], [[Kit.runReport]] or
@@ -668,23 +668,15 @@ object Kit {
       machine: MachineName,
       redaction: Redaction
   ): Either[KitFailure, Vector[(Deployment.Hosted, HeldClone)]] =
-    deployment
-      .hostedOn(machine)
-      .foldLeft[Either[KitFailure, Vector[(Deployment.Hosted, HeldClone)]]](Right(Vector.empty)) {
-        (kept, h) =>
-          kept.flatMap { made =>
-            val repository = h.work.repository
-            clones.of(repository) match {
-              case None => Left(KitFailure.Uncloned(repository, machine))
-              case Some(clone) =>
-                LocalEdge
-                  .ready(clone, redaction)
-                  .map(c => made :+ (h, c))
-                  .left
-                  .map(KitFailure.CloneUnready(repository, _))
-            }
-          }
-      }
+    traverse(deployment.hostedOn(machine)) { h =>
+      val repository = h.work.repository
+      LocalEdge
+        .ready(clones, repository, redaction)(
+          KitFailure.Uncloned(repository, machine),
+          KitFailure.CloneUnready(repository, _)
+        )
+        .map((h, _))
+    }
 
   /** Opens `deployment`'s engine with no sweep of its own and `catchUp` over it; shows `say`
     * what it would hear from each source, estimated, with the label its conversations are
