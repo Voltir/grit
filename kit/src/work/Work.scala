@@ -8,7 +8,7 @@ import scala.annotation.tailrec
 import scala.concurrent.duration.FiniteDuration
 
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Console, Desks, Reply, TurnStatus}
+import grit.core.edge.{Console, Reply, TurnStatus}
 import grit.core.host.Branch.Stands.{Pushed, Requested, Unpushed}
 import grit.core.host.RemoteRepository.PullRequest.{Closed, Merged, Open}
 import grit.core.host.{Admissions, Argv, Branch, Clipped, HostError, MachineName, Processes, Runs}
@@ -459,46 +459,37 @@ object Work {
       )
       text <- text(under.program, asked.file).left.map(Stopped.Refused(_))
       ran <- placed(asked.in, text, under, here, clock, print) { (where, copies, pushing, at) =>
-        Launch
-          .admitting(under.secrets) { admissions =>
-            Right(
-              LocalEdge
-                .serving(
-                  here.directory,
-                  here.offered,
-                  under.redaction,
-                  clock,
-                  fresh,
-                  copies,
-                  pushing,
-                  Launch.guarding(under.deployment, under.secrets),
-                  under.deployment.visibility.clearances,
-                  at.sources,
-                  at.compile,
-                  admissions,
-                  org.slf4j.LoggerFactory.getLogger("grit.edge")
-                ) { coding =>
-                  served(
-                    asked,
-                    text,
-                    cap,
-                    under,
-                    where,
-                    at.admit,
-                    joined(coding, beside),
-                    admissions,
-                    clock,
-                    fresh,
-                    print
-                  )
-                }
-                .left
-                .map(Stopped.Refused(_))
-                .flatten
+        LocalEdge
+          .serving(
+            here.directory,
+            here.offered,
+            under.redaction,
+            clock,
+            fresh,
+            copies,
+            pushing,
+            Launch.guarding(under.deployment, under.secrets),
+            under.deployment.visibility.clearances,
+            at.sources,
+            at.compile,
+            under.secrets
+          ) { (coding, admissions) =>
+            served(
+              asked,
+              text,
+              cap,
+              under,
+              where,
+              at.admit,
+              Console.Edge.joined(coding, beside),
+              admissions,
+              clock,
+              fresh,
+              print
             )
           }
           .left
-          .map(failure => Stopped.Refused(failure.message))
+          .map(Stopped.Refused(_))
           .flatten
       }.left.map(Stopped.Refused(_)).flatten
     } yield ran
@@ -605,17 +596,6 @@ object Work {
             "database's engine, which may not believe the repository's files as this one does: " +
             "stop it, or run without --in"
         )
-    }
-
-  /** `coding` served, and `beside` after it when given. */
-  private def joined(coding: Console.Edge^, beside: Option[Console.Edge^]): Console.Edge^ =
-    beside match {
-      case None => coding
-      case Some(other) =>
-        (desks: Desks^) => {
-          coding.serve(desks)
-          other.serve(desks)
-        }
     }
 
   /** `asked` run as `under` supplies it, through the console of the deployment's engine

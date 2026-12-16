@@ -124,6 +124,20 @@ object Console {
     def serve(desks: Desks^): Unit
   }
 
+  object Edge {
+
+    /** `first` served, then `after` when given. */
+    def joined(first: Edge^, after: Option[Edge^]): Edge^ =
+      after match {
+        case None => first
+        case Some(other) =>
+          (desks: Desks^) => {
+            first.serve(desks)
+            other.serve(desks)
+          }
+      }
+  }
+
   /** Who runs a database's engine, as an [[Opener]] found it. */
   enum Runner {
 

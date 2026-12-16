@@ -79,10 +79,12 @@ object LocalEdge {
     * cleared by `redaction`, each allowlisted `run` judged by a machine guard asking `guarding`
     * under `clearances`, and a shell read of `sources`' files answering after the line naming what reads them,
     * each commit compiled first with `compile` when given, each allowlisted command waiting to be
-    * admitted in `admissions` ([[LocalTools]]),
+    * admitted in this machine's admissions ([[Launch.admitting]] of `secrets`), given to `use`
+    * ([[LocalTools]]),
     * and the instruction files around the directory as this machine reads them; the tools closed
     * once `use` returns or
-    * throws, which ends any command they left running. Why not, before `use` runs: a tool
+    * throws, which ends any command they left running, then the admissions. Why not, before `use`
+    * runs: the admissions cannot be opened, as [[KitFailure.Capacities]] says, or a tool
     * `offered` names cannot be offered with the others.
     */
   def serving[A](
@@ -97,30 +99,34 @@ object LocalEdge {
       clearances: Clearances,
       sources: Option[SourceTools],
       compile: Option[Argv],
-      admissions: Admissions^,
-      log: org.slf4j.Logger
-  )(use: Console.Edge^ => A): Either[String, A] = {
-    val tools =
-      new LocalTools(
-        offered,
-        redaction,
-        clock,
-        fresh,
-        copies,
-        guarding,
-        clearances,
-        sources,
-        compile,
-        admissions,
-        pushing
-      )
-    try
-      over(directory, tools, new LocalInstructions(), log) match {
-        case Left(refused) => Left(refused.refusing("the coding tools"))
-        case Right(coding) => Right(use(coding))
+      secrets: Secrets
+  )(use: (Console.Edge^, Admissions^) => A): Either[String, A] =
+    Launch
+      .admitting(secrets) { admissions =>
+        val tools = new LocalTools(
+          offered,
+          redaction,
+          clock,
+          fresh,
+          copies,
+          guarding,
+          clearances,
+          sources,
+          compile,
+          admissions,
+          pushing
+        )
+        val log = org.slf4j.LoggerFactory.getLogger("grit.edge")
+        try
+          Right(over(directory, tools, new LocalInstructions(), log) match {
+            case Left(refused) => Left(refused.refusing("the coding tools"))
+            case Right(coding) => Right(use(coding, admissions))
+          })
+        finally tools.close()
       }
-    finally tools.close()
-  }
+      .left
+      .map(_.message)
+      .flatten
 
   /** `repository`'s clone among `clones`, ready for runs: an `Owned` one cloned when absent
     * ([[OwnedClones.ready]]), git run in the process's own environment, what it shows cleared by

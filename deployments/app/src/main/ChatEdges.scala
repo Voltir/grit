@@ -2,7 +2,7 @@ package grit.app.main
 
 import grit.core.classify.ClearedClassifier
 import grit.core.clock.{Clock, Fresh}
-import grit.core.edge.{Console, Desks}
+import grit.core.edge.Console
 import grit.core.host.Argv
 import grit.core.place.{Directory, Namespace, Place, Reaches, Service}
 import grit.host.checkout.{LocalProcesses, Redaction}
@@ -41,41 +41,25 @@ private[main] object ChatEdges {
       compile: Option[Argv],
       secrets: Secrets
   )(use: Console.Edge^ => A): Either[String, A] =
-    Launch
-      .admitting(secrets) { admissions =>
-        Right(
-          LocalEdge
-            .serving(
-              directory,
-              offered,
-              redaction,
-              clock,
-              fresh,
-              None,
-              None,
-              guarding,
-              clearances,
-              sources(scout),
-              compile,
-              admissions,
-              org.slf4j.LoggerFactory.getLogger("grit.edge")
-            ) { coding =>
-              scouting(root, scout, redaction, clock) { scouted =>
-                scouted match {
-                  case None => use(coding)
-                  case Some(local) =>
-                    use((desks: Desks^) => {
-                      coding.serve(desks)
-                      local.serve(desks)
-                    })
-                }
-              }
-            }
-            .flatten
+    LocalEdge
+      .serving(
+        directory,
+        offered,
+        redaction,
+        clock,
+        fresh,
+        None,
+        None,
+        guarding,
+        clearances,
+        sources(scout),
+        compile,
+        secrets
+      ) { (coding, _) =>
+        scouting(root, scout, redaction, clock)(scouted =>
+          use(Console.Edge.joined(coding, scouted))
         )
       }
-      .left
-      .map(_.message)
       .flatten
 
   /** What a shell read of sources names where `scout` is served: scout's tools, only when it
