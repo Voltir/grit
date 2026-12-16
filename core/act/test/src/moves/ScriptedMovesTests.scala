@@ -113,7 +113,8 @@ object ScriptedMovesTests extends MovesContract {
           .forGrit(Some(principal))
           .flatMap(_ =>
             SpawnInbox
-              .started(inbox, Coders, Set(Scratch), Account.Grit, believed, asked, FromPublic)
+              .runOf(Coders, Set(Scratch), believed, asked)
+              .flatMap(SpawnInbox.started(inbox, _, Account.Grit, FromPublic))
           )
           .fold(identity, s => standing(inbox, s.turn, s.as.spendCap))
     }

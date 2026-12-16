@@ -1768,15 +1768,14 @@ abstract class InboxContract extends TestSuite {
           )
         )
         def start(brief: String) =
-          SpawnInbox.started(
-            store.spawns,
-            types,
-            Set(SubagentFixtures.scratch),
-            ana,
-            Integrity.WritesOut,
-            WorkBrief(SubagentFixtures.coder, name, brief, None),
-            InboxContract.FromPublic
-          )
+          SpawnInbox
+            .runOf(
+              types,
+              Set(SubagentFixtures.scratch),
+              Integrity.WritesOut,
+              WorkBrief(SubagentFixtures.coder, name, brief, None)
+            )
+            .flatMap(SpawnInbox.started(store.spawns, _, ana, InboxContract.FromPublic))
         val first = start("Fix the typo.")
         val run = Origin.Work(SubagentFixtures.scratch, name)
         (

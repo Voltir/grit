@@ -34,7 +34,7 @@ object SpawnInboxTests extends TestSuite {
       check: Option[Argv] = None
   ) = SpawnInbox
     .runOf(types, hosted, believed, WorkBrief(agent, fixA, "Fix the typo.", check))
-    .map(_._1)
+    .map(_.run)
 
   val tests = Tests {
     test("a type not declared, or one that is not a coding type, is Unspawned, saying which") {

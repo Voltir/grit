@@ -381,7 +381,8 @@ object Spawning {
     Begun(
       digest,
       SpawnInbox
-        .started(env.spawns, env.subagents, env.hosts, Account.Grit, believed, asked, from)
+        .runOf(env.subagents, env.hosts, believed, asked)
+        .flatMap(SpawnInbox.started(env.spawns, _, Account.Grit, from))
         .fold(Began.Unstarted(_), s => Began.Started(s.turn, s.as.spendCap))
     )
 

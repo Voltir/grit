@@ -168,42 +168,45 @@ object SpawnInbox {
     */
   final case class Started(run: Origin.Work, turn: TurnRef, as: Subagent) extends caps.Pure
 
-  /** `asked` begun through `by`, believed at `believed`, started from what is classified `from`,
-    * and its first turn started; or the run already recorded under its name in its type's
-    * repository through `by`, whatever brief began it, nothing started anew. Refused, nothing
-    * recorded: `Unspawned` for a type `subagents` does not declare, one that is no coding type,
-    * or a name begun otherwise (in the same words whoever holds it); `Refused` as
-    * [[Delegation.unparented]] refuses, `hosted` the repositories a coding run is served in, and
-    * `Refused(Above)` when the repository's label does not dominate `from`; `OverDailyCap`.
+  /** A run of work [[runOf]] admits, which [[started]] begins. */
+  final case class Startable private[inbox] (
+      asked: WorkBrief,
+      believed: Integrity,
+      run: Origin.Work,
+      as: Subagent
+  ) extends caps.Pure
+
+  /** `run` begun through `by`, started from what is classified `from`, and its first turn
+    * started; or the run already recorded under its name through `by`, whatever brief began it,
+    * nothing started anew. Refused, nothing recorded: `Unspawned` for a name begun otherwise (in
+    * the same words whoever holds it), `Refused(Above)` when its repository's label does not
+    * dominate `from`, `OverDailyCap`.
     */
   def started(
       spawns: SpawnInbox^,
-      subagents: Subagents,
-      hosted: Set[Repository],
+      run: Startable,
       by: Account,
-      believed: Integrity,
-      asked: WorkBrief,
       from: Classification
-  ): Either[Delegated & Delegated.Unstarted, Started] =
-    runOf(subagents, hosted, believed, asked).flatMap((run, as) =>
-      spawns
-        .spawned(run, by, asked.agent, asked.brief, asked.check, as.spendCap, believed, from)
-        .left
-        .map(unstarted)
-        .map(Started(run, _, as))
-    )
+  ): Either[Delegated & Delegated.Unstarted, Started] = {
+    val Startable(asked, believed, work, as) = run
+    spawns
+      .spawned(work, by, asked.agent, asked.brief, asked.check, as.spendCap, believed, from)
+      .left
+      .map(unstarted)
+      .map(Started(work, _, as))
+  }
 
-  /** The run `asked` is, in its type's repository, with the type it runs as; or why
-    * [[started]] refuses it before anything is read or recorded: `Unspawned` for a type
-    * `subagents` does not declare or one that is no coding type, `Refused` as
-    * [[Delegation.unparented]] refuses.
+  /** `asked`, believed at `believed`, as the run it is in its type's repository; or why it is
+    * refused before anything is read or recorded: `Unspawned` for a type `subagents` does not
+    * declare or one that is no coding type, `Refused` as [[Delegation.unparented]] refuses,
+    * `hosted` the repositories a coding run is served in.
     */
   def runOf(
       subagents: Subagents,
       hosted: Set[Repository],
       believed: Integrity,
       asked: WorkBrief
-  ): Either[Delegated & Delegated.Unstarted, (Origin.Work, Subagent)] =
+  ): Either[Delegated & Delegated.Unstarted, Startable] =
     subagents(asked.agent) match {
       case None => Left(new Delegated.Unspawned(undeclared(asked.agent)))
       case Some(as) =>
@@ -214,7 +217,7 @@ object SpawnInbox {
               .unparented(as, believed, hosted, asked.check)
               .left
               .map(new Delegated.Refused(_))
-              .map(_ => (new Origin.Work(repository, asked.name), as))
+              .map(_ => Startable(asked, believed, new Origin.Work(repository, asked.name), as))
         }
     }
 

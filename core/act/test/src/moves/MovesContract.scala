@@ -2784,15 +2784,8 @@ object MovesContract {
     */
   def ranBefore(inbox: InMemoryInbox, brief: String, reply: String): TurnRef = {
     val turn = SpawnInbox
-      .started(
-        inbox,
-        Coders,
-        Set(Scratch),
-        Account.Grit,
-        Integrity.WritesOut,
-        Trusted.asIs(fix(brief)).extract,
-        FromPublic
-      )
+      .runOf(Coders, Set(Scratch), Integrity.WritesOut, Trusted.asIs(fix(brief)).extract)
+      .flatMap(SpawnInbox.started(inbox, _, Account.Grit, FromPublic))
       .fold(e => throw new java.lang.AssertionError(s"$e"), _.turn)
     val said: Message.Assistant = Message.Assistant(
       Vector(AssistantBlock.Text(reply)),

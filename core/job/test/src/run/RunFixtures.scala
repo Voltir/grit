@@ -868,15 +868,8 @@ object RunFixtures {
     /** [[Fixing]] begun as grit's own, its first turn ended replying `reply`. */
     def fixed(reply: String): Unit = {
       val turn = SpawnInbox
-        .started(
-          inbox,
-          Coders,
-          Set(SubagentFixtures.scratch),
-          Account.Grit,
-          Integrity.WritesOut,
-          Fixing,
-          Tx.classification(using TestTx.fake)
-        )
+        .runOf(Coders, Set(SubagentFixtures.scratch), Integrity.WritesOut, Fixing)
+        .flatMap(SpawnInbox.started(inbox, _, Account.Grit, Tx.classification(using TestTx.fake)))
         .fold(e => sys.error(s"$e"), _.turn)
       val said: Message.Assistant = Message.Assistant(
         Vector(AssistantBlock.Text(reply)),

@@ -41,8 +41,11 @@ final class SqlSpawns private[dbos] (
   ): Either[Delegated & Delegated.Unstarted, Origin.Work] =
     SpawnInbox
       .runOf(subagents, hosted, believed, asked)
-      .flatMap((run, _) => roomward(run).left.map(SpawnInbox.unstarted))
-      .flatMap(from => SpawnInbox.started(inbox, subagents, hosted, by, believed, asked, from))
+      .flatMap(run =>
+        roomward(run.run).left
+          .map(SpawnInbox.unstarted)
+          .flatMap(SpawnInbox.started(inbox, run, by, _))
+      )
       .map(_.run)
 
   val coding: Vector[(AgentType, Repository)] = EdgeSpawns.codingOf(subagents, hosted)
